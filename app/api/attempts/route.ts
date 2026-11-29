@@ -5,14 +5,26 @@ import connectDB from "@/lib/mongodb"
 import Attempt from "@/models/Attempt"
 import Exam from "@/models/Exam"
 import User from "@/models/User"
-import { getPublicExamCapacity } from "@/lib/examCapacity"
+import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
+import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
 
 // POST /api/attempts - start an exam attempt
 export async function POST(req: Request) {
   try {
     await connectDB()
-    const { examId, studentName, studentEmail, studentPhone, rollNumber, password, candidateType } = await req.json()
+    const {
+      examId,
+      studentName,
+      studentEmail,
+      studentPhone,
+      rollNumber,
+      password,
+      candidateType,
+      includeExam,
+      skipInstitute,
+    } = await req.json()
+    const shouldIncludeExam = Boolean(includeExam)
     const isPublic = candidateType === "public"
     let normalizedEmail = String(studentEmail || "").trim().toLowerCase()
     let resolvedName = String(studentName || "").trim()
@@ -29,7 +41,7 @@ export async function POST(req: Request) {
 
     // Load only the minimal fields required for access/schedule verification (skip multi-MB question arrays)
     const exam = (await Exam.findById(examId)
-      .select("status instituteId createdBy settings.startDate settings.startTime settings.endDate settings.endTime")
+      .select("status instituteId createdBy settings.startDate settings.startTime settings.endDate settings.endTime settings.showResults")
       .lean()) as any
     if (!exam || exam.status !== "active") {
       return NextResponse.json({ error: "Exam is not active or available" }, { status: 400 })
@@ -134,13 +146,39 @@ export async function POST(req: Request) {
       }
     }
 
+    const loadSanitizedTakeExam = async () => {
+      if (!shouldIncludeExam) return null
+      const fullExam = (await Exam.findById(examId).select(TAKE_EXAM_SELECT_EXCLUSION).lean()) as any
+      if (!fullExam) return null
+      if (!skipInstitute) {
+        try {
+          const inst: any = await resolveExamInstitute(fullExam)
+          if (inst) {
+            fullExam.institute = {
+              name: inst.name,
+              code: inst.code,
+              logo: inst.logo || null,
+              themeColor: inst.themeColor || "#2D3A4A",
+            }
+          }
+        } catch {
+          // Branding fallback is non-fatal
+        }
+      }
+      return fullExam
+    }
+
     // Run existing-attempt lookup (slim projection) in parallel with public capacity check
     const existingQuery = Attempt.findOne({
       examId,
       studentEmail: normalizedEmail,
       status: { $in: ["in-progress", "submitted", "auto-submitted", "graded"] },
     })
-      .select("_id status")
+      .select(
+        shouldIncludeExam
+          ? "_id examId studentName rollNumber candidateType answers timeLeft proctoring.warnings status"
+          : "_id status"
+      )
       .lean()
 
     const [existing, capacity] = await Promise.all([
@@ -149,9 +187,21 @@ export async function POST(req: Request) {
     ])
 
     if (existing) {
+      if (existing.status !== "in-progress") {
+        return NextResponse.json(
+          { attempt: { _id: existing._id, status: existing.status }, alreadySubmitted: true },
+          { status: 409 }
+        )
+      }
+      const takeExam = await loadSanitizedTakeExam()
       return NextResponse.json(
-        { attempt: existing, alreadySubmitted: existing.status !== "in-progress" },
-        { status: existing.status === "in-progress" ? 200 : 409 }
+        {
+          attempt: existing,
+          alreadySubmitted: false,
+          resumed: true,
+          ...(takeExam ? { exam: takeExam, showResults: exam.settings?.showResults !== false } : {}),
+        },
+        { status: 200 }
       )
     }
 
@@ -167,19 +217,41 @@ export async function POST(req: Request) {
       )
     }
 
-    const attempt = await Attempt.create({
-      examId,
-      studentName: resolvedName,
-      studentEmail: normalizedEmail,
-      studentPhone: resolvedPhone,
-      rollNumber: normalizedRollNumber,
-      candidateType: isPublic ? "public" : "institute",
-      startedAt: new Date(),
-      answers: [],
-      proctoring: { warnings: 0, events: [] },
-    })
+    const [attempt, takeExam] = await Promise.all([
+      Attempt.create({
+        examId,
+        studentName: resolvedName,
+        studentEmail: normalizedEmail,
+        studentPhone: resolvedPhone,
+        rollNumber: normalizedRollNumber,
+        candidateType: isPublic ? "public" : "institute",
+        startedAt: new Date(),
+        answers: [],
+        proctoring: { warnings: 0, events: [] },
+      }),
+      loadSanitizedTakeExam(),
+    ])
 
-    return NextResponse.json({ attempt: { _id: attempt._id, status: attempt.status } }, { status: 201 })
+    const slimAttempt = shouldIncludeExam
+      ? {
+          _id: attempt._id,
+          examId: attempt.examId,
+          studentName: attempt.studentName,
+          rollNumber: attempt.rollNumber,
+          candidateType: attempt.candidateType,
+          answers: [],
+          proctoring: { warnings: 0 },
+          status: attempt.status,
+        }
+      : { _id: attempt._id, status: attempt.status }
+
+    return NextResponse.json(
+      {
+        attempt: slimAttempt,
+        ...(takeExam ? { exam: takeExam, showResults: exam.settings?.showResults !== false } : {}),
+      },
+      { status: 201 }
+    )
   } catch (error) {
     console.error("[v0] Start attempt error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

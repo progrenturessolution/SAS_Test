@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
+import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
 import Exam from "@/models/Exam"
 import GlobalSettings from "@/models/GlobalSettings"
 import mongoose from "mongoose"
@@ -22,6 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const isSummary = searchParams.get("summary") === "1" || searchParams.get("summary") === "true"
     const isTakeMode = searchParams.get("mode") === "take"
     const wantCapacity = searchParams.get("capacity") !== "0"
+    const skipLogo = searchParams.get("skipLogo") === "1" || searchParams.get("skipLogo") === "true"
 
     let exam: any = null
 
@@ -82,9 +84,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     } else if (isTakeMode) {
       // Take mode omits answer keys, explanations, rubrics, and generator setup to shrink payload & protect answers
       exam = await Exam.findById(id)
-        .select(
-          "-sections.questions.explanation -sections.questions.modelAnswer -sections.questions.rubric -sections.questions.correctAnswer -settings.competitiveGenerator"
-        )
+        .select(TAKE_EXAM_SELECT_EXCLUSION)
         .lean()
     } else {
       exam = await Exam.findById(id).lean()
@@ -114,7 +114,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         exam.institute = {
           name: inst.name,
           code: inst.code,
-          logo: inst.logo || null,
+          logo: isTakeMode && skipLogo ? undefined : (inst.logo || null),
           themeColor: inst.themeColor || "#2D3A4A",
         }
         if (wantCapacity && !isTakeMode) {

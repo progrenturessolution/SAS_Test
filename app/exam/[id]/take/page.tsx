@@ -4,6 +4,37 @@ import { useState, useEffect, useCallback, use, useMemo, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import dynamic from "next/dynamic"
 import { ExamHeader, ProctoringCamera, QuestionStatus, statusColorMap } from "@/components/exam/ExamShared"
+import {
+  getCachedExamInstitute,
+  mergeExamInstituteFallback,
+  readExamLaunchPayload,
+} from "@/lib/examLaunchCache"
+import {
+  createProctoringSessionHandle,
+  type ProctoringSessionHandle,
+  releaseProctoringSession,
+} from "@/lib/proctoringSession"
+
+async function fetchJsonWithTimeoutAndRetry(url: string, timeoutMs = 18000, maxAttempts = 2) {
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const res = await fetch(url, { signal: controller.signal })
+      window.clearTimeout(timer)
+      const data = await res.json().catch(() => ({}))
+      return { status: res.status, ok: res.ok, data }
+    } catch (err) {
+      window.clearTimeout(timer)
+      lastError = err
+      if (attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+      }
+    }
+  }
+  throw lastError || new Error("Unable to reach the exam server.")
+}
 import { ProcrentureLogo } from "@/components/exam/BrandLogo"
 
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
@@ -307,11 +338,40 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const [isExamEnded, setIsExamEnded] = useState(false)
   const [isStarted, setIsStarted] = useState(false)
   const [camStatus, setCamStatus] = useState<"loading" | "active" | "denied" | "error">("loading")
+  const [cameraRetryKey, setCameraRetryKey] = useState(0)
+  const [cameraLongWait, setCameraLongWait] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadRetryTick, setLoadRetryTick] = useState(0)
+  const proctoringSessionRef = useRef<ProctoringSessionHandle>(createProctoringSessionHandle())
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false)
   const [showMobileSidebar, setShowMobileSidebar] = useState(false) // Mobile sidebar toggle
   const [showCalculator, setShowCalculator] = useState(false)
   const [showInstructionsModal, setShowInstructionsModal] = useState(false)
   const instituteThemeColor = exam?.institute?.themeColor || "#2D3A4A"
+
+  // Release camera tracks & detector when leaving exam or right after exam submission
+  useEffect(() => {
+    const session = proctoringSessionRef.current
+    return () => {
+      releaseProctoringSession(session)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (examSubmitted) {
+      releaseProctoringSession(proctoringSessionRef.current)
+    }
+  }, [examSubmitted])
+
+  // Offer a direct Retry action if mobile camera prompt/hardware takes longer than 5s
+  useEffect(() => {
+    if (isStarted || camStatus !== "loading") {
+      setCameraLongWait(false)
+      return
+    }
+    const timer = window.setTimeout(() => setCameraLongWait(true), 5000)
+    return () => window.clearTimeout(timer)
+  }, [isStarted, camStatus, cameraRetryKey])
 
   // Sync theme color with CSS variable
   useEffect(() => {
@@ -408,11 +468,47 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   // Load exam
   useEffect(() => {
     if (!attemptId) { router.push(getExamPortalUrl(id, hasPublicParam)); return }
-    Promise.all([
-      fetch(`/api/exams/${id}?mode=take`).then((r) => r.json()),
-      fetch(`/api/attempts/${attemptId}?light=1`).then((r) => r.json()),
-    ])
-      .then(async ([examRes, attemptRes]) => {
+    let cancelled = false
+
+    const loadExamAndAttempt = async () => {
+      const launchPayload = readExamLaunchPayload(id, attemptId)
+      if (launchPayload?.exam && launchPayload?.attempt) {
+        return [
+          { exam: launchPayload.exam },
+          { attempt: launchPayload.attempt, showResults: launchPayload.showResults },
+        ] as const
+      }
+
+      const cachedInstitute = getCachedExamInstitute(id)
+      const skipLogoParam = cachedInstitute?.logo ? "&skipLogo=1" : ""
+      const [examFetch, attemptFetch] = await Promise.all([
+        fetchJsonWithTimeoutAndRetry(`/api/exams/${id}?mode=take${skipLogoParam}`),
+        fetchJsonWithTimeoutAndRetry(`/api/attempts/${attemptId}?light=1`),
+      ])
+
+      if (examFetch.status === 404 || attemptFetch.status === 404) {
+        return { fatalRedirect: true } as const
+      }
+      if (!examFetch.ok || !attemptFetch.ok) {
+        throw new Error(
+          examFetch.data?.error ||
+            attemptFetch.data?.error ||
+            "Unable to load your exam right now. Please tap Retry."
+        )
+      }
+
+      const mergedExam = mergeExamInstituteFallback(examFetch.data.exam, cachedInstitute)
+      return [{ exam: mergedExam }, attemptFetch.data] as const
+    }
+
+    loadExamAndAttempt()
+      .then(async (result) => {
+        if (cancelled) return
+        if ("fatalRedirect" in result) {
+          router.push(getExamPortalUrl(id, hasPublicParam))
+          return
+        }
+        const [examRes, attemptRes] = result
         if (!examRes.exam || examRes.exam.status !== "active") {
           router.push(getExamPortalUrl(id, hasPublicParam))
           return
@@ -598,10 +694,22 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         
         setStateRestored(true)
         setServerStateLoaded(true)
+        setLoadError(null)
         setLoading(false)
       })
-      .catch(() => router.push(getExamPortalUrl(id, hasPublicParam)))
-  }, [id, attemptId, router, addToast, hasPublicParam])
+      .catch((err) => {
+        if (cancelled) return
+        setLoadError(
+          (err as Error)?.message ||
+            "Connection timed out while opening the exam. Your session is safe — tap Retry to continue."
+        )
+        setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [id, attemptId, router, addToast, hasPublicParam, loadRetryTick])
 
   // Resilient submit with micro-jitter (to prevent 100+ students hitting server at the exact same millisecond)
   // and 3x auto-retry with exponential backoff so zero student answers are ever lost.
@@ -1243,6 +1351,39 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
   // ── Loading / Error / Instructions ──────────────────────────────────────────
 
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-[#f8f9fc] flex items-center justify-center p-6">
+        <div className="bg-white border border-gray-200 rounded-2xl shadow-lg p-6 sm:p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6 text-amber-600" />
+          </div>
+          <h2 className="text-lg font-bold text-[#324158]">Slow or Interrupted Connection</h2>
+          <p className="text-sm text-gray-500 leading-relaxed">{loadError}</p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <Button
+              onClick={() => {
+                setLoadError(null)
+                setLoading(true)
+                setLoadRetryTick((t) => t + 1)
+              }}
+              className="flex-1 h-11 rounded-xl font-bold bg-[#324158] hover:bg-[#232e3f] text-white"
+            >
+              Retry Loading Exam
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => router.push(getExamPortalUrl(id, hasPublicParam))}
+              className="flex-1 h-11 rounded-xl font-bold text-gray-600 border-gray-200"
+            >
+              Back to Login
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (loading || !exam) {
     return <ExamTakingSkeleton />
   }
@@ -1462,19 +1603,62 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                   <div className="mt-8">
                     <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-6 flex flex-col md:flex-row items-center gap-6">
                       <div className="w-full md:w-32 aspect-square rounded-2xl bg-black overflow-hidden relative border-2 border-white shadow-lg">
-                        {!examSubmitted && <ProctoringCamera onCameraStatusChange={setCamStatus} />}
+                        {!examSubmitted && (
+                          <ProctoringCamera
+                            key={cameraRetryKey}
+                            sessionRef={proctoringSessionRef}
+                            preserveSessionOnUnmount={!examSubmitted}
+                            onCameraStatusChange={setCamStatus}
+                          />
+                        )}
                         <div className={`absolute top-2 right-2 w-2 h-2 rounded-full ${camStatus === "active" ? "bg-emerald-500 animate-pulse" : "bg-red-500"}`} />
                       </div>
                       <div className="flex-1 text-center md:text-left">
                         <h4 className="font-black text-[#324158] mb-1">Camera Verification</h4>
-                        <p className="text-sm text-gray-500 font-medium mb-3">Please ensure your face is clearly visible in the preview box to enable the start button.</p>
+                        <p className="text-sm text-gray-500 font-medium mb-3">
+                          {camStatus === "denied"
+                            ? "Camera access was blocked. Allow camera permission in browser site settings, then tap Retry Camera."
+                            : camStatus === "error"
+                            ? "Could not connect to your camera. Close other camera apps and tap Retry Camera."
+                            : "Please ensure your face is clearly visible in the preview box to enable the start button."}
+                        </p>
                         <div className="flex flex-wrap justify-center md:justify-start gap-2">
                           <Badge variant="outline" className="bg-white text-[10px] font-bold text-gray-500 border-gray-200 uppercase tracking-tighter">GOOD LIGHTING</Badge>
                           <Badge variant="outline" className="bg-white text-[10px] font-bold text-gray-500 border-gray-200 uppercase tracking-tighter">FACE CENTERED</Badge>
                         </div>
                       </div>
-                      <div className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${camStatus === "active" ? "bg-emerald-500 text-white" : "bg-amber-100 text-amber-600"}`}>
-                        {camStatus === 'active' ? 'LIVENESS OK' : 'CHECKING...'}
+                      <div className="flex flex-col items-center md:items-end gap-2">
+                        <div
+                          className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
+                            camStatus === "active"
+                              ? "bg-emerald-500 text-white"
+                              : camStatus === "denied" || camStatus === "error"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-600"
+                          }`}
+                        >
+                          {camStatus === "active"
+                            ? "LIVENESS OK"
+                            : camStatus === "denied"
+                            ? "PERMISSION DENIED"
+                            : camStatus === "error"
+                            ? "CAMERA ERROR"
+                            : "CHECKING..."}
+                        </div>
+                        {(camStatus === "denied" || camStatus === "error" || cameraLongWait) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              releaseProctoringSession(proctoringSessionRef.current)
+                              setCamStatus("loading")
+                              setCameraLongWait(false)
+                              setCameraRetryKey((k) => k + 1)
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-[#324158] hover:bg-gray-50 shadow-xs cursor-pointer"
+                          >
+                            Retry Camera
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2367,10 +2551,14 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             <div className="p-3 border-b border-gray-100">
               <p className="text-[10px] font-bold text-gray-700 uppercase tracking-wider mb-2">Proctoring Camera</p>
               <div className="rounded-lg overflow-hidden border border-gray-300 bg-gray-900 aspect-video shadow-md">
-                <ProctoringCamera onFaceEvent={(evt) => {
-                  if (evt === "no-face") logEvent("no-face", "Face not visible in camera")
-                  else if (evt === "multiple-faces") logEvent("multiple-faces", "Multiple faces detected — possible plagiarism")
-                }} />
+                <ProctoringCamera
+                  sessionRef={proctoringSessionRef}
+                  preserveSessionOnUnmount={!examSubmitted}
+                  onFaceEvent={(evt) => {
+                    if (evt === "no-face") logEvent("no-face", "Face not visible in camera")
+                    else if (evt === "multiple-faces") logEvent("multiple-faces", "Multiple faces detected — possible plagiarism")
+                  }}
+                />
               </div>
               <div className="mt-2 text-[9px] text-gray-500 text-center">Face detection active</div>
             </div>

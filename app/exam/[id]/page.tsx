@@ -7,6 +7,15 @@ import { Clock, FileText, CheckCircle, Award, User, Mail, Phone, Hash, LockKeyho
 import { ProcrentureLogo } from "@/components/exam/BrandLogo"
 import { getScheduleStatus, formatCountdown, formatScheduleDateTime } from "@/lib/examSchedule"
 import { formatExamInstructions, getCleanExamDescription } from "@/lib/attemptHelpers"
+import {
+  mergeExamInstituteFallback,
+  saveCachedExamInstitute,
+  saveExamLaunchPayload,
+} from "@/lib/examLaunchCache"
+import {
+  ensureFaceDetectionCdnPreconnect,
+  preloadFaceDetectionModule,
+} from "@/lib/proctoringSession"
 
 interface ExamData {
   _id: string
@@ -55,13 +64,19 @@ interface ExistingAttempt {
 }
 
 async function getExamSummary(id: string, isPublic: boolean): Promise<ExamData | null> {
+  const controller = new AbortController()
+  const timeoutId = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 15000) : null
   try {
-    const res = await fetch(`/api/exams/${id}?summary=1&capacity=${isPublic ? "1" : "0"}`)
+    const res = await fetch(`/api/exams/${id}?summary=1&capacity=${isPublic ? "1" : "0"}`, {
+      signal: controller.signal,
+    })
     if (!res.ok) return null
     const data = await res.json()
     return data.exam
   } catch {
     return null
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId)
   }
 }
 
@@ -102,6 +117,12 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
       router.prefetch(`/exam/${resolvedId}/take`)
       getExamSummary(resolvedId, publicFlag).then((e) => {
         setExam(e)
+        if (e?.institute) {
+          saveCachedExamInstitute(resolvedId, e.institute)
+        }
+        if (e?.settings?.proctoring?.faceDetection) {
+          ensureFaceDetectionCdnPreconnect()
+        }
         if (e?.institute?.themeColor) {
           document.documentElement.style.setProperty("--primary", e.institute.themeColor)
         }
@@ -110,6 +131,19 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
       })
     })
   }, [params, router])
+
+  // Pre-warm /take route and MediaPipe chunk once candidate agrees to guidelines
+  useEffect(() => {
+    if (!id || !form.agreed) return
+    router.prefetch(`/exam/${id}/take`)
+    if (exam?.settings?.proctoring?.faceDetection) {
+      ensureFaceDetectionCdnPreconnect()
+      const warmTimer = window.setTimeout(() => {
+        void preloadFaceDetectionModule().catch(() => {})
+      }, 150)
+      return () => window.clearTimeout(warmTimer)
+    }
+  }, [id, form.agreed, exam?.settings?.proctoring?.faceDetection, router])
 
   // Fetch student stats when email/roll changed
   useEffect(() => {
@@ -175,10 +209,13 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
 
     setSubmitting(true)
     const effectiveRoll = form.roll.trim()
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 22000)
     try {
       const res = await fetch("/api/attempts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           examId: id,
           studentName: form.name.trim(),
@@ -187,8 +224,11 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
           rollNumber: effectiveRoll,
           password: form.password,
           candidateType: isPublicAccess ? "public" : "institute",
+          includeExam: true,
+          skipInstitute: Boolean(exam?.institute),
         }),
       })
+      window.clearTimeout(timeoutId)
       const data = await res.json()
       if (data.publicAccessLimit) {
         setExam((prev) => (prev ? { ...prev, publicAccessLimit: data.publicAccessLimit } : prev))
@@ -200,9 +240,23 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
         return
       }
       if (!res.ok) throw new Error(data.error || "Failed to start exam")
+      if (data.exam && data.attempt?._id) {
+        const mergedExam = mergeExamInstituteFallback(data.exam, exam?.institute)
+        saveExamLaunchPayload(id, data.attempt._id, {
+          exam: mergedExam,
+          attempt: data.attempt,
+          showResults: data.showResults,
+        })
+      }
       router.push(`/exam/${id}/take?attemptId=${data.attempt._id}${isPublicAccess ? "&access=public" : ""}`)
     } catch (err) {
-      setErrors({ submit: (err as Error).message })
+      window.clearTimeout(timeoutId)
+      const e = err as Error
+      const message =
+        e?.name === "AbortError"
+          ? "Connection timed out while starting your exam. Please check your internet connection and tap Start Examination again."
+          : e.message || "Failed to start exam"
+      setErrors({ submit: message })
       setSubmitting(false)
     }
   }

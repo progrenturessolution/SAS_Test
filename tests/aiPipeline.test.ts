@@ -47,6 +47,19 @@ import {
   resolveAutoChaptersForSubjects,
   sliceChaptersForBatch,
 } from "../lib/ai/entranceAutoGenerator"
+import {
+  mergeExamInstituteFallback,
+  readExamLaunchPayload,
+  sanitizeExamForTake,
+  saveExamLaunchPayload,
+} from "../lib/examLaunchCache"
+import {
+  acquireCameraStreamWithTimeout,
+  createProctoringSessionHandle,
+  getFaceDetectionCdnUrl,
+  isLiveVideoStream,
+  releaseProctoringSession,
+} from "../lib/proctoringSession"
 
 // ─── 1. JSON Parsing & LaTeX Backslash Preservation ───────────────────────────
 
@@ -1125,4 +1138,131 @@ test("entranceAutoGenerator plans multi-subject auto tests, resolves chapters, r
     }
   )
   assert.equal(stillOut.valid, false)
+})
+
+// ─── 13. Fast Exam Launch Cache & Mobile Proctoring Camera Session Helpers ───
+
+test("examLaunchCache sanitizes answer keys, merges institute fallback, and preserves StrictMode reads", () => {
+  const sanitized = sanitizeExamForTake({
+    _id: "exam123",
+    title: "Mock Test",
+    settings: {
+      showResults: true,
+      competitiveGenerator: { secretPrompt: "hidden" },
+    },
+    sections: [
+      {
+        name: "Physics",
+        questions: [
+          {
+            _id: "q1",
+            questionText: "Speed of light?",
+            options: ["3e8", "3e6"],
+            correctAnswer: "3e8",
+            explanation: "Known constant",
+            modelAnswer: "3e8",
+            rubric: ["exact value"],
+          },
+        ],
+      },
+    ],
+  })
+
+  assert.equal("competitiveGenerator" in (sanitized.settings || {}), false)
+  assert.equal("correctAnswer" in sanitized.sections[0].questions[0], false)
+  assert.equal("explanation" in sanitized.sections[0].questions[0], false)
+  assert.equal("modelAnswer" in sanitized.sections[0].questions[0], false)
+  assert.equal("rubric" in sanitized.sections[0].questions[0], false)
+  assert.equal(sanitized.sections[0].questions[0].questionText, "Speed of light?")
+
+  const merged = mergeExamInstituteFallback(
+    { _id: "exam123", institute: { name: "Apex", themeColor: "#111111" } as { name: string; themeColor: string; logo?: string | null } },
+    { name: "Apex Fallback", logo: "data:image/png;base64,ABC", themeColor: "#222222" }
+  )
+  assert.equal(merged.institute.logo, "data:image/png;base64,ABC")
+  assert.equal(merged.institute.themeColor, "#111111")
+
+  saveExamLaunchPayload("exam123", "attempt456", {
+    exam: merged,
+    attempt: { _id: "attempt456", status: "in-progress" },
+    showResults: true,
+  })
+
+  const firstRead = readExamLaunchPayload("exam123", "attempt456")
+  const secondRead = readExamLaunchPayload("exam123", "attempt456")
+  assert.ok(firstRead)
+  assert.ok(secondRead)
+  assert.equal(secondRead?.attempt?._id, "attempt456")
+  assert.equal(secondRead?.exam?.institute?.logo, "data:image/png;base64,ABC")
+})
+
+test("proctoringSession reuses live camera tracks, guards getUserMedia timeouts, and releases cleanly", async () => {
+  let stoppedCount = 0
+  let closedCount = 0
+  const fakeStream = {
+    getVideoTracks: () => [{ readyState: "live", stop: () => { stoppedCount++ } }],
+    getTracks: () => [{ readyState: "live", stop: () => { stoppedCount++ } }],
+  } as unknown as MediaStream
+
+  assert.equal(isLiveVideoStream(fakeStream), true)
+  assert.equal(isLiveVideoStream(null), false)
+  assert.ok(getFaceDetectionCdnUrl("test.wasm").endsWith("/@mediapipe/face_detection/test.wasm"))
+
+  const session = createProctoringSessionHandle()
+  session.stream = fakeStream
+  session.detector = {
+    close: () => {
+      closedCount++
+    },
+  }
+  releaseProctoringSession(session)
+  assert.equal(stoppedCount, 1)
+  assert.equal(closedCount, 1)
+  assert.equal(session.stream, null)
+  assert.equal(session.detector, null)
+
+  // OverconstrainedError automatically falls back to generic camera constraints
+  let callIndex = 0
+  const fallbackStream = await acquireCameraStreamWithTimeout({
+    getUserMedia: async () => {
+      callIndex++
+      if (callIndex === 1) {
+        throw Object.assign(new Error("Constraints unsupported"), { name: "OverconstrainedError" })
+      }
+      return fakeStream
+    },
+    primaryConstraints: { video: { facingMode: "user" }, audio: false },
+    fallbackConstraints: { video: true, audio: false },
+    timeoutMs: 500,
+  })
+  assert.equal(callIndex, 2)
+  assert.equal(fallbackStream, fakeStream)
+
+  // Timed-out getUserMedia stops any late-arriving tracks cleanly so mobile camera LED never stays locked
+  let lateTrackStopped = false
+  let resolveLateStream: ((s: MediaStream) => void) | null = null
+  const latePromise = new Promise<MediaStream>((resolve) => {
+    resolveLateStream = resolve
+  })
+
+  await assert.rejects(
+    acquireCameraStreamWithTimeout({
+      getUserMedia: () => latePromise,
+      primaryConstraints: { video: true, audio: false },
+      timeoutMs: 25,
+    }),
+    (err: any) => err?.name === "TimeoutError"
+  )
+
+  resolveLateStream!({
+    getTracks: () => [
+      {
+        stop: () => {
+          lateTrackStopped = true
+        },
+      },
+    ],
+  } as unknown as MediaStream)
+  await new Promise((r) => setTimeout(r, 15))
+  assert.equal(lateTrackStopped, true)
 })

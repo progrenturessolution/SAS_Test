@@ -1,8 +1,27 @@
 "use client"
 
 import { Clock, Camera, CheckCircle2, Calculator, FileText } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { ProcrentureLogo } from "@/components/exam/BrandLogo"
+import {
+  acquireCameraStreamWithTimeout,
+  ensureFaceDetectionCdnPreconnect,
+  getFaceDetectionCdnUrl,
+  isLiveVideoStream,
+  preloadFaceDetectionModule,
+  releaseProctoringSession,
+  type ProctoringDetectorLike,
+  type ProctoringSessionHandle,
+} from "@/lib/proctoringSession"
+
+const waitForIdleFrameOrDelay = (delayMs: number) =>
+  new Promise<void>((resolve) => {
+    if (typeof window !== "undefined" && typeof (window as any).requestIdleCallback === "function") {
+      ;(window as any).requestIdleCallback(() => resolve(), { timeout: delayMs })
+      return
+    }
+    setTimeout(resolve, delayMs)
+  })
 
 export { ProcrentureLogo }
 
@@ -181,9 +200,16 @@ export function ExamHeader({
 interface ProctoringCameraProps {
   onFaceEvent?: (event: "no-face" | "multiple-faces" | "face-ok") => void
   onCameraStatusChange?: (status: "loading" | "active" | "denied" | "error") => void
+  sessionRef?: MutableRefObject<ProctoringSessionHandle | null>
+  preserveSessionOnUnmount?: boolean
 }
 
-export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: ProctoringCameraProps) {
+export function ProctoringCamera({
+  onFaceEvent,
+  onCameraStatusChange,
+  sessionRef,
+  preserveSessionOnUnmount = false,
+}: ProctoringCameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -235,37 +261,52 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         const overlayCtx = canvas.getContext("2d")
         if (!overlayCtx) return
 
-        // Acquire lightweight camera stream first so preview & UI start immediately without waiting on ML assets
         const isCompactDevice =
           typeof window !== "undefined" &&
           (window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || ""))
 
-        const primaryConstraints: MediaStreamConstraints = {
-          video: {
-            width: { ideal: isCompactDevice ? 320 : 480, max: 640 },
-            height: { ideal: isCompactDevice ? 240 : 360, max: 480 },
-            frameRate: { ideal: 15, max: 20 },
-            facingMode: "user",
-          },
-          audio: false,
-        }
+        const session = sessionRef?.current
+        const reusedExistingStream = isLiveVideoStream(session?.stream)
 
-        try {
-          activeStream = await navigator.mediaDevices.getUserMedia(primaryConstraints)
-        } catch (err) {
-          const e = err as { name?: string }
-          if (e?.name === "OverconstrainedError" || e?.name === "ConstraintNotSatisfiedError") {
-            activeStream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: "user" },
-              audio: false,
+        if (reusedExistingStream && session?.stream) {
+          activeStream = session.stream
+        } else {
+          if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+            throw Object.assign(new Error("Camera API unavailable in this browser"), {
+              name: "NotSupportedError",
             })
-          } else {
-            throw err
+          }
+
+          ensureFaceDetectionCdnPreconnect()
+
+          // Acquire lightweight camera stream with timeout guard so mobile browsers never spin forever
+          const primaryConstraints: MediaStreamConstraints = {
+            video: {
+              width: { ideal: isCompactDevice ? 320 : 480, max: 640 },
+              height: { ideal: isCompactDevice ? 240 : 360, max: 480 },
+              frameRate: { ideal: 15, max: 20 },
+              facingMode: "user",
+            },
+            audio: false,
+          }
+
+          activeStream = await acquireCameraStreamWithTimeout({
+            getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+            primaryConstraints,
+            fallbackConstraints: { video: true, audio: false },
+            timeoutMs: 12000,
+            isCancelled: () => cancelled,
+          })
+
+          if (session && activeStream) {
+            session.stream = activeStream
           }
         }
 
         if (cancelled || !activeStream) {
-          activeStream?.getTracks().forEach((track) => track.stop())
+          if (!preserveSessionOnUnmount && activeStream) {
+            activeStream.getTracks().forEach((track) => track.stop())
+          }
           return
         }
 
@@ -273,12 +314,17 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         video.muted = true
         video.playsInline = true
 
-        await video.play().catch(() => {
-          // Autoplay promise rejection handled gracefully via readyState checks
-        })
+        await Promise.race([
+          video.play().catch(() => {
+            // Autoplay promise rejection handled gracefully via readyState checks
+          }),
+          new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+        ])
 
         if (cancelled) {
-          activeStream.getTracks().forEach((track) => track.stop())
+          if (!preserveSessionOnUnmount) {
+            activeStream.getTracks().forEach((track) => track.stop())
+          }
           return
         }
 
@@ -305,23 +351,10 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
           sampleCanvasRef.current = offscreen
         }
 
-        // Load lightweight short-range MediaPipe FaceDetection asynchronously without stalling UI
-        const faceDetection = await import("@mediapipe/face_detection")
-        if (cancelled) return
-
-        const detector = new (faceDetection as any).FaceDetection({
-          locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/${file}`,
-        })
-
-        detector.setOptions({
-          model: "short",
-          minDetectionConfidence: 0.65,
-        })
-
-        detector.onResults((results: any) => {
+        const handleResults = (results: any) => {
           if (cancelled) return
 
-          const detections = results.detections ?? []
+          const detections = results?.detections ?? []
           const faces = detections.length
           const now = Date.now()
 
@@ -369,7 +402,86 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
               }
             }
           }
-        })
+        }
+
+        if (session) {
+          session.onResultsHandler = handleResults
+        }
+
+        let detector: ProctoringDetectorLike | null = session?.detector ?? null
+        const hadWarmDetector = Boolean(detector)
+
+        if (!detector) {
+          if (session?.detectorInitPromise) {
+            detector = await session.detectorInitPromise
+          } else {
+            // Defer heavy MediaPipe WASM initialization briefly after camera preview paints on mobile
+            if (!reusedExistingStream) {
+              await waitForIdleFrameOrDelay(isCompactDevice ? 650 : 250)
+              if (cancelled && !session) return
+            }
+
+            const initDetector = async (): Promise<ProctoringDetectorLike | null> => {
+              const faceDetection = await preloadFaceDetectionModule()
+              if (!session && cancelled) return null
+              if (session && !isLiveVideoStream(session.stream)) return null
+
+              const instance: ProctoringDetectorLike = new (faceDetection as any).FaceDetection({
+                locateFile: getFaceDetectionCdnUrl,
+              })
+              instance.setOptions?.({
+                model: "short",
+                minDetectionConfidence: 0.65,
+              })
+              instance.onResults?.((res: any) => {
+                if (session) {
+                  session.onResultsHandler?.(res)
+                } else {
+                  handleResults(res)
+                }
+              })
+
+              if (typeof instance.initialize === "function") {
+                let wasmTimer: ReturnType<typeof setTimeout> | null = null
+                try {
+                  await Promise.race([
+                    instance.initialize(),
+                    new Promise<void>((_, reject) => {
+                      wasmTimer = setTimeout(() => reject(new Error("FaceDetection WASM init timed out")), 15000)
+                    }),
+                  ])
+                } finally {
+                  if (wasmTimer) clearTimeout(wasmTimer)
+                }
+              }
+
+              return instance
+            }
+
+            const initPromise = initDetector()
+            if (session) session.detectorInitPromise = initPromise
+            try {
+              detector = await initPromise
+              if (session) {
+                if (isLiveVideoStream(session.stream) && detector) {
+                  session.detector = detector
+                } else {
+                  await detector?.close?.()
+                  detector = null
+                }
+              }
+            } catch {
+              if (session) session.detectorInitPromise = null
+              // Keep live webcam active cleanly even if CDN WASM download fails on restricted mobile networks
+              return
+            }
+          }
+        }
+
+        if (cancelled || !detector) return
+        if (!session) {
+          detector.onResults?.(handleResults)
+        }
 
         detectorRef.current = detector
 
@@ -435,8 +547,8 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         }
         document.addEventListener("visibilitychange", handleVisibilityChange)
 
-        // Start initial check after short settle delay so initial transition animation stays smooth
-        scheduleNextCheck(600)
+        // Start check quickly when reusing warm detector, or after short settle delay on cold init
+        scheduleNextCheck(hadWarmDetector ? 300 : 600)
 
         return () => {
           document.removeEventListener("visibilitychange", handleVisibilityChange)
@@ -457,6 +569,24 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
       cancelled = true
       clearScheduledCheck()
       cleanupVisibility?.()
+      const session = sessionRef?.current
+      if (session) {
+        session.onResultsHandler = null
+      }
+      const video = videoRef.current
+      const streamToStop = activeStream || (video?.srcObject as MediaStream | null)
+      if (video) {
+        video.srcObject = null
+      }
+      sampleCanvasRef.current = null
+      if (preserveSessionOnUnmount && session) {
+        return
+      }
+      if (session) {
+        releaseProctoringSession(session)
+        detectorRef.current = null
+        return
+      }
       if (detectorRef.current) {
         try {
           detectorRef.current.close?.()
@@ -465,17 +595,11 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         }
         detectorRef.current = null
       }
-      const video = videoRef.current
-      const streamToStop = activeStream || (video?.srcObject as MediaStream | null)
       if (streamToStop) {
         streamToStop.getTracks().forEach((track) => track.stop())
       }
-      if (video) {
-        video.srcObject = null
-      }
-      sampleCanvasRef.current = null
     }
-  }, [])
+  }, [sessionRef, preserveSessionOnUnmount])
 
   const faceColor =
     faceStatus === "ok"
