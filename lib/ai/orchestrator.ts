@@ -23,6 +23,7 @@ export interface GenerationBatchRequest {
   customInstructions?: string
   existingQuestions?: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">>
   strictSyllabusCheck?: boolean
+  allowedSubtopics?: string[]
   verifyAcademically?: boolean
   preferredModel?: string
   maxRetriesForDeficit?: number
@@ -191,6 +192,7 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
           defaultMarks: req.marks,
           defaultNegativeMark: req.negativeMark,
           allowedChapters: req.chapters,
+          allowedSubtopics: req.allowedSubtopics,
           strictSyllabusCheck: req.strictSyllabusCheck,
           fibMode: req.fibMode,
           requireExplanation: req.requireExplanation,

@@ -33,6 +33,7 @@ export type GeminiTransportFn = (params: {
 }) => Promise<{ status: number; bodyText: string }>
 
 let mockTransport: GeminiTransportFn | null = null
+let geminiClientKeyCursor = 0
 
 /**
  * Allows automated tests to inject deterministic mocked Gemini API responses
@@ -118,9 +119,12 @@ export async function callGeminiStructured(
   let lastError = "All Gemini API keys and fallback models failed"
   let schemaRejectedByModel = false
 
+  const startKeyIdx = geminiClientKeyCursor % keys.length
+  geminiClientKeyCursor = (geminiClientKeyCursor + 1) % keys.length
+
   for (const model of models) {
-    for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
-      const apiKey = keys[keyIdx]
+    for (let keyOffset = 0; keyOffset < keys.length; keyOffset++) {
+      const apiKey = keys[(startKeyIdx + keyOffset) % keys.length]
 
       for (let retry = 0; retry < maxRetries; retry++) {
         totalAttempts++

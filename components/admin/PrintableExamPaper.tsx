@@ -1,10 +1,16 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
+import { createPortal } from "react-dom"
 import { Printer, X, CheckCircle2, BookOpen, Clock, Award, FileText, Check, HelpCircle } from "lucide-react"
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
-import { normalizeFormatInput } from "@/lib/ai/canonicalSchema"
+import {
+  normalizeFormatInput,
+  resolveMultiOptionAnswers,
+  resolveSingleOptionAnswer,
+  normalizeCompareText,
+} from "@/lib/ai/canonicalSchema"
 
 export interface GeneratedCompetitiveQuestion {
   id: string
@@ -62,20 +68,39 @@ export function PrintableExamPaper({
   const [customInstitute, setCustomInstitute] = useState(cleanInitialName)
   const [customSubject, setCustomSubject] = useState(subject || "Physics")
   const [showAnswerKeyGrid, setShowAnswerKeyGrid] = useState(true)
+  const [mounted, setMounted] = useState(false)
 
-  React.useEffect(() => {
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    if (isOpen) {
+      setPrintMode(defaultMode)
+    }
+  }, [defaultMode, isOpen])
+
+  useEffect(() => {
+    if (!isOpen || typeof document === "undefined") return
+    document.body.classList.add("printing-exam-paper")
+    return () => {
+      document.body.classList.remove("printing-exam-paper")
+    }
+  }, [isOpen])
+
+  useEffect(() => {
     if (initialInstitute && !initialInstitute.toLowerCase().includes("progrentures")) {
       setCustomInstitute(initialInstitute.trim())
     }
   }, [initialInstitute])
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (subject) {
       setCustomSubject(subject)
     }
   }, [subject])
 
-  if (!isOpen) return null
+  if (!isOpen || !mounted) return null
 
   // Calculate total marks
   const totalMarks = questions.reduce((sum, q) => sum + (q.marks || 4), 0)
@@ -104,20 +129,29 @@ export function PrintableExamPaper({
     opt: string,
     index: number,
     correctAnswer: string | string[],
-    isTF: boolean
+    isTF: boolean,
+    allOptions?: string[]
   ): boolean => {
     if (!correctAnswer) return false
-    if (Array.isArray(correctAnswer)) {
-      const letter = ["A", "B", "C", "D"][index]
-      return correctAnswer.includes(letter) || correctAnswer.some(c => String(c).trim().toLowerCase() === opt.trim().toLowerCase())
-    }
+    const opts = allOptions && allOptions.length > 0 ? allOptions : [opt]
     if (isTF) {
       const isFalse =
         String(correctAnswer).toLowerCase().includes("false") || correctAnswer === "Option B"
       const target = isFalse ? "False" : "True"
-      return opt.toLowerCase() === target.toLowerCase()
+      return opt.trim().toLowerCase() === target.toLowerCase()
     }
-    if (opt.trim().toLowerCase() === String(correctAnswer).trim().toLowerCase()) return true
+    if (Array.isArray(correctAnswer)) {
+      const resolved = resolveMultiOptionAnswers(correctAnswer, opts) || []
+      const normOpt = normalizeCompareText(opt)
+      if (resolved.some((r) => normalizeCompareText(r) === normOpt)) return true
+      const letter = ["A", "B", "C", "D"][index]
+      return Boolean(letter && correctAnswer.some((c) => String(c).trim().toUpperCase() === letter))
+    }
+    const resolvedSingle = resolveSingleOptionAnswer(correctAnswer, opts)
+    if (resolvedSingle && normalizeCompareText(resolvedSingle) === normalizeCompareText(opt)) {
+      return true
+    }
+    if (normalizeCompareText(opt) === normalizeCompareText(String(correctAnswer))) return true
     const letter = ["A", "B", "C", "D"][index]
     if (String(correctAnswer).trim().toUpperCase() === letter) return true
     if (String(correctAnswer).trim().toLowerCase() === `option ${letter.toLowerCase()}`) return true
@@ -154,7 +188,7 @@ export function PrintableExamPaper({
     }
     const opts = q.options || []
     for (let i = 0; i < opts.length; i++) {
-      if (checkIsCorrect(opts[i], i, q.correctAnswer, false)) {
+      if (checkIsCorrect(opts[i], i, q.correctAnswer, false, opts)) {
         return ["(A)", "(B)", "(C)", "(D)"][i] || `(${i + 1})`
       }
     }
@@ -278,8 +312,20 @@ export function PrintableExamPaper({
     window.print()
   }
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex flex-col items-center p-0 sm:p-4 md:p-6 print:static print:inset-auto print:z-auto print:bg-white print:p-0 print:m-0 print:overflow-visible">
+  const gradeText = String(grade || "").trim()
+  const gradeLabel = /^(1[0-2]|[1-9])(th)?$/i.test(gradeText) || gradeText.toLowerCase() === "both" ? "Grade / Class" : "Stage / Level"
+  const gradeValue =
+    gradeText.toLowerCase() === "both"
+      ? "Class 11 & 12"
+      : /^(1[0-2]|[1-9])(th)?$/i.test(gradeText)
+        ? `Class ${gradeText}`
+        : gradeText || "General"
+
+  return createPortal(
+    <div
+      id="printable-exam-portal-root"
+      className="printable-exam-portal-root fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex flex-col items-center p-0 sm:p-4 md:p-6 print:static print:inset-auto print:z-auto print:bg-white print:p-0 print:m-0 print:overflow-visible print:block"
+    >
       {/* ─── Control Bar (Screen Only, Hidden on Print) ─── */}
       <div className="no-print w-full max-w-5xl bg-white border border-slate-200 rounded-b-2xl sm:rounded-2xl shadow-xl p-3 sm:p-4 mb-4 sticky top-0 sm:top-2 z-10 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -419,7 +465,7 @@ export function PrintableExamPaper({
               <span className="text-slate-500">Subject:</span> <strong className="font-semibold">{customSubject}</strong>
             </div>
             <div>
-              <span className="text-slate-500">Grade / Class:</span> <strong className="font-semibold">{grade === "both" ? "Class 11 & 12" : `Class ${grade}`}</strong>
+              <span className="text-slate-500">{gradeLabel}:</span> <strong className="font-semibold">{gradeValue}</strong>
             </div>
             <div>
               <span className="text-slate-500">Total Questions:</span> <strong className="font-semibold">{questions.length}</strong>
@@ -504,9 +550,9 @@ export function PrintableExamPaper({
           </section>
         )}
 
-        {/* ─── Questions List ─── */}
-        {printMode === "teacher" && (
-          <section className="mb-6 p-4 border border-amber-400 rounded-lg bg-amber-50/50 text-xs text-slate-800 print-avoid-break">
+        {/* ─── Screen-only QA Check Summary (Hidden on Paper) ─── */}
+        {printMode === "teacher" && (unresolvedCount > 0 || duplicateGroups.length > 0) && (
+          <section className="no-print mb-6 p-4 border border-amber-400 rounded-lg bg-amber-50/50 text-xs text-slate-800">
             <h3 className="font-bold uppercase tracking-wider text-amber-950">
               Structural Quality Checks
             </h3>
@@ -674,7 +720,9 @@ export function PrintableExamPaper({
                     <div className={`grid gap-2 pl-1 pt-1 ${isTF ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2"}`}>
                       {displayOptions.map((opt, oi) => {
                         const letter = isTF ? (opt === "True" ? "T" : "F") : ["(A)", "(B)", "(C)", "(D)"][oi] || `(${oi + 1})`
-                        const isCorrect = printMode === "teacher" && checkIsCorrect(opt, oi, q.correctAnswer, isTF)
+                        const isCorrect =
+                          printMode === "teacher" &&
+                          checkIsCorrect(opt, oi, q.correctAnswer, isTF, displayOptions)
 
                         return (
                           <div
@@ -740,6 +788,7 @@ export function PrintableExamPaper({
           <span>{customInstitute}</span>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

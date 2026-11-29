@@ -83,7 +83,7 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
       })
   }, [attemptId, exam, blanksAnswers, buildAnswerPayload, id, router])
 
-  const { state: procState, requestFullscreen } = useProctoring({
+  const { state: procState, requestFullscreen, logEvent } = useProctoring({
     attemptId,
     maxWarnings: exam?.proctoring?.maxWarnings ?? 3,
     enableFaceDetection: exam?.proctoring?.faceDetection ?? false,
@@ -337,9 +337,16 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
             </div>
           </div>
 
-          <div className="p-4 border-b border-gray-100">
-            <ProctoringCamera />
-          </div>
+          {exam?.proctoring?.faceDetection && (
+            <div className="p-4 border-b border-gray-100">
+              <ProctoringCamera
+                onFaceEvent={(evt) => {
+                  if (evt === "no-face") logEvent("no-face", "Face not visible in camera")
+                  else if (evt === "multiple-faces") logEvent("multiple-faces", "Multiple faces detected")
+                }}
+              />
+            </div>
+          )}
 
           {/* Blanks Status */}
           <div className="p-4 flex-1">

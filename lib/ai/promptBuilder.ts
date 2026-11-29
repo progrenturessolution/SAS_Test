@@ -126,6 +126,7 @@ function getSubjectGuidance(subject: string): string {
       "- Biology Rules: Adhere strictly to scientifically verified NCERT/standard textbook terminology, pathways, enzymes, and taxonomy.",
       "- Avoid double-negative traps unless clearly marked (e.g. 'Which of the following is NOT correct?'). Highlight 'NOT'/'INCORRECT' in uppercase.",
       "- Ensure every statement in multi-statement biology items is unambiguously true or false under standard textbook conventions.",
+      "- For Biology Diagram/Visual questions (`questionImage`), draw a clean labeled schematic SVG (e.g., nephron segments, floral whorl/anther T.S., heart chambers, DNA replication fork, restriction plasmid pBR322, sigmoid growth curve, ecological pyramid, or ECG trace) using crisp geometric shapes (`>= 3` primitives) and plain Unicode labels (NO raw LaTeX/$ inside SVG).",
     ].join("\n")
   }
   return [

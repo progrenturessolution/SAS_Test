@@ -47,6 +47,7 @@ interface QueryItem {
     message: string
     createdAt: string
     isRead?: boolean
+    isAutoReply?: boolean
   }>
   createdAt: string
 }
@@ -380,9 +381,14 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                                   isAdmin ? "text-slate-200 border-white/10" : "text-gray-500 border-gray-100"
                                 }`}
                               >
-                                <span className="font-bold flex items-center gap-1">
+                                <span className="font-bold flex items-center gap-1 flex-wrap">
                                   {isAdmin && <ShieldCheck size={12} className="text-emerald-400" />}
-                                  {r.senderName || (isAdmin ? "Progrentures Support" : "Organization")}
+                                  <span>{r.senderName || (isAdmin ? "Progrentures Support" : "Organization")}</span>
+                                  {r.isAutoReply && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide bg-white/15 text-amber-200 border border-white/20">
+                                      Auto-Reply
+                                    </span>
+                                  )}
                                 </span>
                                 <span className={isAdmin ? "text-slate-300 text-[10px]" : "text-gray-400 text-[10px]"}>
                                   {r.createdAt

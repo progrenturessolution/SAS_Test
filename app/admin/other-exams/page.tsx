@@ -332,6 +332,7 @@ function OtherExamsContent() {
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
+  const [coachingName, setCoachingName] = useState("")
   const [currentStep, setCurrentStep] = useState(1)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -347,6 +348,9 @@ function OtherExamsContent() {
         setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
         if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
         if (data.examCount !== undefined) setExamCount(Number(data.examCount))
+        if (typeof data.instituteName === "string" && data.instituteName.trim()) {
+          setCoachingName(data.instituteName.trim())
+        }
       })
       .catch(() => {
         setHasOtherExamsAccess(true)
@@ -777,6 +781,22 @@ function OtherExamsContent() {
       return acc + (c * m)
     }, 0)
   }, [blueprintFormats])
+
+  // Auto-calculate total marks from active selected questions so it stays exact and cannot drift
+  useEffect(() => {
+    if (generatedQuestions.length > 0) {
+      const activeQs =
+        selectedQuestionIds.size > 0
+          ? generatedQuestions.filter((q) => selectedQuestionIds.has(q.id))
+          : generatedQuestions
+      const calculatedTotal = activeQs.reduce((sum, q) => sum + (q.marks || 1), 0)
+      if (calculatedTotal > 0 && calculatedTotal !== examTotalMarks) {
+        setExamTotalMarks(calculatedTotal)
+      }
+    } else if (totalCalculatedMarks > 0 && totalCalculatedMarks !== examTotalMarks) {
+      setExamTotalMarks(totalCalculatedMarks)
+    }
+  }, [generatedQuestions, selectedQuestionIds, totalCalculatedMarks, examTotalMarks])
 
   const updateFormatRow = (id: string, updates: Partial<BlueprintFormatRow>) => {
     setBlueprintFormats((prev) =>
@@ -1916,7 +1936,7 @@ function OtherExamsContent() {
 
         {/* ─── STEP 3: CONFIGURE QUESTION BLUEPRINT & SYLLABUS (Page 8 of PDF) ─── */}
         {currentStep === 3 && (
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 pb-8 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 pb-24 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
             {/* Header: Exam Summary & Blueprint Title */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
@@ -2293,88 +2313,91 @@ function OtherExamsContent() {
               </div>
             </div>
 
-            {/* Bottom Action Bar: Generate Button */}
-            <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleBack}
-                disabled={isGenerating}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs transition-all cursor-pointer disabled:opacity-40"
-              >
-                Back
-              </button>
+            {/* Fixed Bottom Action Bar: Generate / Next Button */}
+            <div className="no-print fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all">
+              <div className="mx-auto max-w-[1400px] flex items-center justify-between gap-2 sm:gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  disabled={isGenerating}
+                  className="px-4 sm:px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs transition-all cursor-pointer disabled:opacity-40"
+                >
+                  Back
+                </button>
 
-              {generatedQuestions.length > 0 ? (
-                <div className="flex items-center gap-2.5">
+                {generatedQuestions.length > 0 ? (
+                  <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm("Are you sure you want to regenerate questions? This will replace your current questions.")) {
+                          handleGenerateQuestions()
+                        }
+                      }}
+                      disabled={isGenerating || totalQuestions === 0}
+                      className="px-3 sm:px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 hover:shadow-xs active:scale-[0.99]"
+                      title="Re-run AI question generation with new blueprint"
+                    >
+                      {isGenerating ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                          <span>Generating ({totalQuestions})...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4 text-amber-500" />
+                          <span className="hidden sm:inline">Regenerate Questions ({totalQuestions})</span>
+                          <span className="sm:hidden">Regenerate</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentStep(4)
+                        window.scrollTo({ top: 0, behavior: "smooth" })
+                      }}
+                      className="px-4 sm:px-7 py-2.5 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer hover:shadow-lg active:scale-[0.99]"
+                    >
+                      <span>Next: View Questions ({generatedQuestions.length})</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (window.confirm("Are you sure you want to regenerate questions? This will replace your current questions.")) {
-                        handleGenerateQuestions()
-                      }
-                    }}
+                    onClick={handleGenerateQuestions}
                     disabled={isGenerating || totalQuestions === 0}
-                    className="px-4 sm:px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 hover:shadow-xs active:scale-[0.99]"
-                    title="Re-run AI question generation with new blueprint"
+                    className="px-5 sm:px-6 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs sm:text-sm font-medium shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
                   >
                     {isGenerating ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-                        <span>Generating ({totalQuestions})...</span>
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                        <span>
+                          {generationStep === 1
+                            ? `Analyzing ${activeExamName} syllabus...`
+                            : generationStep === 2
+                            ? "Generating Parallel Batches (Fast AI)..."
+                            : "Validating Questions & LaTeX solutions..."}
+                        </span>
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4 text-amber-500" />
-                        <span>Regenerate Questions ({totalQuestions})</span>
+                        <Sparkles className="w-4 h-4 text-amber-300" />
+                        <span>Create Questions ({totalQuestions})</span>
                       </>
                     )}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentStep(4)
-                      window.scrollTo({ top: 0, behavior: "smooth" })
-                    }}
-                    className="px-4 sm:px-7 py-2.5 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer hover:shadow-lg active:scale-[0.99]"
-                  >
-                    <span>Next: View Questions ({generatedQuestions.length})</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleGenerateQuestions}
-                  disabled={isGenerating || totalQuestions === 0}
-                  className="px-6 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs sm:text-sm font-medium shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
-                      <span>
-                        {generationStep === 1
-                          ? `Analyzing ${activeExamName} syllabus...`
-                          : generationStep === 2
-                          ? "Generating Parallel Batches (Fast AI)..."
-                          : "Validating Questions & LaTeX solutions..."}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 text-amber-300" />
-                      <span>Create Questions ({totalQuestions})</span>
-                    </>
-                  )}
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* ─── STEP 4: QUESTIONS REVIEW & CUSTOMIZE ─── */}
         {currentStep === 4 && (
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 pb-8 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 pb-24 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
             {/* Top Header & Exam Title */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
@@ -2769,28 +2792,78 @@ function OtherExamsContent() {
               )}
             </div>
 
-            {/* Bottom Action Bar */}
-            <div className="pt-6 border-t border-slate-100 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={handleBack}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs transition-all cursor-pointer"
-              >
-                Back to Blueprint
-              </button>
+            {/* Fixed Bottom Action Bar (Always reachable without scrolling through all created questions) */}
+            <div className="no-print fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all">
+              <div className="mx-auto max-w-[1400px] flex items-center justify-between gap-2 sm:gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  className="px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium shadow-2xs transition-all cursor-pointer shrink-0 flex items-center gap-1.5"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">Back to Blueprint</span>
+                  <span className="sm:hidden">Back</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentStep(5)
-                  window.scrollTo({ top: 0, behavior: "smooth" })
-                }}
-                disabled={selectedQuestionIds.size === 0}
-                className="px-6 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs sm:text-sm font-medium shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40"
-              >
-                <span>Proceed to Exam Details ({selectedQuestionIds.size})</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+                <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap justify-end">
+                  {generatedQuestions.length > 0 && (
+                    <span className="hidden xl:inline-flex text-xs font-semibold text-slate-500 bg-slate-100/90 px-3 py-1.5 rounded-full border border-slate-200/80 mr-1">
+                      {selectedQuestionIds.size} of {generatedQuestions.length} Selected
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintMode("student")
+                      setShowPrintModal(true)
+                    }}
+                    disabled={isGenerating || generatedQuestions.length === 0}
+                    className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Print clean question paper for aspirants (Without Solutions)"
+                  >
+                    <Printer className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>Print Aspirant Copy</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintMode("teacher")
+                      setShowPrintModal(true)
+                    }}
+                    disabled={isGenerating || generatedQuestions.length === 0}
+                    className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    title="Print full answer key and step-by-step solutions for teachers"
+                  >
+                    <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Print Teacher Copy</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isGenerating) return
+                      setCurrentStep(5)
+                      window.scrollTo({ top: 0, behavior: "smooth" })
+                    }}
+                    disabled={isGenerating || selectedQuestionIds.size === 0}
+                    className="px-4 sm:px-7 py-2 sm:py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg active:scale-[0.99]"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                        <span>Generating ({generatedQuestions.length}/{totalQuestions})...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Next: Exam Details ({selectedQuestionIds.size})</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -2842,15 +2915,19 @@ function OtherExamsContent() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate">
-                          Total Marks <span className="text-red-500">*</span>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate flex items-center justify-between">
+                          <span>Total Marks</span>
+                          <span className="text-[10px] text-slate-400 font-normal flex items-center gap-1">
+                            <Lock size={10} className="text-slate-400" /> Auto-calculated
+                          </span>
                         </label>
                         <input
                           type="number"
-                          min={1}
+                          readOnly
+                          disabled
                           value={examTotalMarks}
-                          onChange={(e) => setExamTotalMarks(Number(e.target.value) || 0)}
-                          className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all"
+                          title="Total marks are calculated automatically from the question paper and cannot be changed manually."
+                          className="w-full px-3.5 py-2 text-xs font-bold rounded-xl border border-slate-200 bg-slate-100/80 text-slate-700 cursor-not-allowed select-none shadow-2xs focus:outline-none"
                         />
                       </div>
 
@@ -3722,11 +3799,12 @@ function OtherExamsContent() {
               chapter: q.chapter || activeExamName,
             }))}
             examTitle={examTitle || activeExamName}
-            subject={selectedCategoryObj.title}
+            subject={selectedCategoryObj.title.replace(/\n/g, " ")}
             examTarget={activeExamName as any}
             grade={selectedStage as any}
             durationMinutes={examDuration}
             defaultMode={printMode}
+            instituteName={coachingName}
           />
         )}
       </div>

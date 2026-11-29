@@ -45,6 +45,13 @@ import {
 } from "lucide-react"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { partitionDifficultyAcrossBatches, resolveClassDistribution } from "@/lib/ai/examBlueprint"
+import {
+  buildAutoSubjectTypes,
+  buildEntranceGenerationBatches,
+  resolveAutoChaptersForSubjects,
+  type SubjectConfig,
+  type SubjectTypeRow,
+} from "@/lib/ai/entranceAutoGenerator"
 import { normalizeFormatInput, normalizeStoredQuestion, toExamQuestionPayload, formatToDbType } from "@/lib/ai/canonicalSchema"
 import {
   EXAM_TARGETS,
@@ -52,7 +59,7 @@ import {
   GradeLevel,
   CompetitiveSubject,
   getChapters,
-  Chapter,
+  CHAPTERS_DATABASE,
 } from "@/lib/curriculumData"
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
@@ -78,19 +85,6 @@ export interface GeneratedCompetitiveQuestion {
   wordLimit?: number
 }
 
-export interface SubjectConfig {
-  questions: number
-  marksPerQuestion: number
-  marks: number
-}
-
-export interface SubjectTypeRow {
-  rowId: string
-  formatId: string
-  count: number
-  marks: number
-}
-
 const QUESTION_FORMAT_LABELS: Record<string, string> = {
   mcq: "MCQ – Single Correct",
   mcq_multi: "MCQ – Multiple Correct",
@@ -111,28 +105,6 @@ const QUESTION_FORMAT_ALIASES: Record<string, string> = {
   diagram_based: "diagram",
   short_answer: "descriptive",
   long_descriptive: "descriptive",
-}
-
-export function buildAutoSubjectTypes(
-  sub: string,
-  targetQ: number,
-  targetM: number,
-  defaultMpq: number
-): SubjectTypeRow[] {
-  const q = Math.max(0, Math.round(targetQ))
-  if (q === 0) return []
-  const mpq = q > 0 && targetM > 0 ? Math.max(1, Math.round(targetM / q)) : Math.max(1, defaultMpq)
-
-  if (q * mpq === targetM && q >= 5) {
-    const diagramCount = Math.min(q - 1, Math.max(1, Math.round(q * 0.16)))
-    const mcqCount = q - diagramCount
-    return [
-      { rowId: `${sub}_auto_mcq`, formatId: "mcq", count: mcqCount, marks: mpq },
-      { rowId: `${sub}_auto_diagram`, formatId: "diagram", count: diagramCount, marks: mpq },
-    ]
-  }
-
-  return [{ rowId: `${sub}_auto_mcq`, formatId: "mcq", count: q, marks: mpq }]
 }
 
 export const getSynchronizedConfigs = (exam: ExamTarget, subjects: CompetitiveSubject[]) => {
@@ -320,6 +292,13 @@ function AIGeneratorContent() {
   const [creatingExam, setCreatingExam] = useState(false)
   const [editingQuestion, setEditingQuestion] = useState<GeneratedCompetitiveQuestion | null>(null)
   const [formatFilter, setFormatFilter] = useState<string>("all")
+  const [subjectFilter, setSubjectFilter] = useState<string>("all")
+  const [autoConfirmModalOpen, setAutoConfirmModalOpen] = useState(false)
+  const [autoDraftTitle, setAutoDraftTitle] = useState("")
+  const [autoDraftDuration, setAutoDraftDuration] = useState<number>(60)
+  const [autoDraftPassMarks, setAutoDraftPassMarks] = useState<number>(80)
+  const [autoDurTouched, setAutoDurTouched] = useState(false)
+  const [autoPassTouched, setAutoPassTouched] = useState(false)
   const [printModalOpen, setPrintModalOpen] = useState(false)
   const [printMode, setPrintMode] = useState<"student" | "teacher">("student")
   const [printDropdownOpen, setPrintDropdownOpen] = useState(false)
@@ -829,9 +808,21 @@ function AIGeneratorContent() {
   }
 
   const filteredGeneratedQuestions = useMemo(() => {
-    if (formatFilter === "all") return generatedQuestions
-    return generatedQuestions.filter((q) => getQuestionFormat(q) === formatFilter)
-  }, [generatedQuestions, formatFilter])
+    return generatedQuestions.filter((q) => {
+      if (subjectFilter !== "all" && (q.subject || "") !== subjectFilter) return false
+      if (formatFilter !== "all" && getQuestionFormat(q) !== formatFilter) return false
+      return true
+    })
+  }, [generatedQuestions, formatFilter, subjectFilter])
+
+  const subjectCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    generatedQuestions.forEach((q) => {
+      const sub = q.subject || selectedSubject
+      counts[sub] = (counts[sub] || 0) + 1
+    })
+    return counts
+  }, [generatedQuestions, selectedSubject])
 
 
   const formatCounts = useMemo(() => {
@@ -981,23 +972,20 @@ function AIGeneratorContent() {
     setExamDropdownOpen(false)
   }
 
-  // Handle multi-select toggle of subjects in Step 1
-  const handleToggleSubject = (sub: CompetitiveSubject) => {
-    let next: CompetitiveSubject[] = []
-    if (selectedSubjects.includes(sub)) {
-      if (selectedSubjects.length > 1) {
-        next = selectedSubjects.filter((s) => s !== sub)
-        setSelectedSubjects(next)
-        if (selectedSubject === sub) setSelectedSubject(next[0])
-        if (activeSubjectTab === sub) setActiveSubjectTab(next[0])
-      } else {
-        return
-      }
-    } else {
-      next = [...selectedSubjects, sub]
-      setSelectedSubjects(next)
-      if (!selectedSubject) setSelectedSubject(sub)
-    }
+  const applySubjectSelectionChange = (next: CompetitiveSubject[]) => {
+    setSelectedSubjects(next)
+    if (!next.includes(selectedSubject)) setSelectedSubject(next[0])
+    if (!next.includes(activeSubjectTab)) setActiveSubjectTab(next[0])
+
+    const activeSubjectSet = new Set(next)
+    setSelectedChapters((prev) =>
+      prev.filter((chName) => {
+        const matchesCatalog = CHAPTERS_DATABASE.filter((c) => c.name === chName)
+        if (matchesCatalog.length === 0) return true
+        return matchesCatalog.some((c) => activeSubjectSet.has(c.subject))
+      })
+    )
+
     const sync = getSynchronizedConfigs(selectedExam, next)
     setBlueprintFormats(sync.formats)
     setSubjectDist((prev) => {
@@ -1017,30 +1005,20 @@ function AIGeneratorContent() {
     })
   }
 
+  // Handle multi-select toggle of subjects in Step 1
+  const handleToggleSubject = (sub: CompetitiveSubject) => {
+    if (selectedSubjects.includes(sub)) {
+      if (selectedSubjects.length <= 1) return
+      applySubjectSelectionChange(selectedSubjects.filter((s) => s !== sub))
+    } else {
+      applySubjectSelectionChange([...selectedSubjects, sub])
+    }
+  }
+
   const handleRemoveSubject = (e: React.MouseEvent, sub: CompetitiveSubject) => {
     e.stopPropagation()
     if (selectedSubjects.length > 1) {
-      const next = selectedSubjects.filter((s) => s !== sub)
-      setSelectedSubjects(next)
-      if (selectedSubject === sub) setSelectedSubject(next[0])
-      if (activeSubjectTab === sub) setActiveSubjectTab(next[0])
-      const sync = getSynchronizedConfigs(selectedExam, next)
-      setBlueprintFormats(sync.formats)
-      setSubjectDist((prev) => {
-        const merged: Record<string, SubjectConfig> = {}
-        next.forEach((s) => {
-          merged[s] = prev[s] || sync.dist[s] || { questions: 20, marksPerQuestion: 1, marks: 20 }
-        })
-        return merged
-      })
-      setSubjectTypeDist((prev) => {
-        const merged: Record<string, SubjectTypeRow[]> = {}
-        next.forEach((s) => {
-          const existing = prev[s]
-          merged[s] = existing && existing.length > 0 ? existing : (sync.typeDist[s] || [])
-        })
-        return merged
-      })
+      applySubjectSelectionChange(selectedSubjects.filter((s) => s !== sub))
     }
   }
 
@@ -1169,10 +1147,6 @@ function AIGeneratorContent() {
     if (blueprintParts.length > 0) return blueprintParts.join(" | ")
     return "MCQ – Single Correct"
   }, [formatCounts, effectiveBlueprintFormats])
-
-  const handleModeSwitch = (mode: "manual" | "auto") => {
-    setGenerationMode(mode)
-  }
 
   const updateSubjectTotalQuestions = (sub: string, rawVal: any) => {
     const parsed = typeof rawVal === "number" ? rawVal : parseInt(String(rawVal), 10)
@@ -1526,7 +1500,7 @@ function AIGeneratorContent() {
     }
 
     const hasContent = selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText)
-    if (!hasContent) {
+    if (!hasContent && generationMode !== "auto") {
       errors.push("Please select at least one chapter, add custom topics, or upload a syllabus PDF.")
     }
 
@@ -1730,20 +1704,143 @@ function AIGeneratorContent() {
     setPdfError(null)
   }
 
+  const requestQuestionBatch = async (params: {
+    subject: string
+    grade: string
+    chapters: string[]
+    formatId: string
+    formatLabel: string
+    count: number
+    marks: number
+    negativeMark: number
+    difficultyCounts?: { easy: number; medium: number; hard: number }
+    existingQuestions: string[]
+  }): Promise<GeneratedCompetitiveQuestion[]> => {
+    const res = await fetch("/api/admin/generate-competitive-questions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        exam: selectedExam,
+        grade: params.grade,
+        subject: params.subject,
+        chapters: params.chapters,
+        topics: selectedTopics,
+        syllabusText: uploadedSyllabusText,
+        difficulty,
+        difficultyCounts: params.difficultyCounts,
+        questionCount: params.count,
+        questionPattern: pattern,
+        blueprintFormats: [
+          {
+            id: params.formatId,
+            label: params.formatLabel,
+            count: params.count,
+            marks: params.marks,
+            checked: true,
+          },
+        ],
+        marksPerQuestion: params.marks,
+        negativeMarks: params.negativeMark,
+        focusPYQ,
+        existingQuestions: params.existingQuestions,
+        stream: false,
+      }),
+    })
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}))
+      throw new Error(errData.error || `Server error ${res.status}`)
+    }
+
+    const data = await res.json()
+    if (!data.success || !Array.isArray(data.questions) || data.questions.length === 0) {
+      throw new Error(data.error || "No questions in batch response")
+    }
+
+    return data.questions.map((q: any) => ({
+      ...q,
+      subject: params.subject,
+      grade: params.grade,
+      marks: params.marks,
+      negativeMark: params.negativeMark,
+      chapter: q.chapter && q.chapter !== "General" ? q.chapter : (params.chapters[0] || params.subject),
+    }))
+  }
+
   // Generate Questions via API (Fast Parallel Concurrent Chunking - Zero Vercel Timeout)
-  const handleGenerate = async () => {
-    if (validationErrors.length > 0) {
-      setErrorMsg(validationErrors.join(" "))
-      return
+  const handleGenerate = async (overrides?: {
+    mode?: "manual" | "auto"
+    chapters?: string[]
+    subjectDistOverride?: Record<string, SubjectConfig>
+    customTitle?: string
+    customDuration?: number
+    customPassMarks?: number
+  }) => {
+    const effectiveMode = overrides?.mode ?? generationMode
+    const effectiveDist = overrides?.subjectDistOverride ?? subjectDist
+    const effectiveTotalQ = selectedSubjects.reduce(
+      (acc, sub) => acc + Math.max(0, Number(effectiveDist[sub]?.questions) || 0),
+      0
+    )
+    const effectiveTotalM = selectedSubjects.reduce(
+      (acc, sub) => acc + Math.max(0, Number(effectiveDist[sub]?.marks) || 0),
+      0
+    )
+    const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
+
+    let effectiveChapters = overrides?.chapters ?? selectedChapters
+    if (effectiveMode === "auto" && !hasTopicsOrPdf) {
+      const autoRes = resolveAutoChaptersForSubjects({
+        exam: selectedExam,
+        grade: selectedGrade,
+        subjects: selectedSubjects,
+        existingSelectedChapters: effectiveChapters,
+      })
+      if (autoRes.selectedChapters.length > effectiveChapters.length) {
+        effectiveChapters = autoRes.selectedChapters
+        setSelectedChapters(effectiveChapters)
+      }
     }
 
-    if (selectedChapters.length === 0 && selectedTopics.length === 0 && !uploadedSyllabusText) {
-      setErrorMsg("Please select at least one chapter from the list below to begin.")
-      return
+    const errors: string[] = []
+    if (selectedSubjects.length === 0) {
+      errors.push("Select at least one subject in Step 1.")
+    }
+    if (effectiveTotalQ <= 0) {
+      errors.push("Enter at least 1 question in Subject-wise Configuration.")
+    }
+    if (effectiveTotalQ > 200) {
+      errors.push("This generator supports up to 200 questions per paper.")
+    }
+    if (effectiveMode === "manual") {
+      for (const sub of selectedSubjects) {
+        const subCfg = effectiveDist[sub] || { questions: 0, marksPerQuestion: 1, marks: 0 }
+        const rows = subjectTypeDist[sub] || []
+        const allocQ = rows.reduce((sum, r) => sum + (Number(r.count) || 0), 0)
+        const allocM = rows.reduce((sum, r) => sum + (Number(r.count) || 0) * (Number(r.marks) || 0), 0)
+        if (allocQ !== subCfg.questions || allocM !== subCfg.marks) {
+          errors.push(
+            `${sub}: Question Type totals (${allocQ} Q / ${allocM} Marks) must match Subject Configuration (${subCfg.questions} Q / ${subCfg.marks} Marks).`
+          )
+        }
+        if (rows.some((r) => r.count > 0 && r.marks < 1)) {
+          errors.push(`${sub}: Each active question type must have at least 1 mark per question.`)
+        }
+      }
+    }
+    if (selectedGrade === "both") {
+      const totalWeightage = (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0)
+      if (totalWeightage !== 100) {
+        errors.push("Class 11 and Class 12 weightage must add up to 100%.")
+      }
+    }
+    if (effectiveMode !== "auto" && effectiveChapters.length === 0 && !hasTopicsOrPdf) {
+      errors.push("Please select at least one chapter, add custom topics, or upload a syllabus PDF.")
     }
 
-    if (targetTotalQuestions === 0) {
-      setErrorMsg("Please specify at least one question format or subject question count > 0.")
+    if (errors.length > 0) {
+      setErrorMsg(errors.join(" "))
       return
     }
 
@@ -1753,135 +1850,67 @@ function AIGeneratorContent() {
     setGeneratedQuestions([])
     setSelectedQuestionIds(new Set())
     setFormatFilter("all")
+    setSubjectFilter("all")
+    setCurrentStep(3)
+    window.scrollTo({ top: 0, behavior: "smooth" })
 
     const timer1 = setTimeout(() => setGenerationStep(2), 1500)
     const timer2 = setTimeout(() => setGenerationStep(3), 3500)
 
     const chapterTitle =
-      selectedChapters.length === 1
-        ? selectedChapters[0]
-        : selectedChapters.length > 1
-        ? `${selectedChapters[0]} & ${selectedChapters.length - 1} more`
+      effectiveChapters.length === 1
+        ? effectiveChapters[0]
+        : effectiveChapters.length > 1 && effectiveMode !== "auto"
+        ? `${effectiveChapters[0]} & ${effectiveChapters.length - 1} more`
         : ""
-      const targetSubject = activeSubjectTab || selectedSubject
+    const targetSubject = activeSubjectTab || selectedSubject
     const examCode = selectedExam.replace("-", "_")
-    const nextTitle = `${examCode} ${selectedSubjects.length > 1 ? selectedSubjects.join(" + ") : targetSubject}${chapterTitle ? ` - ${chapterTitle}` : ""}`
+    const defaultGeneratedTitle = `${examCode} ${selectedSubjects.length > 1 ? selectedSubjects.join(" + ") : targetSubject}${chapterTitle ? ` - ${chapterTitle}` : " - Full Syllabus"}`
+    const nextTitle = overrides?.customTitle?.trim() || defaultGeneratedTitle
 
-    const countToGenerate = Math.max(1, targetTotalQuestions)
+    const countToGenerate = Math.max(1, effectiveTotalQ)
+    setExamTitle(nextTitle)
 
     const showQuestions = (questions: GeneratedCompetitiveQuestion[]) => {
       const safeQuestions = questions.slice(0, countToGenerate)
       setGeneratedQuestions(safeQuestions)
       setSelectedQuestionIds(new Set(safeQuestions.map((q) => q.id)))
-      setExamTitle(nextTitle)
-      const calculatedTotal = safeQuestions.reduce((sum, q) => sum + (q.marks || 1), 0) || targetTotalMarks || 200
+      const calculatedTotal = safeQuestions.reduce((sum, q) => sum + (q.marks || 1), 0) || effectiveTotalM || 200
       setExamTotalMarks(calculatedTotal)
-      setPassMarks(Math.round(calculatedTotal * 0.4))
-      setDuration(Math.max(30, Math.round(safeQuestions.length * 1.2)))
-      setCurrentStep(3)
+      setPassMarks(
+        overrides?.customPassMarks !== undefined
+          ? Math.min(calculatedTotal, Math.max(0, Math.round(overrides.customPassMarks)))
+          : Math.round(calculatedTotal * 0.4)
+      )
+      setDuration(
+        overrides?.customDuration && overrides.customDuration > 0
+          ? Math.round(overrides.customDuration)
+          : Math.max(30, Math.round(safeQuestions.length * 1.2))
+      )
     }
 
     try {
-      // Build micro-batches (max 3 questions, 2 for diagram) so each HTTP request finishes in ~2s
-      interface BatchItem {
-        id: string
-        subject: string
-        grade: string
-        chapters: string[]
-        formatId: string
-        formatLabel: string
-        count: number
-        marks: number
-        negativeMark: number
-        difficultyCounts?: { easy: number; medium: number; hard: number }
-      }
-
-      const batches: BatchItem[] = []
-
-      for (const sub of selectedSubjects) {
-        const subCfg = subjectDist[sub] || { questions: 0, marksPerQuestion: 1, marks: 0 }
-        if (subCfg.questions <= 0) continue
-
-        const typeRows = (
-          generationMode === "auto"
-            ? buildAutoSubjectTypes(sub, subCfg.questions, subCfg.marks, subCfg.marksPerQuestion)
-            : subjectTypeDist[sub] || []
-        ).filter((r) => r.count > 0)
-
-        const allSubChapters = getChapters(selectedExam, selectedGrade, sub)
-        const subSelected = selectedChapters.filter((name) => allSubChapters.some((c) => c.name === name))
-        const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
-        const usableChapters =
-          subSelected.length > 0
-            ? subSelected
-            : hasTopicsOrPdf
-            ? []
-            : allSubChapters.map((c) => c.name)
-
-        const all11Chapters = getChapters(selectedExam, "11", sub).map((c) => c.name)
-        const all12Chapters = getChapters(selectedExam, "12", sub).map((c) => c.name)
-        const ch11 = usableChapters.filter((name) => all11Chapters.includes(name))
-        const ch12 = usableChapters.filter((name) => all12Chapters.includes(name))
-
-        for (const row of typeRows) {
-          const classDist = resolveClassDistribution({
-            totalQuestions: row.count,
-            hasClass11Chapters: ch11.length > 0,
-            hasClass12Chapters: ch12.length > 0,
-            gradeFilter: selectedGrade,
-            class11WeightPercent: class11Weightage,
-          })
-
-          const pushGradeBatches = (gradeLabel: string, count: number, targetChapters: string[]) => {
-            let rem = count
-            const chunkSize = row.formatId === "diagram" ? 2 : 5
-            while (rem > 0) {
-              const take = Math.min(rem, chunkSize)
-              batches.push({
-                id: `${sub}_${gradeLabel}_${row.formatId}_${batches.length}_${Math.random().toString(36).slice(2, 6)}`,
-                subject: sub,
-                grade: gradeLabel,
-                chapters: targetChapters.length > 0 ? targetChapters : usableChapters,
-                formatId: row.formatId,
-                formatLabel: QUESTION_FORMAT_LABELS[row.formatId] || row.formatId,
-                count: take,
-                marks: row.marks,
-                negativeMark: row.formatId === "descriptive" ? 0 : (negativeMarkingEnabled ? negativeMarkPenalty : 0),
-              })
-              rem -= take
-            }
-          }
-
-          if (classDist.class11Count > 0 || classDist.class12Count > 0) {
-            if (classDist.class11Count > 0) pushGradeBatches("11", classDist.class11Count, ch11)
-            if (classDist.class12Count > 0) pushGradeBatches("12", classDist.class12Count, ch12)
-          } else {
-            // Custom PDF / uncategorized topics without grade split
-            pushGradeBatches(
-              selectedGrade === "both" ? "12" : selectedGrade,
-              row.count,
-              usableChapters
-            )
-          }
-        }
-      }
-
-      const totalBatchQuestions = batches.reduce((sum, b) => sum + b.count, 0)
-      const batchDiffTargets = partitionDifficultyAcrossBatches(
-        computeDifficultyCounts(totalBatchQuestions, difficulty),
-        batches.map((b) => b.count)
-      )
-      batches.forEach((b, idx) => {
-        b.difficultyCounts = batchDiffTargets[idx]
+      const batches = buildEntranceGenerationBatches({
+        exam: selectedExam,
+        grade: selectedGrade,
+        subjects: selectedSubjects,
+        subjectDist: effectiveDist,
+        subjectTypeDist,
+        generationMode: effectiveMode,
+        selectedChapters: effectiveChapters,
+        hasTopicsOrPdf,
+        class11Weightage,
+        negativeMarkingEnabled,
+        negativeMarkPenalty,
+        difficulty,
+        defaultMarksPerQuestion: currentExamMeta.defaultMarksPerQuestion,
+        resolveClassDistributionFn: resolveClassDistribution,
       })
 
-      const queue = [...batches]
+      const queue = batches.map((b) => ({ ...b }))
       let allGenerated: GeneratedCompetitiveQuestion[] = []
       const seenTexts = new Set<string>()
-      let openedReview = false
       const batchErrors: string[] = []
-
-      // Concurrency 2: Dispatches 2 parallel lightweight requests at a time across Gemini API key pool
       const CONCURRENCY = 2
 
       const runWorker = async () => {
@@ -1895,99 +1924,59 @@ function AIGeneratorContent() {
           if (!batch) break
 
           let retries = 1
-          let batchSuccess = false
+          let remainingForBatch = batch.count
 
-          while (retries >= 0 && !batchSuccess) {
+          while (retries >= 0 && remainingForBatch > 0) {
             if (allGenerated.length >= countToGenerate) {
               queue.length = 0
               break
             }
 
             try {
-              const existingTexts = allGenerated.map((q) => q.questionText).slice(-25)
+              const subjectExistingTexts = allGenerated
+                .filter((q) => q.subject === batch.subject)
+                .map((q) => q.questionText)
+                .slice(-25)
 
-      const res = await fetch("/api/admin/generate-competitive-questions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          exam: selectedExam,
-                  grade: batch.grade,
-                  subject: batch.subject,
-                  chapters: batch.chapters,
-          topics: selectedTopics,
-          syllabusText: uploadedSyllabusText,
-          difficulty,
-          difficultyCounts: batch.difficultyCounts,
-          questionCount: batch.count,
-          questionPattern: pattern,
-                  blueprintFormats: [
-                    {
-                      id: batch.formatId,
-                      label: batch.formatLabel,
-                      count: batch.count,
-                      marks: batch.marks,
-                      checked: true,
-                    },
-                  ],
-                  marksPerQuestion: batch.marks,
-                  negativeMarks: batch.negativeMark,
-          focusPYQ,
-                  existingQuestions: existingTexts,
-                  stream: false,
-        }),
-      })
+              const received = await requestQuestionBatch({
+                ...batch,
+                count: remainingForBatch,
+                difficultyCounts:
+                  remainingForBatch === batch.count
+                    ? batch.difficultyCounts
+                    : computeDifficultyCounts(remainingForBatch, difficulty),
+                existingQuestions: subjectExistingTexts,
+              })
 
-              if (!res.ok) {
-                const errData = await res.json().catch(() => ({}))
-                throw new Error(errData.error || `Server error ${res.status}`)
+              const uniqueNew: GeneratedCompetitiveQuestion[] = []
+              for (const q of received) {
+                const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+                if (norm && !seenTexts.has(norm)) {
+                  seenTexts.add(norm)
+                  uniqueNew.push(q)
+                }
               }
 
-      const data = await res.json()
-              if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
-                const uniqueNew: GeneratedCompetitiveQuestion[] = []
-                for (const q of data.questions) {
-                  const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                  if (norm && !seenTexts.has(norm)) {
-                    seenTexts.add(norm)
-                    uniqueNew.push({
-                      ...q,
-                      subject: batch.subject,
-                      grade: batch.grade,
-                      marks: batch.marks,
-                      negativeMark: batch.negativeMark,
-                      chapter: q.chapter && q.chapter !== "General" ? q.chapter : (batch.chapters[0] || batch.subject),
-                    })
-                  }
+              if (uniqueNew.length > 0) {
+                const remainingSlots = countToGenerate - allGenerated.length
+                if (remainingSlots > 0) {
+                  const toAdd = uniqueNew.slice(0, remainingSlots)
+                  allGenerated = [...allGenerated, ...toAdd]
+                  showQuestions(allGenerated)
                 }
-
-                if (uniqueNew.length > 0) {
-                  const remainingSlots = countToGenerate - allGenerated.length
-                  if (remainingSlots > 0) {
-                    const toAdd = uniqueNew.slice(0, remainingSlots)
-                    allGenerated = [...allGenerated, ...toAdd]
-                    showQuestions(allGenerated)
-
-                    if (!openedReview) {
-                      openedReview = true
-                      window.scrollTo({ top: 0, behavior: "auto" })
-                    }
-                  }
+                remainingForBatch = Math.max(0, remainingForBatch - uniqueNew.length)
+                if (remainingForBatch > 0 && retries > 0) {
+                  retries--
+                  continue
                 }
-
-                if (allGenerated.length >= countToGenerate) {
-                  queue.length = 0
-                  break
-                }
-
-                batchSuccess = true
+                break
               } else {
-                throw new Error("No questions in batch response")
+                throw new Error("No unique questions in batch response")
               }
             } catch (bErr: any) {
               retries--
               if (retries < 0) {
-                console.warn("[CompetitiveAI] Batch permanently failed:", batch.formatId, bErr.message)
+                console.warn("[CompetitiveAI] Batch permanently failed:", batch.subject, batch.formatId, bErr.message)
                 batchErrors.push(bErr.message)
               }
             }
@@ -1999,18 +1988,17 @@ function AIGeneratorContent() {
         { length: Math.min(CONCURRENCY, queue.length) },
         () => runWorker()
       )
-
       await Promise.all(activeWorkers)
 
       allGenerated = allGenerated.slice(0, countToGenerate)
 
       if (allGenerated.length === 0) {
         throw new Error(
-          batchErrors[0] || "No questions were created. Please verify your connection and click Next Step again."
+          batchErrors[0] || "No questions were created. Please verify your connection and try again."
         )
       }
 
-      // Subject & format-aware top-up if any planned slot has a deficit
+      // Subject & format-aware top-up across ALL subjects if any planned slot has a deficit
       if (allGenerated.length < countToGenerate) {
         const slotTargets = new Map<
           string,
@@ -2021,6 +2009,8 @@ function AIGeneratorContent() {
           const existingSlot = slotTargets.get(key)
           if (existingSlot) {
             existingSlot.target += b.count
+            const merged = new Set([...existingSlot.chapters, ...b.chapters])
+            existingSlot.chapters = Array.from(merged)
           } else {
             slotTargets.set(key, {
               subject: b.subject,
@@ -2029,7 +2019,7 @@ function AIGeneratorContent() {
               formatLabel: b.formatLabel,
               marks: b.marks,
               negativeMark: b.negativeMark,
-              chapters: b.chapters,
+              chapters: [...b.chapters],
               target: b.count,
               actual: 0,
             })
@@ -2040,65 +2030,41 @@ function AIGeneratorContent() {
           const slot = slotTargets.get(key)
           if (slot) slot.actual += 1
         }
+
         const deficitSlots = Array.from(slotTargets.values())
           .filter((s) => s.actual < s.target)
-          .slice(0, 3)
+          .sort((a, b) => (b.target - b.actual) - (a.target - a.actual))
+          .slice(0, 8)
 
         for (const slot of deficitSlots) {
           if (allGenerated.length >= countToGenerate) break
-          const slotGap = Math.min(3, slot.target - slot.actual, countToGenerate - allGenerated.length)
+          const slotGap = Math.min(5, slot.target - slot.actual, countToGenerate - allGenerated.length)
           if (slotGap <= 0) continue
           try {
-            const topUpRes = await fetch("/api/admin/generate-competitive-questions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "include",
-              body: JSON.stringify({
-                exam: selectedExam,
-                grade: slot.grade,
-                subject: slot.subject,
-                chapters: slot.chapters,
-                topics: selectedTopics,
-                syllabusText: uploadedSyllabusText,
-                difficulty,
-                questionCount: slotGap,
-                questionPattern: pattern,
-                blueprintFormats: [
-                  {
-                    id: slot.formatId,
-                    label: slot.formatLabel,
-                    count: slotGap,
-                    marks: slot.marks,
-                    checked: true,
-                  },
-                ],
-                marksPerQuestion: slot.marks,
-                negativeMarks: slot.negativeMark,
-                focusPYQ,
-                existingQuestions: allGenerated.map((q) => q.questionText).slice(-30),
-                stream: false,
-              }),
+            const received = await requestQuestionBatch({
+              subject: slot.subject,
+              grade: slot.grade,
+              chapters: slot.chapters,
+              formatId: slot.formatId,
+              formatLabel: slot.formatLabel,
+              count: slotGap,
+              marks: slot.marks,
+              negativeMark: slot.negativeMark,
+              existingQuestions: allGenerated
+                .filter((q) => q.subject === slot.subject)
+                .map((q) => q.questionText)
+                .slice(-30),
             })
-            const topUpData = await topUpRes.json()
-            if (topUpData.success && Array.isArray(topUpData.questions) && topUpData.questions.length > 0) {
-              for (const q of topUpData.questions) {
-                if (allGenerated.length >= countToGenerate) break
-                const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                if (norm && !seenTexts.has(norm)) {
-                  seenTexts.add(norm)
-                  allGenerated.push({
-                    ...q,
-                    subject: slot.subject,
-                    grade: slot.grade,
-                    marks: slot.marks,
-                    negativeMark: slot.negativeMark,
-                    chapter: q.chapter && q.chapter !== "General" ? q.chapter : (slot.chapters[0] || slot.subject),
-                  })
-                }
+            for (const q of received) {
+              if (allGenerated.length >= countToGenerate) break
+              const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+              if (norm && !seenTexts.has(norm)) {
+                seenTexts.add(norm)
+                allGenerated.push(q)
               }
-              allGenerated = allGenerated.slice(0, countToGenerate)
-              showQuestions(allGenerated)
             }
+            allGenerated = allGenerated.slice(0, countToGenerate)
+            showQuestions(allGenerated)
           } catch (gapErr) {
             console.warn("[CompetitiveAI] Final gap top-up non-blocking warning:", gapErr)
           }
@@ -2107,9 +2073,10 @@ function AIGeneratorContent() {
 
       allGenerated = allGenerated.slice(0, countToGenerate)
       showQuestions(allGenerated)
-      toast.success(`Generated ${allGenerated.length} questions successfully!`)
+      toast.success(`Generated ${allGenerated.length} questions across ${selectedSubjects.join(", ")}!`)
     } catch (err: any) {
       setErrorMsg(err?.message || "An unexpected error occurred while generating.")
+      setCurrentStep(2)
       window.scrollTo({ top: 0, behavior: "auto" })
     } finally {
       clearTimeout(timer1)
@@ -2119,134 +2086,192 @@ function AIGeneratorContent() {
     }
   }
 
-  // Generate missing questions to reach Step 2 subject/format blueprint target
+  const openAutoGenerateConfirm = (overrideDist?: Record<string, SubjectConfig>) => {
+    const activeDist =
+      overrideDist ||
+      (totalQuestions > 0 ? subjectDist : getSynchronizedConfigs(selectedExam, selectedSubjects).dist)
+    if (!overrideDist && totalQuestions <= 0) {
+      setSubjectDist(activeDist)
+      toast.info(`Applied default question distribution for ${selectedSubjects.join(", ")}`)
+    }
+
+    const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
+    let resolvedChapters = selectedChapters
+    if (!hasTopicsOrPdf) {
+      const autoRes = resolveAutoChaptersForSubjects({
+        exam: selectedExam,
+        grade: selectedGrade,
+        subjects: selectedSubjects,
+        existingSelectedChapters: selectedChapters,
+      })
+      resolvedChapters = autoRes.selectedChapters
+      setSelectedChapters(resolvedChapters)
+    }
+
+    const estQ = selectedSubjects.reduce(
+      (acc, sub) => acc + Math.max(0, Number(activeDist[sub]?.questions) || 0),
+      0
+    )
+    const estM = selectedSubjects.reduce(
+      (acc, sub) => acc + Math.max(0, Number(activeDist[sub]?.marks) || 0),
+      0
+    )
+    const examCode = selectedExam.replace("-", "_")
+    const subSummary =
+      selectedSubjects.length > 1
+        ? selectedSubjects.join(" + ")
+        : (selectedSubjects[0] || selectedSubject)
+    const chSuffix =
+      resolvedChapters.length === 1
+        ? ` - ${resolvedChapters[0]}`
+        : hasTopicsOrPdf && selectedTopics.length > 0
+        ? ` - ${selectedTopics[0]}`
+        : " - Full Syllabus"
+
+    setAutoDraftTitle(examTitle.trim() || `${examCode} ${subSummary}${chSuffix}`)
+    setAutoDraftDuration(estQ > 0 ? Math.max(30, Math.round(estQ * 1.2)) : duration || 60)
+    setAutoDraftPassMarks(estM > 0 ? Math.round(estM * 0.4) : passMarks || 80)
+    setAutoDurTouched(false)
+    setAutoPassTouched(false)
+    setAutoConfirmModalOpen(true)
+  }
+
+  useEffect(() => {
+    if (!autoConfirmModalOpen) return
+    if (!autoDurTouched) {
+      setAutoDraftDuration(totalQuestions > 0 ? Math.max(30, Math.round(totalQuestions * 1.2)) : 60)
+    }
+    if (!autoPassTouched) {
+      setAutoDraftPassMarks(totalMarks > 0 ? Math.round(totalMarks * 0.4) : 0)
+    }
+  }, [autoConfirmModalOpen, totalQuestions, totalMarks, autoDurTouched, autoPassTouched])
+
+  const handleModeSwitch = (mode: "manual" | "auto") => {
+    setGenerationMode(mode)
+    if (mode !== "auto") return
+    openAutoGenerateConfirm()
+  }
+
+  const handleConfirmAutoGenerate = () => {
+    if (
+      totalQuestions <= 0 ||
+      totalQuestions > 200 ||
+      (selectedGrade === "both" && (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) !== 100)
+    ) {
+      return
+    }
+    const cleanTitle = autoDraftTitle.trim()
+    const cleanDuration = Math.max(5, Math.round(Number(autoDraftDuration) || 60))
+    const cleanPassMarks = Math.max(0, Math.min(totalMarks, Math.round(Number(autoDraftPassMarks) || 0)))
+
+    setAutoConfirmModalOpen(false)
+    void handleGenerate({
+      mode: "auto",
+      chapters: selectedChapters,
+      subjectDistOverride: subjectDist,
+      customTitle: cleanTitle,
+      customDuration: cleanDuration,
+      customPassMarks: cleanPassMarks,
+    })
+  }
+
+  // Generate ALL missing questions to reach Step 2 subject/format blueprint target
   const handleGenerateMissing = async () => {
-    const missingCount = Math.max(0, targetTotalQuestions - generatedQuestions.length)
-    if (missingCount <= 0 || isGeneratingMissing) return
+    const missingTotal = Math.max(0, targetTotalQuestions - generatedQuestions.length)
+    if (missingTotal <= 0 || isGeneratingMissing) return
 
     setIsGeneratingMissing(true)
     setErrorMsg(null)
 
-    // Pick the specific subject & question format that still has fewer generated questions than planned in Step 2
-    const deficitSubject =
-      selectedSubjects.find((sub) => {
-        const targetSubCount = Number(subjectDist[sub]?.questions) || 0
-        const currentSubCount = generatedQuestions.filter((q) => (q.subject || selectedSubject) === sub).length
-        return currentSubCount < targetSubCount
-      }) ||
-      activeSubjectTab ||
-      selectedSubject
-
-    const subExisting = generatedQuestions.filter((q) => (q.subject || deficitSubject) === deficitSubject)
-    const plannedRows = getSubjectTypeRows(deficitSubject)
-    const missingRow =
-      plannedRows.find((r) => {
-        const haveFmtCount = subExisting.filter((q) => getQuestionFormat(q) === r.formatId).length
-        return haveFmtCount < r.count
-      }) || plannedRows[0] || { rowId: "fallback", formatId: "mcq", count: missingCount, marks: currentExamMeta.defaultMarksPerQuestion }
-
-    const allSubChapters = getChapters(selectedExam, selectedGrade, deficitSubject)
-    const subSelected = selectedChapters.filter((name) => allSubChapters.some((c) => c.name === name))
-    const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
-    const usableChapters =
-      subSelected.length > 0
-        ? subSelected
-        : hasTopicsOrPdf
-        ? []
-        : allSubChapters.map((c) => c.name)
-
-    const all11Chapters = getChapters(selectedExam, "11", deficitSubject).map((c) => c.name)
-    const all12Chapters = getChapters(selectedExam, "12", deficitSubject).map((c) => c.name)
-    const ch11 = usableChapters.filter((name) => all11Chapters.includes(name))
-    const ch12 = usableChapters.filter((name) => all12Chapters.includes(name))
-    const have11 = subExisting.filter((q) => q.grade === "11").length
-    const totalSubTarget = Math.max(1, Number(subjectDist[deficitSubject]?.questions) || missingCount)
-    const targetClassDist = resolveClassDistribution({
-      totalQuestions: totalSubTarget,
-      hasClass11Chapters: ch11.length > 0,
-      hasClass12Chapters: ch12.length > 0,
-      gradeFilter: selectedGrade,
-      class11WeightPercent: class11Weightage,
-    })
-    const need11 = have11 < targetClassDist.class11Count && ch11.length > 0
-    const chosenGrade =
-      need11
-        ? "11"
-        : ch12.length > 0
-        ? "12"
-        : ch11.length > 0
-        ? "11"
-        : selectedGrade === "both"
-        ? "12"
-        : selectedGrade
-    const chosenChapters = chosenGrade === "11" ? (ch11.length > 0 ? ch11 : usableChapters) : (ch12.length > 0 ? ch12 : usableChapters)
-    const missingNegative =
-      missingRow.formatId === "descriptive" ? 0 : negativeMarkingEnabled ? negativeMarkPenalty : 0
-
-    const chapterTitle =
-      selectedChapters.length === 1
-        ? selectedChapters[0]
-        : selectedChapters.length > 1
-        ? `${selectedChapters[0]} & ${selectedChapters.length - 1} more`
-        : ""
-    const nextTitle = `${selectedExam.replace("-", "_")} ${selectedSubjects.length > 1 ? selectedSubjects.join(" + ") : deficitSubject}${chapterTitle ? ` - ${chapterTitle}` : ""}`
-    const existingTexts = generatedQuestions.map((q) => q.questionText)
-
     try {
-      const formatRemaining = Math.max(
-        1,
-        missingRow.count - subExisting.filter((q) => getQuestionFormat(q) === missingRow.formatId).length
-      )
-      const requestCount = Math.min(missingCount, formatRemaining, 3)
-      const res = await fetch("/api/admin/generate-competitive-questions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          exam: selectedExam,
-          grade: chosenGrade,
-          subject: deficitSubject,
-          chapters: chosenChapters,
-          topics: selectedTopics,
-          syllabusText: uploadedSyllabusText,
-          difficulty,
-          questionCount: requestCount,
-          questionPattern: pattern,
-          blueprintFormats: [
-            {
-              id: missingRow.formatId,
-              label: QUESTION_FORMAT_LABELS[missingRow.formatId] || missingRow.formatId,
-              count: requestCount,
-              marks: missingRow.marks,
-              checked: true,
-            },
-          ],
-          marksPerQuestion: missingRow.marks,
-          negativeMarks: missingNegative,
-          focusPYQ,
-          existingQuestions: existingTexts.slice(-30),
-          stream: false,
-        }),
+      const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
+      const fullBatches = buildEntranceGenerationBatches({
+        exam: selectedExam,
+        grade: selectedGrade,
+        subjects: selectedSubjects,
+        subjectDist,
+        subjectTypeDist,
+        generationMode,
+        selectedChapters,
+        hasTopicsOrPdf,
+        class11Weightage,
+        negativeMarkingEnabled,
+        negativeMarkPenalty,
+        difficulty,
+        defaultMarksPerQuestion: currentExamMeta.defaultMarksPerQuestion,
+        resolveClassDistributionFn: resolveClassDistribution,
       })
 
-      const data = await res.json()
-      if (res.ok && data.success && Array.isArray(data.questions) && data.questions.length > 0) {
-        const toAdd = data.questions.slice(0, missingCount).map((q: any) => ({
-          ...q,
-          subject: deficitSubject,
-          grade: chosenGrade,
-          marks: missingRow.marks,
-          negativeMark: missingNegative,
-          chapter: q.chapter && q.chapter !== "General" ? q.chapter : (chosenChapters[0] || deficitSubject),
-        }))
-        const updated = [...generatedQuestions, ...toAdd].slice(0, targetTotalQuestions)
-        setGeneratedQuestions(updated)
-        setSelectedQuestionIds(new Set(updated.map((q) => q.id)))
-        setExamTitle(nextTitle)
-        const calculatedTotal = updated.reduce((sum, q) => sum + (q.marks || 1), 0)
-        setExamTotalMarks(calculatedTotal)
-        setPassMarks(Math.round(calculatedTotal * 0.4))
-        toast.success(`Generated ${toAdd.length} more ${deficitSubject} question(s)! Total: ${updated.length}/${targetTotalQuestions}`)
+      // Compute remaining per-(subject, formatId) shortfall
+      const remainingQueue: typeof fullBatches = []
+      const existingCounts = new Map<string, number>()
+      generatedQuestions.forEach((q) => {
+        const key = `${q.subject || selectedSubject}::${getQuestionFormat(q)}`
+        existingCounts.set(key, (existingCounts.get(key) || 0) + 1)
+      })
+      const allocatedCounts = new Map<string, number>()
+
+      for (const batch of fullBatches) {
+        const key = `${batch.subject}::${batch.formatId}`
+        const alreadyHave = existingCounts.get(key) || 0
+        const alreadyAllocated = allocatedCounts.get(key) || 0
+        const coveredBefore = Math.max(0, alreadyHave - alreadyAllocated)
+        allocatedCounts.set(key, alreadyAllocated + batch.count)
+        if (coveredBefore < batch.count) {
+          remainingQueue.push({
+            ...batch,
+            count: batch.count - coveredBefore,
+          })
+        }
+      }
+
+      let currentQuestions = [...generatedQuestions]
+      const seenTexts = new Set(
+        currentQuestions.map((q) => (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean)
+      )
+      let addedCount = 0
+
+      for (const batch of remainingQueue) {
+        if (currentQuestions.length >= targetTotalQuestions) break
+        const need = Math.min(batch.count, targetTotalQuestions - currentQuestions.length)
+        if (need <= 0) continue
+
+        try {
+          const received = await requestQuestionBatch({
+            ...batch,
+            count: need,
+            difficultyCounts: computeDifficultyCounts(need, difficulty),
+            existingQuestions: currentQuestions
+              .filter((q) => q.subject === batch.subject)
+              .map((q) => q.questionText)
+              .slice(-30),
+          })
+
+          const newlyAdded: GeneratedCompetitiveQuestion[] = []
+          for (const q of received) {
+            if (currentQuestions.length + newlyAdded.length >= targetTotalQuestions) break
+            const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+            if (norm && !seenTexts.has(norm)) {
+              seenTexts.add(norm)
+              newlyAdded.push(q)
+            }
+          }
+          if (newlyAdded.length > 0) {
+            currentQuestions = [...currentQuestions, ...newlyAdded].slice(0, targetTotalQuestions)
+            addedCount += newlyAdded.length
+            setGeneratedQuestions(currentQuestions)
+            setSelectedQuestionIds(new Set(currentQuestions.map((q) => q.id)))
+            const calculatedTotal = currentQuestions.reduce((sum, q) => sum + (q.marks || 1), 0)
+            setExamTotalMarks(calculatedTotal)
+            setPassMarks(Math.round(calculatedTotal * 0.4))
+          }
+        } catch (err) {
+          console.warn("[CompetitiveAI] Missing question batch failed:", batch.subject, err)
+        }
+      }
+
+      if (addedCount > 0) {
+        toast.success(`Generated ${addedCount} remaining question(s)! Total: ${currentQuestions.length}/${targetTotalQuestions}`)
       } else {
         toast.error("Could not generate remaining questions. Please try again.")
       }
@@ -2448,7 +2473,9 @@ function AIGeneratorContent() {
         body: JSON.stringify({
           title: examTitle.trim() || getDefaultExamTitle(),
           examType: selectedExam,
-          subject: activeSubjectTab || selectedSubject,
+          subject: selectedSubjects.includes(activeSubjectTab)
+            ? activeSubjectTab
+            : (selectedSubjects[0] || selectedSubject),
           class: selectedGrade === "both" ? "11th + 12th" : `${selectedGrade}th`,
           duration: finalExamDuration,
           totalMarks: examTotalMarks || totalMarks,
@@ -2978,34 +3005,108 @@ function AIGeneratorContent() {
 
                 <button
                   type="button"
+                  disabled={isGenerating}
                   onClick={() => handleModeSwitch("auto")}
-                  className={`w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center gap-3.5 cursor-pointer ${
+                  className={`w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center gap-3.5 cursor-pointer disabled:opacity-75 disabled:cursor-wait ${
                     generationMode === "auto"
                       ? "bg-[#26354B] border-[#26354B] text-white shadow-sm"
-                      : "bg-white border-slate-200/90 text-slate-800 hover:border-slate-300 shadow-2xs"
+                      : "bg-white border-slate-200/90 text-slate-800 hover:border-slate-300 hover:shadow-xs shadow-2xs"
                   }`}
                 >
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                       generationMode === "auto"
                         ? "bg-white text-[#26354B]"
-                        : "bg-slate-100 text-slate-600"
+                        : "bg-indigo-50 text-indigo-600"
                     }`}
                   >
-                    <Sparkles className="w-4 h-4" />
+                    {isGenerating && generationMode === "auto" ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold leading-snug">Auto Generate Test</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold leading-snug">Auto Generate Test</span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                          generationMode === "auto"
+                            ? "bg-white/15 text-white"
+                            : "bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                        }`}
+                      >
+                        {isGenerating && generationMode === "auto"
+                          ? "Generating..."
+                          : generationMode === "auto"
+                          ? "Review & Confirm"
+                          : "Preview & Generate"}
+                      </span>
+                    </div>
                     <div
                       className={`text-xs mt-0.5 leading-snug ${
                         generationMode === "auto" ? "text-slate-200" : "text-slate-500"
                       }`}
                     >
-                      Create test automatically using MCQ (Single Correct) and Diagram/Visual.
+                      Auto-select syllabus chapters &amp; confirm exam details before generating for {selectedSubjects.join(", ")}.
                     </div>
                   </div>
                 </button>
               </div>
+
+              {generationMode === "auto" && (
+                <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>
+                        Auto Generate Test Ready ({selectedSubjects.map((s) => `${s}: ${subjectDist[s]?.questions || 0} Q`).join(" • ")})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {selectedChapters.length > 0
+                        ? `Covering ${selectedChapters.length} chapter(s) automatically across your selected subjects.`
+                        : "Covers the complete syllabus across your selected subjects automatically."}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {generatedQuestions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentStep(3)
+                          window.scrollTo({ top: 0, behavior: "smooth" })
+                        }}
+                        className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        View Questions ({generatedQuestions.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => openAutoGenerateConfirm()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      {isGenerating ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                          <span>Generating...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <span>
+                            {generatedQuestions.length > 0
+                              ? `Review & Regenerate (${totalQuestions} Q)`
+                              : `Review & Generate (${totalQuestions} Q)`}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* ─── CARD 1: SUBJECT-WISE CONFIGURATION + CLASS-WISE WEIGHTAGE ─── */}
               <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
@@ -3554,14 +3655,18 @@ function AIGeneratorContent() {
 
                   <span
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border ${
-                      selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText)
+                      selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText) || generationMode === "auto"
                         ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
                         : "bg-amber-50 border-amber-200 text-amber-800"
                     }`}
                   >
-                    {selectedChapters.length > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    {(selectedChapters.length > 0 || generationMode === "auto") && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                     <span>
-                      Selected: {selectedChapters.length} {selectedChapters.length === 1 ? "Chapter" : "Chapters"}
+                      {selectedChapters.length > 0
+                        ? `Selected: ${selectedChapters.length} ${selectedChapters.length === 1 ? "Chapter" : "Chapters"}`
+                        : generationMode === "auto"
+                        ? "Auto: All Subject Chapters"
+                        : "Selected: 0 Chapters"}
                     </span>
                   </span>
                 </div>
@@ -3943,6 +4048,35 @@ function AIGeneratorContent() {
           {currentStep === 3 && (
             <div className="space-y-6">
               {generatedQuestions.length === 0 ? (
+                isGenerating ? (
+                  <div className="bg-white rounded-3xl border border-indigo-200/80 p-8 sm:p-12 text-center shadow-xs space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-[#26354B] text-white mx-auto flex items-center justify-center shadow-sm">
+                      <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="text-lg font-bold text-slate-900">
+                        AI is Auto-Generating Your {examOverviewName} Test
+                      </h3>
+                      <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+                        {generationStep === 1
+                          ? `Analyzing ${selectedSubjects.join(", ")} syllabus chapters & exam pattern...`
+                          : generationStep === 2
+                          ? `Generating balanced ${targetTotalQuestions} questions across ${selectedSubjects.join(", ")}...`
+                          : "Validating solutions, equations, and vector diagrams — first questions appearing shortly..."}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {selectedSubjects.map((sub) => (
+                        <span
+                          key={sub}
+                          className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200/70 text-indigo-800 text-xs font-semibold"
+                        >
+                          {sub}: {subjectDist[sub]?.questions || 0} Q
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
                 /* Empty state when no questions generated yet */
                 <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center shadow-xs">
                   <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-500 mx-auto flex items-center justify-center mb-4">
@@ -3950,7 +4084,7 @@ function AIGeneratorContent() {
                   </div>
                   <h3 className="text-lg font-semibold text-slate-800 mb-1">No Questions Generated Yet</h3>
                   <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mb-6">
-                    Configure your chapter selections and question blueprint in Step 2, then click &ldquo;Create Questions&rdquo; to generate exam questions.
+                    Configure your chapter selections and question blueprint in Step 2, then click &ldquo;Auto Generate Test&rdquo; or &ldquo;Next Step&rdquo; to generate exam questions.
                   </p>
                   <button
                     type="button"
@@ -3961,6 +4095,7 @@ function AIGeneratorContent() {
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
+                )
               ) : (
                 <>
                   {/* Action Bar Header Card */}
@@ -4158,6 +4293,37 @@ function AIGeneratorContent() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Subject Filter Tabs (for Multi-Subject Tests) */}
+                  {generatedQuestions.length > 0 && Object.keys(subjectCounts).length > 1 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setSubjectFilter("all")}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                          subjectFilter === "all"
+                            ? "bg-[#26354B] text-white shadow-xs"
+                            : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        All Subjects ({generatedQuestions.length})
+                      </button>
+                      {Object.entries(subjectCounts).map(([subName, cnt]) => (
+                        <button
+                          key={subName}
+                          type="button"
+                          onClick={() => setSubjectFilter(subName)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                            subjectFilter === subName
+                              ? "bg-[#26354B] text-white shadow-xs"
+                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {subName} ({cnt})
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Format Filter Tabs */}
                   {generatedQuestions.length > 0 && (
@@ -5464,6 +5630,8 @@ function AIGeneratorContent() {
                         if (generatedQuestions.length > 0) {
                           setCurrentStep(3)
                           window.scrollTo({ top: 0, behavior: "smooth" })
+                        } else if (generationMode === "auto") {
+                          openAutoGenerateConfirm()
                         } else {
                           handleGenerate()
                         }
@@ -5489,7 +5657,16 @@ function AIGeneratorContent() {
                     </>
                   ) : (
                     <>
-                          <span>{generatedQuestions.length > 0 ? `Next: View Questions (${generatedQuestions.length})` : "Next Step"}</span>
+                          {generationMode === "auto" && generatedQuestions.length === 0 && (
+                            <Sparkles className="w-4 h-4 text-amber-300" />
+                          )}
+                          <span>
+                            {generatedQuestions.length > 0
+                              ? `Next: View Questions (${generatedQuestions.length})`
+                              : generationMode === "auto"
+                              ? `Auto Generate Test (${totalQuestions} Q)`
+                              : "Next Step"}
+                          </span>
                           <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -5767,6 +5944,249 @@ function AIGeneratorContent() {
                 className="px-5 py-2 rounded-xl bg-[#2D3A4A] text-white text-xs font-medium hover:bg-[#1e2a38] cursor-pointer"
               >
                 Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Auto Generate Test — Exam Details & Confirmation Modal */}
+      {autoConfirmModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-2xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+            {/* Modal Header */}
+            <div className="px-5 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#26354B] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    Auto Generate Test — Confirm Exam Details
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-slate-500">
+                    Review exam configuration, subjects, and syllabus coverage before generating questions.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoConfirmModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
+              {/* Quick Context Badges */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-800">
+                  {examOverviewName}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200/70 font-medium text-blue-900">
+                  Class: {classOverviewText}
+                  {selectedGrade === "both" ? ` (11th: ${class11Weightage}% | 12th: ${class12Weightage}%)` : ""}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/70 font-medium text-emerald-800">
+                  {selectedChapters.length > 0
+                    ? `${selectedChapters.length} Syllabus Chapters`
+                    : selectedTopics.length > 0
+                    ? `${selectedTopics.length} Custom Topics`
+                    : "Uploaded Syllabus PDF"}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 font-medium text-slate-700">
+                  {negativeMarkingEnabled
+                    ? `Negative Marking: -${negativeMarkPenalty}`
+                    : "No Negative Marking"}
+                </span>
+              </div>
+
+              {/* Editable Exam Details */}
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-4 space-y-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Exam Title
+                  </label>
+                  <input
+                    type="text"
+                    value={autoDraftTitle}
+                    onChange={(e) => setAutoDraftTitle(e.target.value)}
+                    placeholder="Enter exam title..."
+                    className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Duration (Mins)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={600}
+                      value={autoDraftDuration}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        setAutoDurTouched(true)
+                        setAutoDraftDuration(Math.max(5, Number(e.target.value) || 5))
+                      }}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Pass Marks
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={Math.max(1, totalMarks)}
+                      value={autoDraftPassMarks}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        setAutoPassTouched(true)
+                        setAutoDraftPassMarks(Math.max(0, Math.min(totalMarks, Number(e.target.value) || 0)))
+                      }}
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Difficulty
+                    </label>
+                    <select
+                      value={difficulty}
+                      onChange={(e) => setDifficulty(e.target.value as any)}
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                    >
+                      <option value="balanced">Balanced Mix</option>
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Subject Breakdown Table */}
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="grid grid-cols-12 gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <span className="col-span-4">Subject</span>
+                  <span className="col-span-3 text-center">Questions</span>
+                  <span className="col-span-3 text-center">Auto Split</span>
+                  <span className="col-span-2 text-right">Marks</span>
+                </div>
+                <div className="divide-y divide-slate-100 bg-white">
+                  {selectedSubjects.map((sub) => {
+                    const subCfg = subjectDist[sub] || { questions: 0, marksPerQuestion: 1, marks: 0 }
+                    const autoRows = buildAutoSubjectTypes(
+                      sub,
+                      subCfg.questions,
+                      subCfg.marks,
+                      subCfg.marksPerQuestion || currentExamMeta.defaultMarksPerQuestion
+                    )
+                    const mcqCnt = autoRows.find((r) => r.formatId === "mcq")?.count || 0
+                    const diagCnt = autoRows.find((r) => r.formatId === "diagram")?.count || 0
+                    const subChapterCount = getChapters(selectedExam, selectedGrade, sub).filter((c) =>
+                      selectedChapters.includes(c.name)
+                    ).length
+
+                    return (
+                      <div key={sub} className="grid grid-cols-12 gap-2 px-4 py-2.5 items-center text-xs">
+                        <div className="col-span-4 min-w-0">
+                          <div className="font-bold text-slate-800 truncate">{sub}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {subChapterCount > 0 ? `${subChapterCount} chapters` : "Topics / Syllabus"}
+                          </div>
+                        </div>
+                        <div className="col-span-3 flex justify-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={subCfg.questions}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => {
+                              updateSubjectTotalQuestions(sub, e.target.value)
+                            }}
+                            aria-label={`Confirm ${sub} questions`}
+                            className="w-20 h-8 px-2 text-center rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                          />
+                        </div>
+                        <div className="col-span-3 text-center text-[11px] text-slate-600 font-medium">
+                          {diagCnt > 0 ? `${mcqCnt} MCQ + ${diagCnt} Diag` : `${mcqCnt} MCQ`}
+                        </div>
+                        <div className="col-span-2 text-right font-bold text-slate-900">
+                          {subCfg.marks}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <div className="grid grid-cols-12 gap-2 px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs font-bold text-slate-900 items-center">
+                  <span className="col-span-4">Total Paper Blueprint</span>
+                  <span className="col-span-3 text-center">{totalQuestions} Q</span>
+                  <span className="col-span-3 text-center text-[11px] font-medium text-slate-600">
+                    Pass: {autoDraftPassMarks}m
+                  </span>
+                  <span className="col-span-2 text-right">{totalMarks} Marks</span>
+                </div>
+              </div>
+
+              {(totalQuestions <= 0 ||
+                totalQuestions > 200 ||
+                (selectedGrade === "both" &&
+                  (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) !== 100)) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    {totalQuestions <= 0
+                      ? "Please allocate at least 1 question across your selected subjects."
+                      : totalQuestions > 200
+                      ? "Auto Generate Test supports up to 200 questions per exam."
+                      : "Class 11 and Class 12 weightage must add up to 100%."}
+                  </span>
+                </div>
+              )}
+
+              {generatedQuestions.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Confirming will generate a fresh paper and replace the {generatedQuestions.length} existing question(s) in Step 3.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setAutoConfirmModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 transition-colors cursor-pointer"
+              >
+                Edit Blueprint
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAutoGenerate}
+                disabled={
+                  isGenerating ||
+                  totalQuestions <= 0 ||
+                  totalQuestions > 200 ||
+                  (selectedGrade === "both" &&
+                    (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) !== 100)
+                }
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Confirm &amp; Generate Test ({totalQuestions} Q)</span>
               </button>
             </div>
           </div>

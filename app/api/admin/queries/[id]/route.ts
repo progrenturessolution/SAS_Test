@@ -2,6 +2,12 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import SupportQuery from "@/models/SupportQuery"
+import GlobalSettings from "@/models/GlobalSettings"
+import {
+  AUTO_REPLY_SENDER_NAME,
+  buildSupportAutoReplyMessage,
+  shouldSendFollowUpAutoReply,
+} from "@/lib/supportAutoReply"
 
 // PATCH /api/admin/queries/[id] - Reply or mark as read
 export async function PATCH(
@@ -49,6 +55,9 @@ export async function PATCH(
         })
       }
 
+      let autoReplied = false
+      let autoReplyMessage = ""
+
       if (isSuperAdmin) {
         const senderName = session.name || "Platform Admin"
         query.replies.push({
@@ -57,6 +66,7 @@ export async function PATCH(
           message: replyText,
           createdAt: new Date(),
           isRead: false,
+          isAutoReply: false,
         })
 
         // Admin replying confirms admin has read all messages in this query
@@ -77,11 +87,12 @@ export async function PATCH(
       } else if (session.instituteId && String(query.instituteId) === String(session.instituteId)) {
         // Institute sending a follow up message in this thread
         const senderName = session.name || query.instituteName || "Organization Admin"
+        const now = new Date()
         query.replies.push({
           senderRole: "institute",
           senderName,
           message: replyText,
-          createdAt: new Date(),
+          createdAt: now,
           isRead: false,
         })
 
@@ -97,6 +108,35 @@ export async function PATCH(
         query.status = "pending"
         query.isReadByAdmin = false // marks unread for super admin
         query.isReadByInstitute = true
+
+        // Send contextual admin auto-reply if enabled and not inside rapid-message cooldown
+        const settingsDoc = (await GlobalSettings.findOne()
+          .select("supportAutoReply")
+          .lean()) as { supportAutoReply?: { enabled?: boolean; customMessage?: string } } | null
+        const autoReplyEnabled = settingsDoc?.supportAutoReply?.enabled !== false
+
+        if (autoReplyEnabled && shouldSendFollowUpAutoReply(query.replies, now.getTime())) {
+          autoReplyMessage = buildSupportAutoReplyMessage({
+            instituteName: query.instituteName,
+            category: query.category,
+            subject: query.subject,
+            message: replyText,
+            customMessage: settingsDoc?.supportAutoReply?.customMessage,
+          })
+          query.replies.push({
+            senderRole: "admin",
+            senderName: AUTO_REPLY_SENDER_NAME,
+            message: autoReplyMessage,
+            createdAt: new Date(now.getTime() + 400),
+            isRead: false,
+            isAutoReply: true,
+          })
+          query.adminReply = autoReplyMessage
+          query.adminRepliedAt = new Date(now.getTime() + 400)
+          query.adminRepliedByName = AUTO_REPLY_SENDER_NAME
+          query.isReadByInstitute = false
+          autoReplied = true
+        }
       } else {
         return NextResponse.json({ error: "Unauthorized to reply to this query" }, { status: 403 })
       }
@@ -106,6 +146,8 @@ export async function PATCH(
       return NextResponse.json({
         success: true,
         query,
+        autoReplied,
+        autoReplyMessage: autoReplied ? autoReplyMessage : undefined,
         message: "Message sent successfully",
       })
     }

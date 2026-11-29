@@ -36,6 +36,17 @@ import {
   mergeAttemptAnswers,
   resolveAnalyticsDisplayScore,
 } from "../lib/attemptHelpers"
+import {
+  buildSupportAutoReplyMessage,
+  shouldSendFollowUpAutoReply,
+} from "../lib/supportAutoReply"
+import {
+  buildAutoSubjectTypes,
+  buildEntranceGenerationBatches,
+  interleaveSubjectBatches,
+  resolveAutoChaptersForSubjects,
+  sliceChaptersForBatch,
+} from "../lib/ai/entranceAutoGenerator"
 
 // ─── 1. JSON Parsing & LaTeX Backslash Preservation ───────────────────────────
 
@@ -971,4 +982,147 @@ test("attemptHelpers prevent answer wipes, resolve _id/id answers, and preserve 
     getCleanExamDescription("Full syllabus mock exam based on MHT-CET 2026 pattern.", splitInstructions),
     "Full syllabus mock exam based on MHT-CET 2026 pattern."
   )
+})
+
+test("supportAutoReply builds category-aware responses and throttles rapid duplicate follow-ups", () => {
+  const quotaMsg = buildSupportAutoReplyMessage({
+    instituteName: "Apex Academy",
+    category: "quota_increase",
+    subject: "Increase exam quota",
+    message: "Please increase student seats from 10 to 50.",
+  })
+  assert.ok(quotaMsg.includes("Apex Academy"))
+  assert.ok(/quota|limit/i.test(quotaMsg))
+
+  const techMsg = buildSupportAutoReplyMessage({
+    instituteName: "Spark Coaching",
+    category: "technical_issue",
+    subject: "Student result issue",
+    message: "One student got 0 score on result portal.",
+  })
+  assert.ok(techMsg.includes("Spark Coaching"))
+  assert.ok(techMsg.includes("Student result issue"))
+
+  const customMsg = buildSupportAutoReplyMessage({
+    instituteName: "Nova Academy",
+    subject: "Urgent Billing",
+    customMessage: "Hi {institute}, admin received {subject}.",
+  })
+  assert.equal(customMsg, "Hi Nova Academy, admin received Urgent Billing.")
+
+  const now = 1_700_000_000_000
+  assert.equal(shouldSendFollowUpAutoReply([], now), true)
+  assert.equal(
+    shouldSendFollowUpAutoReply([{ isAutoReply: true, createdAt: new Date(now - 10_000) }], now, 60_000),
+    false
+  )
+  assert.equal(
+    shouldSendFollowUpAutoReply([{ isAutoReply: true, createdAt: new Date(now - 90_000) }], now, 60_000),
+    true
+  )
+})
+
+test("entranceAutoGenerator plans multi-subject auto tests, resolves chapters, rotates batches, and validates subtopics", () => {
+  // Divisible auto split between MCQ and Diagram
+  const phyRows = buildAutoSubjectTypes("Physics", 25, 100, 4)
+  assert.equal(phyRows.reduce((s, r) => s + r.count, 0), 25)
+  assert.equal(phyRows.reduce((s, r) => s + r.count * r.marks, 0), 100)
+  assert.ok(phyRows.some((r) => r.formatId === "mcq"))
+  assert.ok(phyRows.some((r) => r.formatId === "diagram"))
+
+  // Non-divisible total marks remain exact without mismatch
+  const oddRows = buildAutoSubjectTypes("Mathematics", 10, 15, 2)
+  assert.equal(oddRows.reduce((s, r) => s + r.count, 0), 10)
+  assert.equal(oddRows.reduce((s, r) => s + r.count * r.marks, 0), 15)
+
+  // Auto-resolve chapters across multiple selected subjects while respecting manual picks on one subject
+  const autoChapters = resolveAutoChaptersForSubjects({
+    exam: "NEET",
+    grade: "12",
+    subjects: ["Physics", "Biology"],
+    existingSelectedChapters: ["Electrostatic Potential and Capacitance"],
+  })
+  assert.ok(autoChapters.perSubjectChapters.Physics.length === 1)
+  assert.equal(autoChapters.perSubjectChapters.Physics[0], "Electrostatic Potential and Capacitance")
+  assert.ok(autoChapters.perSubjectChapters.Biology.length >= 4)
+  assert.ok(autoChapters.selectedChapters.includes("Electrostatic Potential and Capacitance"))
+
+  // Chapter rotation produces distinct slices across batches
+  const chList = ["Ch1", "Ch2", "Ch3", "Ch4", "Ch5", "Ch6", "Ch7", "Ch8"]
+  const slice0 = sliceChaptersForBatch(chList, 0, 3)
+  const slice1 = sliceChaptersForBatch(chList, 1, 3)
+  assert.equal(slice0.length, 3)
+  assert.notDeepEqual(slice0, slice1)
+
+  // Round-robin interleaving across subjects
+  const interleaved = interleaveSubjectBatches([
+    { subject: "Physics", id: "p1" },
+    { subject: "Physics", id: "p2" },
+    { subject: "Chemistry", id: "c1" },
+    { subject: "Biology", id: "b1" },
+  ])
+  assert.deepEqual(interleaved.map((x) => x.id), ["p1", "c1", "b1", "p2"])
+
+  // End-to-end multi-subject entrance plan in auto mode
+  const batches = buildEntranceGenerationBatches({
+    exam: "MHT_CET",
+    grade: "both",
+    subjects: ["Physics", "Chemistry"],
+    subjectDist: {
+      Physics: { questions: 10, marksPerQuestion: 1, marks: 10 },
+      Chemistry: { questions: 10, marksPerQuestion: 1, marks: 10 },
+    },
+    subjectTypeDist: {},
+    generationMode: "auto",
+    selectedChapters: [],
+    hasTopicsOrPdf: false,
+    class11Weightage: 20,
+    negativeMarkingEnabled: false,
+    negativeMarkPenalty: 0,
+    difficulty: "balanced",
+    defaultMarksPerQuestion: 1,
+    resolveClassDistributionFn: resolveClassDistribution,
+  })
+  assert.equal(batches.reduce((s, b) => s + b.count, 0), 20)
+  assert.equal(batches.filter((b) => b.subject === "Physics").reduce((s, b) => s + b.count, 0), 10)
+  assert.equal(batches.filter((b) => b.subject === "Chemistry").reduce((s, b) => s + b.count, 0), 10)
+  assert.ok(batches.every((b) => b.chapters.length > 0))
+  assert.notEqual(batches[0].subject, batches[1].subject)
+
+  // Validator accepts official subtopic of allowed chapter while still blocking out-of-syllabus chapters
+  const subtopicMatch = validateAndCanonicalizeQuestion(
+    {
+      questionText: "Find the threshold wavelength for photoemission from sodium if work function is 2.3 eV.",
+      options: ["540 nm", "420 nm", "310 nm", "680 nm"],
+      correctAnswer: "540 nm",
+      chapter: "Photoelectric Effect",
+      explanation: "Using $\\lambda_0 = \\frac{hc}{\\phi} \\approx 540\\text{ nm}$.",
+    },
+    {
+      expectedFormat: "mcq_single",
+      subject: "Physics",
+      allowedChapters: ["Dual Nature of Radiation and Matter"],
+      allowedSubtopics: ["Photoelectric effect & Einstein equation", "de Broglie wavelength"],
+      strictSyllabusCheck: true,
+    }
+  )
+  assert.equal(subtopicMatch.valid, true)
+
+  const stillOut = validateAndCanonicalizeQuestion(
+    {
+      questionText: "Find focal length of equiconvex lens of refractive index 1.5 and radius 20 cm.",
+      options: ["20 cm", "10 cm", "30 cm", "40 cm"],
+      correctAnswer: "20 cm",
+      chapter: "Ray Optics",
+      explanation: "Lens maker formula gives $f = 20\\text{ cm}$.",
+    },
+    {
+      expectedFormat: "mcq_single",
+      subject: "Physics",
+      allowedChapters: ["Dual Nature of Radiation and Matter"],
+      allowedSubtopics: ["Photoelectric effect & Einstein equation"],
+      strictSyllabusCheck: true,
+    }
+  )
+  assert.equal(stillOut.valid, false)
 })

@@ -339,15 +339,43 @@ html.lenis, html.lenis body {
     font-size: 11pt !important;
   }
 
-  /* Reset all overflow constraints in parent layouts to prevent multi-page truncation */
-  div,
+  /* Reset only full-height / scroll-lock layout shells to prevent multi-page print clipping,
+     without collapsing intentional element heights like h-4 / h-5 / h-6 fill-in blank lines */
+  html,
+  body,
   main,
-  section,
-  article,
+  .h-screen,
+  .lg\:h-screen,
+  .min-h-screen,
   [class*="overflow-"] {
     overflow: visible !important;
-    height: auto !important;
     max-height: none !important;
+  }
+
+  .h-screen,
+  .lg\:h-screen,
+  .min-h-screen {
+    height: auto !important;
+    min-height: auto !important;
+  }
+
+  /* When PrintableExamPaper is open, hide every root child outside its portal so studio steps, sidebars, and background question lists never print */
+  body.printing-exam-paper > *:not(#printable-exam-portal-root) {
+    display: none !important;
+  }
+
+  body.printing-exam-paper #printable-exam-portal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
   }
 
   /* Screen-only UI elements to hide on paper */

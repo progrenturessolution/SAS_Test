@@ -7,6 +7,7 @@ export interface ISupportQueryReply {
   message: string
   createdAt: Date
   isRead?: boolean
+  isAutoReply?: boolean
 }
 
 export interface ISupportQuery extends Document {
@@ -64,6 +65,7 @@ const SupportQuerySchema = new Schema<ISupportQuery>(
         message: { type: String, required: true },
         createdAt: { type: Date, default: Date.now },
         isRead: { type: Boolean, default: false },
+        isAutoReply: { type: Boolean, default: false },
       },
     ],
   },
@@ -72,7 +74,8 @@ const SupportQuerySchema = new Schema<ISupportQuery>(
 
 if (mongoose.models.SupportQuery) {
   const paths = (mongoose.models.SupportQuery as any).schema?.paths || {}
-  if (!paths.replies) {
+  const replySubPaths = (mongoose.models.SupportQuery as any).schema?.path("replies")?.schema?.paths || {}
+  if (!paths.replies || !replySubPaths.isAutoReply) {
     delete (mongoose.models as any).SupportQuery
   }
 }

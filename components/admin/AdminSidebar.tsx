@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Image from "next/image"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { playSupportNotificationSound } from "@/lib/supportSound"
 import {
   LayoutDashboard,
   FileText,
@@ -58,6 +59,10 @@ export default function AdminSidebar({
   const [instituteLogo, setInstituteLogo] = useState<string | null>(null)
   const [themeColor, setThemeColor] = useState<string>(initialThemeColor || "#2D3A4A")
   const [unreadSupportCount, setUnreadSupportCount] = useState<number>(0)
+  const prevSupportUnreadRef = useRef<number>(0)
+  const supportPollInitRef = useRef<boolean>(false)
+  const pathnameRef = useRef<string | null>(pathname)
+  pathnameRef.current = pathname
 
   const isOrganization =
     role === "institute" ||
@@ -73,7 +78,17 @@ export default function AdminSidebar({
       const res = await fetch("/api/admin/queries", { credentials: "include" })
       const data = await res.json()
       if (data.success) {
-        setUnreadSupportCount(Number(data.unreadCount || data.unreadReplies || 0))
+        const nextCount = Number(data.unreadCount || data.unreadReplies || 0)
+        if (
+          supportPollInitRef.current &&
+          nextCount > prevSupportUnreadRef.current &&
+          pathnameRef.current !== "/admin/queries"
+        ) {
+          playSupportNotificationSound("incoming")
+        }
+        prevSupportUnreadRef.current = nextCount
+        supportPollInitRef.current = true
+        setUnreadSupportCount(nextCount)
       }
     } catch {
       // silent

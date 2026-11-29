@@ -11,6 +11,11 @@ export interface IGlobalSettings extends Document {
     mobileFaceDetection: boolean
     maxWarnings: number
   }
+  supportAutoReply?: {
+    enabled: boolean
+    soundEnabled: boolean
+    customMessage?: string
+  }
   updatedAt: Date
 }
 
@@ -26,9 +31,21 @@ const GlobalSettingsSchema = new Schema<IGlobalSettings>(
       mobileFaceDetection: { type: Boolean, default: false },
       maxWarnings: { type: Number, default: 3 },
     },
+    supportAutoReply: {
+      enabled: { type: Boolean, default: true },
+      soundEnabled: { type: Boolean, default: true },
+      customMessage: { type: String, default: "", trim: true },
+    },
   },
   { timestamps: true }
 )
+
+if (mongoose.models.GlobalSettings) {
+  const paths = (mongoose.models.GlobalSettings as any).schema?.paths || {}
+  if (!paths["supportAutoReply.enabled"]) {
+    delete (mongoose.models as any).GlobalSettings
+  }
+}
 
 const GlobalSettings =
   (mongoose.models.GlobalSettings as mongoose.Model<IGlobalSettings>) ||

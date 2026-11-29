@@ -26,9 +26,17 @@ import {
   Plus,
   X,
   HelpCircle,
+  Volume2,
+  VolumeX,
+  Bot,
 } from "lucide-react"
 import { toast } from "sonner"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
+import {
+  getSupportSoundPreference,
+  playSupportNotificationSound,
+  setSupportSoundPreference,
+} from "@/lib/supportSound"
 
 interface QueryReply {
   _id?: string
@@ -37,6 +45,7 @@ interface QueryReply {
   message: string
   createdAt: string
   isRead?: boolean
+  isAutoReply?: boolean
 }
 
 interface QueryItem {
@@ -87,6 +96,7 @@ interface ChatMessage {
   createdAt: string
   isOriginalQuery?: boolean
   isRead?: boolean
+  isAutoReply?: boolean
 }
 
 const CATEGORY_META: Record<string, { label: string; bg: string; text: string }> = {
@@ -142,6 +152,7 @@ function getQueryMessages(q: QueryItem): ChatMessage[] {
         createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : q.createdAt,
         isOriginalQuery: false,
         isRead: isMsgRead,
+        isAutoReply: Boolean(r.isAutoReply),
       })
     })
   } else if (q.adminReply) {
@@ -182,7 +193,20 @@ export default function AdminQueriesPage() {
   const [newMessage, setNewMessage] = useState("")
   const [submittingNewQuery, setSubmittingNewQuery] = useState(false)
 
+  // Sound & Admin Auto-Reply controls
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true)
+  const [showAutoReplyModal, setShowAutoReplyModal] = useState(false)
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState<boolean>(true)
+  const [autoReplyCustomMessage, setAutoReplyCustomMessage] = useState("")
+  const [savingAutoReply, setSavingAutoReply] = useState(false)
+
   const chatEndRef = useRef<HTMLDivElement>(null)
+  const prevUnreadRef = useRef<number>(0)
+  const hasLoadedOnceRef = useRef<boolean>(false)
+
+  useEffect(() => {
+    setSoundEnabled(getSupportSoundPreference())
+  }, [])
 
   const fetchQueries = async (isBackground = false) => {
     try {
@@ -190,9 +214,22 @@ export default function AdminQueriesPage() {
       const res = await fetch("/api/admin/queries", { credentials: "include" })
       const data = await res.json()
       if (data.success) {
-        setQueries(data.queries || [])
+        const fetchedQueries: QueryItem[] = data.queries || []
+        const incomingUnread = Number(data.unreadCount || 0)
+
+        if (hasLoadedOnceRef.current && isBackground && incomingUnread > prevUnreadRef.current) {
+          playSupportNotificationSound("incoming")
+        }
+        prevUnreadRef.current = incomingUnread
+        hasLoadedOnceRef.current = true
+
+        setQueries(fetchedQueries)
         setIsSuperAdmin(data.isSuperAdmin !== false)
         if (data.institute) setCurrentInstitute(data.institute)
+        if (data.autoReplySettings) {
+          setAutoReplyEnabled(data.autoReplySettings.enabled !== false)
+          setAutoReplyCustomMessage(data.autoReplySettings.customMessage || "")
+        }
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("queries-updated"))
         }
@@ -387,7 +424,13 @@ export default function AdminQueriesPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to send message")
 
-      toast.success(status === "resolved" ? "Query resolved and reply saved!" : "Message sent successfully!")
+      if (data.autoReplied) {
+        playSupportNotificationSound("auto-reply")
+        toast.success("Message sent — instant auto-reply received from Support Desk!")
+      } else {
+        playSupportNotificationSound("sent")
+        toast.success(status === "resolved" ? "Query resolved and reply saved!" : "Message sent successfully!")
+      }
       setReplyText("")
 
       const updatedTimestamp = new Date().toISOString()
@@ -402,7 +445,15 @@ export default function AdminQueriesPage() {
       setQueries((prev) =>
         prev.map((q) => {
           if (q._id !== targetQueryId) return q
-          const serverReplies = Array.isArray(data.query?.replies) ? data.query.replies : null
+          if (data.query) {
+            return {
+              ...q,
+              ...data.query,
+              instituteName: q.instituteName,
+              instituteCode: q.instituteCode,
+              instituteCity: q.instituteCity,
+            }
+          }
           const existingReplies: QueryReply[] = q.replies
             ? [...q.replies]
             : (q.adminReply
@@ -415,7 +466,7 @@ export default function AdminQueriesPage() {
             isReadByAdmin: isSuperAdmin,
             isReadByInstitute: !isSuperAdmin,
             adminRepliedAt: isSuperAdmin ? updatedTimestamp : q.adminRepliedAt,
-            replies: serverReplies || [...existingReplies, newReplyObj],
+            replies: [...existingReplies, newReplyObj],
           }
         })
       )
@@ -423,6 +474,43 @@ export default function AdminQueriesPage() {
       toast.error(err.message || "Failed to send reply")
     } finally {
       setSubmittingReply(false)
+    }
+  }
+
+  // Handle saving Super Admin Auto-Reply configuration
+  const handleSaveAutoReplySettings = async (e: React.FormEvent) => {
+    e.preventDefault()
+    try {
+      setSavingAutoReply(true)
+      const res = await fetch("/api/admin/queries", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: autoReplyEnabled,
+          soundEnabled,
+          customMessage: autoReplyCustomMessage.trim(),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to save auto-reply settings")
+      toast.success(`Admin Auto-Reply ${autoReplyEnabled ? "enabled" : "disabled"}!`)
+      setShowAutoReplyModal(false)
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save settings")
+    } finally {
+      setSavingAutoReply(false)
+    }
+  }
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled
+    setSoundEnabled(next)
+    setSupportSoundPreference(next)
+    if (next) {
+      playSupportNotificationSound("auto-reply")
+      toast.success("Support notification sound turned ON")
+    } else {
+      toast.info("Support notification sound muted")
     }
   }
 
@@ -448,10 +536,20 @@ export default function AdminQueriesPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to submit request")
 
-      toast.success("Support query submitted successfully!")
+      if (data.autoReplied) {
+        playSupportNotificationSound("auto-reply")
+        toast.success("Support query submitted — instant auto-reply received!")
+      } else {
+        playSupportNotificationSound("sent")
+        toast.success("Support query submitted successfully!")
+      }
       setShowNewQueryModal(false)
       setNewSubject("")
       setNewMessage("")
+      if (data.query?._id) {
+        setTargetQueryId(data.query._id)
+        setMobileChatOpen(true)
+      }
       await fetchQueries()
     } catch (err: any) {
       toast.error(err.message || "Failed to submit request")
@@ -506,7 +604,37 @@ export default function AdminQueriesPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors shadow-2xs cursor-pointer ${
+              soundEnabled
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                : "bg-slate-50 border-gray-200 text-gray-500 hover:bg-gray-100"
+            }`}
+            title={soundEnabled ? "Sound notifications ON (click to mute)" : "Sound muted (click to turn ON)"}
+          >
+            {soundEnabled ? <Volume2 size={14} className="text-emerald-600" /> : <VolumeX size={14} />}
+            <span className="hidden sm:inline">{soundEnabled ? "Sound ON" : "Muted"}</span>
+          </button>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowAutoReplyModal(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors shadow-2xs cursor-pointer ${
+                autoReplyEnabled
+                  ? "bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100"
+                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
+              }`}
+              title="Configure instant admin auto-reply"
+            >
+              <Bot size={14} className={autoReplyEnabled ? "text-blue-600" : "text-gray-400"} />
+              <span className="hidden sm:inline">Auto-Reply: {autoReplyEnabled ? "ON" : "OFF"}</span>
+            </button>
+          )}
+
           {!isSuperAdmin && (
             <button
               type="button"
@@ -874,9 +1002,18 @@ export default function AdminQueriesPage() {
 
                           {/* Message Header */}
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`text-[11px] font-bold flex items-center gap-1 ${isSenderUser ? "text-slate-200" : "text-gray-700"}`}>
+                            <span className={`text-[11px] font-bold flex items-center gap-1.5 flex-wrap ${isSenderUser ? "text-slate-200" : "text-gray-700"}`}>
                               {msg.senderRole === "admin" && <ShieldCheck size={12} className={isSenderUser ? "text-emerald-400" : "text-[#324158]"} />}
-                              {msg.senderName}
+                              <span>{msg.senderName}</span>
+                              {msg.isAutoReply && (
+                                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide ${
+                                  isSenderUser
+                                    ? "bg-white/15 text-amber-200 border border-white/20"
+                                    : "bg-blue-50 text-blue-700 border border-blue-200"
+                                }`}>
+                                  <Bot size={9} /> Auto-Reply
+                                </span>
+                              )}
                             </span>
                             {msg.subject && msg.isOriginalQuery && (
                               <span className={`text-[10px] font-bold truncate max-w-[200px] ${isSenderUser ? "text-slate-300" : "text-[#324158]"}`}>
@@ -1025,6 +1162,84 @@ export default function AdminQueriesPage() {
           )}
         </main>
       </div>
+
+      {/* Super Admin Auto-Reply Settings Modal */}
+      {showAutoReplyModal && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between p-4 px-5 border-b border-gray-100 bg-slate-50/70">
+              <div className="flex items-center gap-2">
+                <Bot size={17} className="text-[#324158]" />
+                <h3 className="text-sm font-bold text-[#324158]">Admin Auto-Reply Settings</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAutoReplyModal(false)}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAutoReplySettings} className="p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <p className="font-bold text-slate-800">Enable Instant Auto-Reply</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Automatically send an admin acknowledgment when an organization submits an issue or query.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAutoReplyEnabled((prev) => !prev)}
+                  className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ml-3 ${
+                    autoReplyEnabled ? "bg-[#324158]" : "bg-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`bg-white w-5 h-5 rounded-full shadow-xs transform transition-transform ${
+                      autoReplyEnabled ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div>
+                <label className="font-bold text-gray-700 block mb-1">
+                  Custom Auto-Reply Message <span className="font-normal text-gray-400">(Optional)</span>
+                </label>
+                <textarea
+                  rows={4}
+                  placeholder="Leave blank to use smart category-aware replies automatically (or write custom text using {institute} and {subject})."
+                  value={autoReplyCustomMessage}
+                  onChange={(e) => setAutoReplyCustomMessage(e.target.value)}
+                  className="w-full p-3 rounded-xl border border-gray-200 font-medium focus:outline-none focus:border-[#324158] resize-none leading-relaxed"
+                />
+                <p className="text-[10px] text-gray-400 mt-1">
+                  Note: Tickets stay marked as <strong>Pending</strong> so your admin team never misses manual follow-ups.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoReplyModal(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 cursor-pointer font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAutoReply}
+                  className="px-5 py-2 rounded-xl bg-[#324158] text-white hover:bg-[#1e2a38] font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {savingAutoReply ? "Saving..." : "Save Settings"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* New Request Modal for Institute */}
       {showNewQueryModal && (

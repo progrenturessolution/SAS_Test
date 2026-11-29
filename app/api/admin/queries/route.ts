@@ -3,6 +3,23 @@ import { getSession } from "@/lib/auth"
 import connectDB, { invalidateMongoCache } from "@/lib/mongodb"
 import SupportQuery from "@/models/SupportQuery"
 import Institute from "@/models/Institute"
+import GlobalSettings from "@/models/GlobalSettings"
+import {
+  AUTO_REPLY_SENDER_NAME,
+  buildSupportAutoReplyMessage,
+  DEFAULT_SUPPORT_AUTO_REPLY_CONFIG,
+} from "@/lib/supportAutoReply"
+
+async function getSupportAutoReplyConfig() {
+  const settingsDoc = (await GlobalSettings.findOne()
+    .select("supportAutoReply")
+    .lean()) as { supportAutoReply?: Partial<typeof DEFAULT_SUPPORT_AUTO_REPLY_CONFIG> } | null
+  return {
+    enabled: settingsDoc?.supportAutoReply?.enabled ?? DEFAULT_SUPPORT_AUTO_REPLY_CONFIG.enabled,
+    soundEnabled: settingsDoc?.supportAutoReply?.soundEnabled ?? DEFAULT_SUPPORT_AUTO_REPLY_CONFIG.soundEnabled,
+    customMessage: settingsDoc?.supportAutoReply?.customMessage || "",
+  }
+}
 
 // GET /api/admin/queries - Get queries
 export async function GET(req: Request) {
@@ -25,7 +42,7 @@ export async function GET(req: Request) {
           filter.status = status
         }
 
-        const [rawQueries, unreadCount, pendingCount] = await Promise.all([
+        const [rawQueries, unreadCount, pendingCount, autoReplySettings] = await Promise.all([
           SupportQuery.find(filter)
             .populate("instituteId", "name code phone email city")
             .sort({ createdAt: -1 })
@@ -33,6 +50,7 @@ export async function GET(req: Request) {
             .lean(),
           SupportQuery.countDocuments({ isReadByAdmin: false }),
           SupportQuery.countDocuments({ status: "pending" }),
+          getSupportAutoReplyConfig(),
         ])
 
         const queries = rawQueries.map((q: any) => ({
@@ -50,6 +68,7 @@ export async function GET(req: Request) {
           queries,
           unreadCount,
           pendingCount,
+          autoReplySettings,
         }
       }
 
@@ -58,9 +77,12 @@ export async function GET(req: Request) {
         return { error: "No organization linked", statusCode: 403 as const }
       }
 
-      const queries = await SupportQuery.find({ instituteId: session.instituteId })
-        .sort({ createdAt: -1 })
-        .lean()
+      const [queries, autoReplySettings] = await Promise.all([
+        SupportQuery.find({ instituteId: session.instituteId })
+          .sort({ createdAt: -1 })
+          .lean(),
+        getSupportAutoReplyConfig(),
+      ])
 
       const unreadCount = queries.filter((q) => q.isReadByInstitute === false).length
 
@@ -70,6 +92,7 @@ export async function GET(req: Request) {
         queries,
         unreadReplies: unreadCount,
         unreadCount,
+        autoReplySettings,
         institute: {
           id: session.instituteId,
           name: session.instituteName || "Organization",
@@ -158,6 +181,19 @@ export async function POST(req: Request) {
 
     const email = (contactEmail || session.email || "").trim()
     const phone = (contactPhone || "").trim()
+    const autoReplyConfig = await getSupportAutoReplyConfig()
+    const autoReplyEnabled = autoReplyConfig.enabled !== false
+
+    const now = new Date()
+    const autoReplyMessage = autoReplyEnabled
+      ? buildSupportAutoReplyMessage({
+          instituteName,
+          category,
+          subject: subject.trim(),
+          message: message.trim(),
+          customMessage: autoReplyConfig.customMessage,
+        })
+      : ""
 
     const query = await SupportQuery.create({
       instituteId,
@@ -170,9 +206,27 @@ export async function POST(req: Request) {
       subject: subject.trim(),
       category: category || "general",
       message: message.trim(),
+      // Keep status pending and unread by admin even when instant auto-reply runs so admins still act on it
       status: "pending",
       isReadByAdmin: false,
-      isReadByInstitute: true,
+      isReadByInstitute: !autoReplyEnabled,
+      ...(autoReplyEnabled
+        ? {
+            adminReply: autoReplyMessage,
+            adminRepliedAt: new Date(now.getTime() + 400),
+            adminRepliedByName: AUTO_REPLY_SENDER_NAME,
+            replies: [
+              {
+                senderRole: "admin",
+                senderName: AUTO_REPLY_SENDER_NAME,
+                message: autoReplyMessage,
+                createdAt: new Date(now.getTime() + 400),
+                isRead: false,
+                isAutoReply: true,
+              },
+            ],
+          }
+        : {}),
     })
 
     const categoryLabels: Record<string, string> = {
@@ -216,13 +270,64 @@ Submitted via: Progrentures Exam Platform`
         success: true,
         query,
         mailtoUrl,
-        message: "Your query has been submitted. Platform administrators have been notified.",
+        autoReplied: autoReplyEnabled,
+        autoReplyMessage: autoReplyEnabled ? autoReplyMessage : undefined,
+        message: autoReplyEnabled
+          ? "Your query has been submitted with an instant confirmation from Support Desk."
+          : "Your query has been submitted. Platform administrators have been notified.",
       },
       { status: 201 }
     )
   } catch (error: any) {
     console.error("POST /api/admin/queries error:", error)
     return NextResponse.json({ error: error.message || "Failed to submit query" }, { status: 500 })
+  }
+}
+
+// PUT /api/admin/queries - Update platform admin support auto-reply settings
+export async function PUT(req: Request) {
+  try {
+    const session = await getSession(req)
+    const isSuperAdmin = session && (session.role === "super_admin" || (session.role === "admin" && !session.instituteId))
+    if (!isSuperAdmin) {
+      return NextResponse.json({ error: "Only platform administrators can update auto-reply settings" }, { status: 403 })
+    }
+
+    await connectDB()
+    const body = await req.json()
+    const nextEnabled = typeof body.enabled === "boolean" ? body.enabled : DEFAULT_SUPPORT_AUTO_REPLY_CONFIG.enabled
+    const nextSound = typeof body.soundEnabled === "boolean" ? body.soundEnabled : DEFAULT_SUPPORT_AUTO_REPLY_CONFIG.soundEnabled
+    const nextCustom = typeof body.customMessage === "string" ? body.customMessage.trim() : ""
+
+    const existing = await GlobalSettings.findOne()
+    if (existing) {
+      existing.supportAutoReply = {
+        enabled: nextEnabled,
+        soundEnabled: nextSound,
+        customMessage: nextCustom,
+      }
+      await existing.save()
+    } else {
+      await GlobalSettings.create({
+        supportAutoReply: {
+          enabled: nextEnabled,
+          soundEnabled: nextSound,
+          customMessage: nextCustom,
+        },
+      })
+    }
+
+    return NextResponse.json({
+      success: true,
+      autoReplySettings: {
+        enabled: nextEnabled,
+        soundEnabled: nextSound,
+        customMessage: nextCustom,
+      },
+    })
+  } catch (error: any) {
+    console.error("PUT /api/admin/queries error:", error)
+    return NextResponse.json({ error: error.message || "Failed to save auto-reply settings" }, { status: 500 })
   }
 }
 

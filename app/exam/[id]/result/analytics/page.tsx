@@ -1001,10 +1001,10 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
         </div>
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <Link
-            href={`/exam/${id}/result?attemptId=${attemptId}${hasPublicParam || attempt?.candidateType === "public" ? "&access=public" : ""}`}
+            href={getExamPortalUrl(id, hasPublicParam || attempt?.candidateType === "public")}
             className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 sm:px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-colors"
           >
-            ← <span className="hidden sm:inline">Back to </span>Summary
+            ← <span className="hidden sm:inline">Exam </span>Portal
           </Link>
           <button
             onClick={handleDownloadPDF}

@@ -614,7 +614,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
                 <p className="text-sm font-bold text-amber-800">You have already taken this exam.</p>
                 <p className="mt-1 text-xs text-amber-700">
                   {!canShowCandidateResult
-                    ? "Thank You! Your exam has been submitted successfully. Your result will be shared with you later."
+                    ? "Your exam submission has been recorded. Result will be available after evaluation."
                     : "You cannot take this exam again. View your result and comprehensive analytics below."}
                 </p>
                 <Link
@@ -625,7 +625,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
                   }
                   className="mt-3 inline-flex rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-accent"
                 >
-                  {!canShowCandidateResult ? "View Submission Confirmation" : "View Comprehensive Analytics"}
+                  {!canShowCandidateResult ? "View Result Status" : "View Comprehensive Analytics"}
                 </Link>
               </div>
             )}

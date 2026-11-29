@@ -425,7 +425,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         if (attempt && (attempt.status === "submitted" || attempt.status === "auto-submitted" || attempt.status === "graded")) {
           const canShowResults = attemptRes.showResults !== false
           const suffix = resolvedIsPublic ? "&access=public" : ""
-          router.push(canShowResults ? `/exam/${id}/result?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
+          router.push(canShowResults ? `/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
           return
         }
 
@@ -448,7 +448,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
               } catch {}
               const canShowResults = replayData?.showResults !== false
               const suffix = resolvedIsPublic ? "&access=public" : ""
-              router.push(canShowResults ? `/exam/${id}/result?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
+              router.push(canShowResults ? `/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
               return
             }
           }
@@ -678,7 +678,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       const canShowResults = data?.showResults !== false
       const isPub = isPublicAttempt || data?.attempt?.candidateType === "public"
       const suffix = isPub ? "&access=public" : ""
-      router.push(canShowResults ? `/exam/${id}/result?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
+      router.push(canShowResults ? `/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
     } catch {
       addToast("Network issue during submission. Your responses are safely backed up locally. Retrying...", "danger")
       submittingRef.current = false
@@ -939,7 +939,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       const canShowResults = data?.showResults !== false
       const isPub = isPublicAttempt || data?.attempt?.candidateType === "public"
       const suffix = isPub ? "&access=public" : ""
-      router.push(canShowResults ? `/exam/${id}/result?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
+      router.push(canShowResults ? `/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
     } catch {
       addToast("Submission failed. Your answers are saved locally. Please click Submit again.", "danger")
       submittingRef.current = false

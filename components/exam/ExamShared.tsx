@@ -186,13 +186,12 @@ interface ProctoringCameraProps {
 export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: ProctoringCameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const detectorRef = useRef<any>(null)
-  const objectDetectorRef = useRef<any>(null)
-  const animationFrameRef = useRef<number | null>(null)
+  const checkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastFaceCountRef = useRef<number>(-1)
   const lastReportTimeRef = useRef<number>(0)
   const cameraReadyTimeRef = useRef<number>(0)
-  const lastPhoneCheckRef = useRef<number>(0)
   const inFlightRef = useRef<boolean>(false)
   const consecutiveNoFaceRef = useRef<number>(0)
   const onFaceEventRef = useRef<ProctoringCameraProps["onFaceEvent"]>(onFaceEvent)
@@ -202,7 +201,8 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
 
   const REPORT_INTERVAL = 8000
   const GRACE_PERIOD = 10000
-  const PHONE_CHECK_INTERVAL = 2500
+  const SAMPLE_WIDTH = 192
+  const SAMPLE_HEIGHT = 144
 
   useEffect(() => {
     onFaceEventRef.current = onFaceEvent
@@ -214,6 +214,14 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
 
   useEffect(() => {
     let cancelled = false
+    let activeStream: MediaStream | null = null
+
+    const clearScheduledCheck = () => {
+      if (checkTimerRef.current) {
+        clearTimeout(checkTimerRef.current)
+        checkTimerRef.current = null
+      }
+    }
 
     const setup = async () => {
       try {
@@ -224,10 +232,80 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         setCamStatus("loading")
         setFaceStatus("detecting")
 
-        const ctx = canvas.getContext("2d")
-        if (!ctx) return
+        const overlayCtx = canvas.getContext("2d")
+        if (!overlayCtx) return
 
-        // Dynamically load heavy ML proctoring packages only when ProctoringCamera actually mounts
+        // Acquire lightweight camera stream first so preview & UI start immediately without waiting on ML assets
+        const isCompactDevice =
+          typeof window !== "undefined" &&
+          (window.innerWidth < 768 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || ""))
+
+        const primaryConstraints: MediaStreamConstraints = {
+          video: {
+            width: { ideal: isCompactDevice ? 320 : 480, max: 640 },
+            height: { ideal: isCompactDevice ? 240 : 360, max: 480 },
+            frameRate: { ideal: 15, max: 20 },
+            facingMode: "user",
+          },
+          audio: false,
+        }
+
+        try {
+          activeStream = await navigator.mediaDevices.getUserMedia(primaryConstraints)
+        } catch (err) {
+          const e = err as { name?: string }
+          if (e?.name === "OverconstrainedError" || e?.name === "ConstraintNotSatisfiedError") {
+            activeStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: "user" },
+              audio: false,
+            })
+          } else {
+            throw err
+          }
+        }
+
+        if (cancelled || !activeStream) {
+          activeStream?.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        video.srcObject = activeStream
+        video.muted = true
+        video.playsInline = true
+
+        await video.play().catch(() => {
+          // Autoplay promise rejection handled gracefully via readyState checks
+        })
+
+        if (cancelled) {
+          activeStream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        const resizeOverlay = () => {
+          const w = video.videoWidth || 320
+          const h = video.videoHeight || 240
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w
+            canvas.height = h
+          }
+        }
+
+        if (video.readyState >= 2) resizeOverlay()
+        else video.addEventListener("loadedmetadata", resizeOverlay, { once: true })
+
+        setCamStatus("active")
+        cameraReadyTimeRef.current = Date.now()
+
+        // Create tiny offscreen canvas for ML sampling (192x144 uses >10x fewer pixels than 640x480)
+        if (!sampleCanvasRef.current && typeof document !== "undefined") {
+          const offscreen = document.createElement("canvas")
+          offscreen.width = SAMPLE_WIDTH
+          offscreen.height = SAMPLE_HEIGHT
+          sampleCanvasRef.current = offscreen
+        }
+
+        // Load lightweight short-range MediaPipe FaceDetection asynchronously without stalling UI
         const faceDetection = await import("@mediapipe/face_detection")
         if (cancelled) return
 
@@ -237,30 +315,29 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
 
         detector.setOptions({
           model: "short",
-          minDetectionConfidence: 0.7,
+          minDetectionConfidence: 0.65,
         })
 
         detector.onResults((results: any) => {
           if (cancelled) return
 
-          const image = results.image
           const detections = results.detections ?? []
           const faces = detections.length
           const now = Date.now()
 
-          ctx.clearRect(0, 0, canvas.width, canvas.height)
-          ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-
+          // Draw only transparent face bounding box overlays (video renders natively on GPU at 0 JS cost)
+          overlayCtx.clearRect(0, 0, canvas.width, canvas.height)
           if (faces > 0) {
-            ctx.strokeStyle = faces > 1 ? "#FF0000" : "#00FF00"
-            ctx.lineWidth = 3
+            overlayCtx.strokeStyle = faces > 1 ? "#FF0000" : "#10B981"
+            overlayCtx.lineWidth = 2.5
             detections.forEach((detection: any) => {
               const b = detection.boundingBox
+              if (!b) return
               const x = (b.xCenter - b.width / 2) * canvas.width
               const y = (b.yCenter - b.height / 2) * canvas.height
               const w = b.width * canvas.width
               const h = b.height * canvas.height
-              ctx.strokeRect(x, y, w, h)
+              overlayCtx.strokeRect(x, y, w, h)
             })
           }
 
@@ -270,147 +347,133 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
             lastFaceCountRef.current = faces
           }
 
-          if (now - cameraReadyTimeRef.current >= GRACE_PERIOD && now - lastReportTimeRef.current >= REPORT_INTERVAL) {
+          if (now - cameraReadyTimeRef.current >= GRACE_PERIOD) {
             if (faces === 0) {
               consecutiveNoFaceRef.current += 1
-              // Require at least 3 consecutive failures (~15-20s continuous absence) before emitting warning
-              if (consecutiveNoFaceRef.current >= 3) {
+              // Require >= 4 consecutive throttled checks (~7-8s continuous absence) + cooldown before warning
+              if (consecutiveNoFaceRef.current >= 4 && now - lastReportTimeRef.current >= REPORT_INTERVAL) {
                 onFaceEventRef.current?.("no-face")
                 lastReportTimeRef.current = now
               }
             } else if (faces > 1) {
               consecutiveNoFaceRef.current = 0
-              onFaceEventRef.current?.("multiple-faces")
-              lastReportTimeRef.current = now
+              if (now - lastReportTimeRef.current >= REPORT_INTERVAL) {
+                onFaceEventRef.current?.("multiple-faces")
+                lastReportTimeRef.current = now
+              }
             } else {
               consecutiveNoFaceRef.current = 0
-              onFaceEventRef.current?.("face-ok")
-              lastReportTimeRef.current = now
+              if (now - lastReportTimeRef.current >= REPORT_INTERVAL) {
+                onFaceEventRef.current?.("face-ok")
+                lastReportTimeRef.current = now
+              }
             }
           }
         })
 
         detectorRef.current = detector
 
-        // Load TensorFlow + phone detection asynchronously in the background so camera startup isn't stalled
-        void (async () => {
-          try {
-            await import("@tensorflow/tfjs")
-            const cocoSsd = await import("@tensorflow-models/coco-ssd")
-            const cocoModel = await (cocoSsd as any).load()
-            if (!cancelled) objectDetectorRef.current = cocoModel
-          } catch {
-            // Optional phone detector failure should not block camera
+        // Throttled adaptive inference loop (~1.8s on mobile, ~1.2s on desktop) instead of 60 FPS RAF loop
+        const baseIntervalMs = isCompactDevice ? 1800 : 1200
+
+        const scheduleNextCheck = (delayMs: number) => {
+          clearScheduledCheck()
+          if (cancelled) return
+          checkTimerRef.current = setTimeout(() => {
+            void runDetectionCheck()
+          }, delayMs)
+        }
+
+        const runDetectionCheck = async () => {
+          if (cancelled) return
+
+          if (document.hidden) {
+            scheduleNextCheck(baseIntervalMs)
+            return
           }
-        })()
-
-        let stream: MediaStream | null = null
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-            audio: false,
-          })
-        } catch (err) {
-          if (cancelled) return
-          const e = err as { name?: string }
-          setCamStatus(e?.name === "NotAllowedError" ? "denied" : "error")
-          return
-        }
-
-        if (cancelled || !stream) {
-          stream?.getTracks().forEach(track => track.stop())
-          return
-        }
-
-        video.srcObject = stream
-        video.muted = true
-        video.playsInline = true
-
-        await video.play().catch(() => {
-          // Ignore autoplay errors; status will show denied/error if needed
-        })
-
-        if (cancelled) {
-          stream.getTracks().forEach(track => track.stop())
-          return
-        }
-
-        const resizeCanvas = () => {
-          const w = video.videoWidth || 640
-          const h = video.videoHeight || 480
-          canvas.width = w
-          canvas.height = h
-        }
-
-        if (video.readyState >= 2) resizeCanvas()
-        else video.addEventListener("loadedmetadata", resizeCanvas, { once: true })
-
-        setCamStatus("active")
-        cameraReadyTimeRef.current = Date.now()
-
-        const tick = async () => {
-          if (cancelled) return
 
           const vw = video.videoWidth
           const vh = video.videoHeight
-
-          if (vw > 0 && vh > 0) {
-            if (canvas.width !== vw || canvas.height !== vh) {
-              canvas.width = vw
-              canvas.height = vh
-            }
-          }
+          let nextDelay = baseIntervalMs
 
           if (video.readyState >= 2 && vw > 0 && vh > 0 && detectorRef.current && !inFlightRef.current) {
-            inFlightRef.current = true
-            try {
-              await (detectorRef.current as any).send({ image: video })
-            } catch (e) {
-              // Swallow detection errors to keep loop running
-            } finally {
-              inFlightRef.current = false
+            resizeOverlay()
+            const sampleCanvas = sampleCanvasRef.current
+            const sampleCtx = sampleCanvas?.getContext("2d")
+            if (sampleCanvas && sampleCtx) {
+              const maxSampleDim = 224
+              const scale = Math.min(1, maxSampleDim / Math.max(vw, vh))
+              const sw = Math.max(96, Math.round(vw * scale))
+              const sh = Math.max(96, Math.round(vh * scale))
+              if (sampleCanvas.width !== sw || sampleCanvas.height !== sh) {
+                sampleCanvas.width = sw
+                sampleCanvas.height = sh
+              }
+              inFlightRef.current = true
+              const tStart = performance.now()
+              try {
+                sampleCtx.drawImage(video, 0, 0, sw, sh)
+                await (detectorRef.current as any).send({ image: sampleCanvas })
+              } catch {
+                // Keep interval running smoothly if a single frame drops
+              } finally {
+                inFlightRef.current = false
+                const elapsed = performance.now() - tStart
+                // Keep >= 85% CPU idle headroom on low-end mobile devices
+                nextDelay = Math.max(baseIntervalMs, Math.min(4000, Math.round(elapsed * 6)))
+              }
             }
           }
 
-          const now = Date.now()
-          if (objectDetectorRef.current && now - lastPhoneCheckRef.current >= PHONE_CHECK_INTERVAL && video.readyState >= 2 && vw > 0 && vh > 0) {
-            lastPhoneCheckRef.current = now
-            try {
-              const predictions = await (objectDetectorRef.current as any).detect(video)
-              predictions?.forEach((p: any) => {
-                if (p.class === "cell phone" && p.score > 0.6) {
-                  const ctx = canvas.getContext("2d")
-                  if (!ctx) return
-                  ctx.strokeStyle = "#FF0000"
-                  ctx.lineWidth = 3
-                  ctx.strokeRect(p.bbox[0], p.bbox[1], p.bbox[2], p.bbox[3])
-                }
-              })
-            } catch (e) {
-              // Ignore phone detection errors
-            }
-          }
-
-          animationFrameRef.current = requestAnimationFrame(tick)
+          scheduleNextCheck(nextDelay)
         }
 
-        animationFrameRef.current = requestAnimationFrame(tick)
+        const handleVisibilityChange = () => {
+          if (!document.hidden && !cancelled) {
+            scheduleNextCheck(300)
+          }
+        }
+        document.addEventListener("visibilitychange", handleVisibilityChange)
+
+        // Start initial check after short settle delay so initial transition animation stays smooth
+        scheduleNextCheck(600)
+
+        return () => {
+          document.removeEventListener("visibilitychange", handleVisibilityChange)
+        }
       } catch (err) {
         if (cancelled) return
-        setCamStatus("error")
+        const e = err as { name?: string }
+        setCamStatus(e?.name === "NotAllowedError" || e?.name === "PermissionDeniedError" ? "denied" : "error")
       }
     }
 
-    setup()
+    let cleanupVisibility: (() => void) | undefined
+    void setup().then((cleanupFn) => {
+      if (typeof cleanupFn === "function") cleanupVisibility = cleanupFn
+    })
 
     return () => {
       cancelled = true
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
+      clearScheduledCheck()
+      cleanupVisibility?.()
+      if (detectorRef.current) {
+        try {
+          detectorRef.current.close?.()
+        } catch {
+          // Ignore close errors during unmount
+        }
+        detectorRef.current = null
+      }
       const video = videoRef.current
-      if (video?.srcObject) {
-        ;(video.srcObject as MediaStream).getTracks().forEach(track => track.stop())
+      const streamToStop = activeStream || (video?.srcObject as MediaStream | null)
+      if (streamToStop) {
+        streamToStop.getTracks().forEach((track) => track.stop())
+      }
+      if (video) {
         video.srcObject = null
       }
+      sampleCanvasRef.current = null
     }
   }, [])
 
@@ -451,19 +514,19 @@ export function ProctoringCamera({ onFaceEvent, onCameraStatusChange }: Proctori
         </div>
       </div>
       <div className="bg-[#0e1117] rounded-xl overflow-hidden aspect-video relative flex items-center justify-center">
-        {/* Live video feed */}
+        {/* Live hardware-composited video feed + lightweight transparent bounding overlay */}
         <video
           ref={videoRef}
           autoPlay
           muted
           playsInline
-          className="absolute inset-0 w-full h-full object-cover opacity-0"
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${camStatus === "active" ? "opacity-90" : "opacity-0"}`}
         />
         <canvas
           ref={canvasRef}
-          width={640}
-          height={480}
-          className={`absolute inset-0 w-full h-full object-cover rounded-xl ${camStatus === "active" ? "opacity-80" : "opacity-0"}`}
+          width={320}
+          height={240}
+          className={`absolute inset-0 w-full h-full object-cover rounded-xl pointer-events-none ${camStatus === "active" ? "opacity-100" : "opacity-0"}`}
         />
 
         {/* Face detection overlay circle */}

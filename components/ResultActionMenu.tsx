@@ -120,10 +120,6 @@ export function ResultActionMenu({ result, onViewProfile }: ResultActionMenuProp
     ? `/exam/${result.examId}/result/analytics?attemptId=${result._id}`
     : `/exam/result/analytics?attemptId=${result._id}`
 
-  const resultCardUrl = result.examId
-    ? `/exam/${result.examId}/result?attemptId=${result._id}`
-    : `/exam/result?attemptId=${result._id}`
-
   return (
     <div className="relative inline-block text-left">
       <button
@@ -206,7 +202,7 @@ export function ResultActionMenu({ result, onViewProfile }: ResultActionMenuProp
 
             <div className="my-1 border-t border-slate-100" />
 
-            {/* Comprehensive Analytics */}
+            {/* Comprehensive Analysis */}
             <Link
               href={analyticsUrl}
               target="_blank"
@@ -215,22 +211,9 @@ export function ResultActionMenu({ result, onViewProfile }: ResultActionMenuProp
             >
               <div className="flex items-center gap-2.5">
                 <BarChart2 size={14} className="text-slate-500" />
-                <span>View Analytics</span>
+                <span>Comprehensive Analysis</span>
               </div>
               <ExternalLink size={11} className="text-slate-400" />
-            </Link>
-
-            {/* Aspirant Result Card */}
-            <Link
-              href={resultCardUrl}
-              target="_blank"
-              onClick={() => setOpen(false)}
-              className="flex items-center justify-between px-3.5 py-2 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-            >
-              <div className="flex items-center gap-2.5">
-                <ExternalLink size={14} className="text-slate-500" />
-                <span>Result Summary</span>
-              </div>
             </Link>
           </div>
         </>,

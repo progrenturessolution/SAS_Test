@@ -4,8 +4,9 @@ import { useState, useEffect, use, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
-import { Loader2, ClipboardList, Clock, ArrowLeft } from "lucide-react"
+import { Loader2, ClipboardList } from "lucide-react"
 import { getExamPortalUrl } from "@/lib/attemptHelpers"
+import { ResultPendingEvaluation } from "@/components/exam/ResultPendingEvaluation"
 
 // ─── Inner Component ──────────────────────────────────────────────────────────
 
@@ -96,6 +97,44 @@ function ResultsLookupInner({ params }: { params: Promise<{ id: string }> }) {
     }
   }
 
+  if (!checkingAvailability && !resultsAvailable) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+        <header className="w-full px-6 sm:px-8 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {examInfo?.institute?.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={examInfo.institute.logo}
+                alt={examInfo.institute.name || "Institute"}
+                className="h-8 max-w-[150px] object-contain"
+              />
+            ) : examInfo?.institute?.name ? (
+              <span className="font-bold text-sm text-slate-800">{examInfo.institute.name}</span>
+            ) : (
+              <Image
+                src="/logo.png"
+                alt="Progrentures Solution"
+                width={72}
+                height={24}
+                priority
+                className="object-contain"
+              />
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 pb-10">
+          <ResultPendingEvaluation
+            backHref={getExamPortalUrl(id, isPublicAccess)}
+            backLabel="Go to Exam"
+            examTitle={examInfo?.title}
+          />
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#f0f3f8] relative overflow-hidden">
       {/* ─── Decorative Background Circles ─────────────────────────────────── */}
@@ -139,33 +178,6 @@ function ResultsLookupInner({ params }: { params: Promise<{ id: string }> }) {
               <div className="py-10 flex flex-col items-center justify-center gap-3 text-gray-500 text-sm">
                 <Loader2 size={24} className="animate-spin text-[#324158]" />
                 <span>Checking result status...</span>
-              </div>
-            ) : !resultsAvailable ? (
-              <div className="text-center space-y-4 py-2">
-                <div className="flex justify-center">
-                  <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center">
-                    <Clock size={22} className="text-amber-600" />
-                  </div>
-                </div>
-                <h1 className="text-xl font-bold text-[#324158]">
-                  Results Not Published Yet
-                </h1>
-                <p className="text-sm text-gray-500 leading-relaxed">
-                  {examInfo?.title ? (
-                    <>Results for <strong className="text-gray-700">{examInfo.title}</strong> have not been published yet. Please check back later.</>
-                  ) : (
-                    "Exam results have not been published yet. Please check back later."
-                  )}
-                </p>
-                <div className="pt-2">
-                  <Link
-                    href={getExamPortalUrl(id, isPublicAccess)}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#2D3A4A] text-white text-sm font-semibold hover:bg-[#1e2a38] transition-colors"
-                  >
-                    <ArrowLeft size={15} />
-                    <span>Back to Exam Page</span>
-                  </Link>
-                </div>
               </div>
             ) : (
               <>

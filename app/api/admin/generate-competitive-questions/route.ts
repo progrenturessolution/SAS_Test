@@ -12,6 +12,7 @@ import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { generateQuestionBatch, GenerationQualityReport } from "@/lib/ai/orchestrator"
 import { QuestionDeduplicator } from "@/lib/ai/deduplication"
+import { CHAPTERS_DATABASE } from "@/lib/curriculumData"
 
 interface BlueprintFormatInput {
   id: string
@@ -269,6 +270,12 @@ export async function POST(req: Request) {
           ? chaptersArray.filter((_, idx) => idx % rawTasks.length === taskIdx)
           : chaptersArray
       const effectiveChapters = assignedChapters.length > 0 ? assignedChapters : chaptersArray
+      const effectiveSet = new Set(effectiveChapters.map((c) => c.toLowerCase()))
+      const allowedSubtopics = CHAPTERS_DATABASE.filter(
+        (ch) =>
+          String(ch.subject).toLowerCase() === String(subject).toLowerCase() &&
+          effectiveSet.has(ch.name.toLowerCase())
+      ).flatMap((ch) => ch.subtopics || [])
 
       const pyqDirective =
         focusPYQ === false
@@ -296,6 +303,7 @@ export async function POST(req: Request) {
         customInstructions: mergedCustomInstructions || undefined,
         existingQuestions: seedExisting,
         strictSyllabusCheck: chaptersArray.length > 0,
+        allowedSubtopics,
         verifyAcademically: Boolean(verifyAcademically),
         maxRetriesForDeficit: 2,
       })

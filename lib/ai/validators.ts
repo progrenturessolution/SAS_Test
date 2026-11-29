@@ -26,6 +26,7 @@ export interface ValidationContext {
   defaultMarks?: number
   defaultNegativeMark?: number
   allowedChapters?: string[]
+  allowedSubtopics?: string[]
   strictSyllabusCheck?: boolean
   fibMode?: "blanks" | "mcq"
   requireExplanation?: boolean
@@ -44,12 +45,17 @@ const REFERENCE_TO_MISSING_DIAGRAM_RE =
 
 const PLACEHOLDER_ANSWER_RE = /^(?:answer|blank|tbd|todo|none|n\/a|xxx+|\?+)$/i
 
-function isChapterWithinAllowed(candidate: string | undefined, allowedChapters: string[]): boolean {
+function isChapterWithinAllowed(
+  candidate: string | undefined,
+  allowedChapters: string[],
+  allowedSubtopics: string[] = []
+): boolean {
   if (!candidate || allowedChapters.length === 0) return true
   const normCand = normalizeCompareText(candidate).replace(/[^a-z0-9 ]/g, "")
   if (!normCand) return true
 
-  for (const allowed of allowedChapters) {
+  const combinedAllowed = [...allowedChapters, ...allowedSubtopics]
+  for (const allowed of combinedAllowed) {
     const normAllowed = normalizeCompareText(allowed).replace(/[^a-z0-9 ]/g, "")
     if (!normAllowed) continue
     if (normAllowed === normCand || normAllowed.includes(normCand) || normCand.includes(normAllowed)) {
@@ -373,7 +379,7 @@ export function validateAndCanonicalizeQuestion(
   // Syllabus/chapter adherence check
   const chapterStr = raw.chapter ? String(raw.chapter).trim() : undefined
   if (context.strictSyllabusCheck && context.allowedChapters && context.allowedChapters.length > 0 && chapterStr) {
-    if (!isChapterWithinAllowed(chapterStr, context.allowedChapters)) {
+    if (!isChapterWithinAllowed(chapterStr, context.allowedChapters, context.allowedSubtopics)) {
       errors.push(`Question chapter "${chapterStr}" lies outside authorized syllabus chapters`)
     }
   }
