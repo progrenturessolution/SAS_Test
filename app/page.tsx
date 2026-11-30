@@ -256,12 +256,143 @@ const PLATFORM_CANDIDATES = [
   { initials: "RD", name: "Rohan Desai", email: "rohan@inst.in", status: "Inactive" },
 ]
 
+interface PricingPlan {
+  name: string
+  price: string
+  unit: string
+  recommended: boolean
+  note: string | null
+  action: string
+  primaryButton: boolean
+  features: string[]
+}
+
+const YEARLY_PRICING_PLANS: PricingPlan[] = [
+  {
+    name: "Basic",
+    price: "₹8,500",
+    unit: "/ year",
+    recommended: false,
+    note: null,
+    action: "Get Started",
+    primaryButton: false,
+    features: [
+      "Up to 100 Exams",
+      "Up to 85 Students",
+      "Examination Management",
+      "Question Creation",
+      "Results & Reports",
+      "Public Test",
+      "Basic Analytics",
+      "Personalized Training",
+    ],
+  },
+  {
+    name: "Standard",
+    price: "₹10,500",
+    unit: "/ year",
+    recommended: true,
+    note: "Includes one exam section of your choice — Entrance Exams or Other Exams, not both.",
+    action: "Get Started",
+    primaryButton: true,
+    features: [
+      "Up to 200 Exams",
+      "Up to 150 Students",
+      "Examination Management",
+      "Question Creation",
+      "Results & Reports",
+      "Aspirant Management",
+      "Public Test & Organizational Test",
+      "Entrance Exams OR Other Exams (choose one)",
+      "Colour Customization",
+      "Personalized Training",
+    ],
+  },
+  {
+    name: "Premium",
+    price: "₹12,500",
+    unit: "/ year",
+    recommended: false,
+    note: "Includes both Entrance Exams and Other Exams.",
+    action: "Get Started",
+    primaryButton: false,
+    features: [
+      "Up to 350 Exams",
+      "Up to 250 Students",
+      "Examination Management",
+      "Question Creation",
+      "Results & Reports",
+      "Aspirant Management",
+      "Public Test & Organizational Test",
+      "Full Entrance Exams Access",
+      "Full Other Exams Access",
+      "Colour & Logo Customization",
+      "Personalized Training",
+    ],
+  },
+  {
+    name: "Custom Package",
+    price: "Custom",
+    unit: "pricing",
+    recommended: false,
+    note: null,
+    action: "Contact Sales",
+    primaryButton: false,
+    features: [
+      "Everything in Premium",
+      "Unlimited Exams (as per agreed package)",
+      "Higher Candidate Capacity",
+      "Multi-Organization / Branch Access",
+      "Role & Permission Management",
+      "API Integration (LMS / ERP)",
+      "Dedicated Account Support",
+      "Customized Requirements",
+    ],
+  },
+]
+
+const MONTHLY_PRICING_PLANS: PricingPlan[] = [
+  {
+    name: "Monthly",
+    price: "₹1,000",
+    unit: "/ month",
+    recommended: false,
+    note: null,
+    action: "Get Started",
+    primaryButton: false,
+    features: [
+      "Up to 8 Exams",
+      "Up to 25 Students",
+      "Examination Management",
+      "Question Creation",
+      "Results & Reports",
+      "Basic Assessment Features",
+    ],
+  },
+  {
+    name: "Custom Package",
+    price: "Custom",
+    unit: "pricing",
+    recommended: false,
+    note: null,
+    action: "Contact Sales",
+    primaryButton: false,
+    features: [
+      "Custom Examination Capacity",
+      "Higher Candidate Capacity",
+      "Custom Feature Access",
+      "Organization-specific Requirements",
+    ],
+  },
+]
+
 export default function HomePage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [hoveredFeature, setHoveredFeature] = useState<number | null>(null)
   const [activeSecurityTab, setActiveSecurityTab] = useState(0)
   const [activePlatformTab, setActivePlatformTab] = useState(0)
   const [platformWindowFilter, setPlatformWindowFilter] = useState("All")
+  const [pricingBilling, setPricingBilling] = useState<"monthly" | "yearly">("yearly")
   const [aiPreviewOption, setAiPreviewOption] = useState("B")
   const [aiPreviewApproved, setAiPreviewApproved] = useState(false)
   const [candidatePreviewSearch, setCandidatePreviewSearch] = useState("")
@@ -570,13 +701,13 @@ export default function HomePage() {
 
                 <div className="flex min-h-[350px] xs:min-h-[370px] sm:min-h-[355px] md:min-h-[365px] lg:min-h-[375px]">
                   {/* Sidebar */}
-                  <aside className="mockup-sidebar w-[48px] xs:w-[56px] sm:w-[24%] lg:w-[22%] shrink-0 bg-[#0f172a] p-2 sm:p-4 text-white flex flex-col justify-between border-r border-slate-800">
+                  <aside className="mockup-sidebar w-[48px] xs:w-[56px] sm:w-[24%] lg:w-[22%] shrink-0 bg-[#324158] p-2 sm:p-4 text-white flex flex-col justify-between border-r border-[#263346]">
                     <div>
                       {/* Logo */}
                       <div className="mb-4 sm:mb-8 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
                         <span className="flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded bg-white text-[9px] sm:text-[11px] font-black shadow-xs" style={{ color: "#324158" }}>T</span>
                         <div className="hidden sm:block text-[9.5px] sm:text-[11px] font-extrabold tracking-widest leading-none text-white">
-                          TESTRO<br /><small className="text-[7px] tracking-[0.22em] text-[#93a6bc] font-bold">LAB</small>
+                          TESTRO<br /><small className="text-[7px] tracking-[0.22em] text-[#cbd5e1] font-bold">LAB</small>
                         </div>
                       </div>
 
@@ -598,8 +729,8 @@ export default function HomePage() {
                               onClick={() => setActiveMockupTab(item.name)}
                               className={`flex w-full items-center justify-center sm:justify-start gap-2 rounded-md p-1.5 sm:px-2.5 sm:py-2 transition-all cursor-pointer ${
                                 isActive
-                                  ? "bg-[#445872] text-white font-bold shadow-xs ring-1 ring-white/20"
-                                  : "text-slate-300 hover:bg-slate-800 hover:text-white font-medium"
+                                  ? "bg-[#445872] text-white font-bold shadow-xs ring-1 ring-white/25"
+                                  : "text-slate-300 hover:bg-[#27364a] hover:text-white font-medium"
                               }`}
                               title={item.name}
                             >
@@ -2320,47 +2451,124 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ─── 11. Transparent Pricing ─── */}
+      {/* ─── 11. Pricing Section ─── */}
       <section id="pricing" className="relative overflow-hidden border-y border-[#e7ebef] bg-[#f7f9fb] py-16 sm:py-20 lg:py-24">
         <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
+        <div className="relative mx-auto max-w-[1240px] px-5 sm:px-8">
           <ScrollReveal direction="up" className="mx-auto max-w-3xl space-y-4 text-center">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">Transparent Pricing</span>
-            <h2 className="text-3xl font-bold leading-[1.08] tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              Simple Plans. Powerful
-              <br />
-              Examination Capabilities.
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">PRICING</span>
+            <h2 className="text-[28px] font-bold leading-[1.12] tracking-[-0.03em] text-[#324158] sm:text-[42px]">
+              Simple Plans. Powerful Examination
+              <br className="hidden sm:block" />{" "}
+              Capabilities.
             </h2>
-            <p className="text-[14px] sm:text-[15px] text-[#718096]">Choose a plan that supports the way your organization assesses and grows.</p>
+            <p className="text-[14px] sm:text-[15px] text-[#64748b]">
+              Choose a plan that matches your examination volume and candidate capacity.
+            </p>
+
+            {/* Monthly / Yearly Toggle */}
+            <div className="pt-2">
+              <div className="inline-flex items-center rounded-full border border-[#e2e8f0] bg-[#f1f5f9] p-1 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setPricingBilling("monthly")}
+                  className={`rounded-full px-5 py-2 text-[12.5px] transition-all cursor-pointer ${
+                    pricingBilling === "monthly"
+                      ? "bg-[#324158] font-semibold text-white shadow-xs"
+                      : "font-medium text-[#475569] hover:text-[#324158]"
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPricingBilling("yearly")}
+                  className={`rounded-full px-5 py-2 text-[12.5px] transition-all cursor-pointer ${
+                    pricingBilling === "yearly"
+                      ? "bg-[#324158] font-semibold text-white shadow-xs"
+                      : "font-medium text-[#475569] hover:text-[#324158]"
+                  }`}
+                >
+                  Yearly
+                </button>
+              </div>
+            </div>
           </ScrollReveal>
 
-          <div className="mt-10 grid items-stretch gap-4 sm:gap-3 lg:grid-cols-3">
-            {[
-              ["Basic", "₹8,500", "Essential tools for modern examination management.", "View Pricing", ["50 aspirants", "200 exams per year", "General examination management", "AI question generation", "Automatic results", "Proctoring"]],
-              ["Organization", "₹12,000", "Essential tools for modern examination management.", "View Pricing", ["50 aspirants", "200 exams per year", "Everything in Basic", "JEE, MHT-CET & NEET creation", "Class and chapter-based workflow"]],
-              ["Customized Plan", "Custom", "A tailored solution designed around your organization.", "Talk to Our Team", ["Custom aspirant capacity", "Custom examination limits", "Tailored organization requirements", "Personalized support options"]],
-            ].map(([name, price, description, action, items], index) => (
-              <ScrollReveal key={name as string} direction="up" delay={index * 90}>
-                <article className="group relative flex h-full min-h-[405px] box-border flex-col rounded-xl border border-[#dce3e9] bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-[#304058] hover:shadow-[0_16px_34px_rgba(47,64,87,0.12)]">
-                  <span className="absolute left-5 top-0 h-px w-3 bg-[#8da0b3]" />
-                  {index === 1 && <span className="absolute right-5 top-5 rounded-md bg-[#304058] px-3 py-2 text-[8px] font-bold uppercase tracking-wide text-white">Most Popular</span>}
-                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">{name as string}</p>
-                  <div className="mt-7 flex items-baseline gap-2 text-[#324158]">
-                    <span className="text-3xl font-bold">{price as string}</span>
-                    <small className="text-[9px] text-[#899aaa]">{index === 2 ? "pricing" : "/ year"}</small>
+          <ScrollReveal direction="up" delay={80} className="mt-10 sm:mt-12">
+            <div
+              key={pricingBilling}
+              className={`platform-tab-fade items-stretch gap-5 ${
+                pricingBilling === "monthly"
+                  ? "mx-auto grid max-w-[780px] sm:grid-cols-2"
+                  : "grid sm:grid-cols-2 lg:grid-cols-4 lg:gap-4"
+              }`}
+            >
+              {(pricingBilling === "monthly" ? MONTHLY_PRICING_PLANS : YEARLY_PRICING_PLANS).map((plan) => (
+                <article
+                  key={plan.name}
+                  className={`relative flex h-full flex-col rounded-2xl border bg-white p-5 sm:p-6 transition-all duration-300 hover:-translate-y-1 ${
+                    pricingBilling === "monthly" ? "min-h-[360px]" : ""
+                  } ${
+                    plan.recommended
+                      ? "border-[#324158] shadow-[0_14px_34px_rgba(30,41,59,0.1)]"
+                      : "border-[#e2e8f0] shadow-[0_4px_18px_rgba(30,41,59,0.03)] hover:border-[#cbd5e1] hover:shadow-[0_12px_28px_rgba(30,41,59,0.07)]"
+                  }`}
+                >
+                  {plan.recommended && (
+                    <span className="absolute -top-3 left-5 rounded-full bg-[#324158] px-3 py-1 text-[10px] font-semibold text-white shadow-xs">
+                      Recommended
+                    </span>
+                  )}
+
+                  <div>
+                    <p className="text-[13px] font-semibold text-[#324158]">{plan.name}</p>
+                    <div className="mt-3 flex items-baseline gap-1.5 text-[#324158]">
+                      <span className="text-[26px] sm:text-[28px] font-bold tracking-tight">{plan.price}</span>
+                      <span className="text-[11px] font-normal text-[#64748b]">{plan.unit}</span>
+                    </div>
+
+                    {plan.note && (
+                      <div className="mt-4 rounded-xl bg-[#f1f5f9] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#475569]">
+                        {plan.note}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-4 min-h-[42px] text-[12px] leading-relaxed text-[#718096]">{description as string}</p>
-                  <button type="button" className={`mt-5 flex w-full items-center justify-center rounded-lg border px-4 py-3 text-[11px] font-semibold transition-colors cursor-pointer ${index === 1 ? "border-[#304058] bg-[#304058] text-white hover:bg-[#243246]" : "border-[#cbd6df] bg-white text-[#526982] hover:bg-[#f4f6f8]"}`}>
-                    {action as string}　→
-                  </button>
-                  <div className="my-5 border-t border-[#edf0f3]" />
-                  <ul className="space-y-3 text-[11px] text-[#718096]">
-                    {(items as string[]).map((item) => <li key={item} className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-[#718096]" />{item}</li>)}
+
+                  <ul className="mt-5 space-y-2.5 text-[12px] text-[#475569]">
+                    {plan.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2.5 leading-snug">
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569] stroke-[2]" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
                   </ul>
+
+                  <div className="mt-auto pt-6">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.open(
+                          `https://wa.me/919309470958?text=${encodeURIComponent(
+                            `Hi, I am interested in the Testro Lab ${plan.name} (${pricingBilling}) plan.`
+                          )}`,
+                          "_blank"
+                        )
+                      }
+                      className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-[12.5px] font-semibold transition-colors cursor-pointer ${
+                        plan.primaryButton
+                          ? "border-[#324158] bg-[#324158] text-white hover:bg-[#243246]"
+                          : "border-[#dce3e9] bg-white text-[#324158] hover:bg-[#f8fafc]"
+                      }`}
+                    >
+                      <span>{plan.action}</span>
+                      {plan.primaryButton && <ArrowRight className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
                 </article>
-              </ScrollReveal>
-            ))}
-          </div>
+              ))}
+            </div>
+          </ScrollReveal>
         </div>
       </section>
 
