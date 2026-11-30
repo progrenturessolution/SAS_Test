@@ -41,7 +41,9 @@ const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
 import { Code, Shield, AlertCircle, FileText, Clock, CheckCircle2, Monitor, Wifi, Camera, Info, Play, ChevronLeft, ChevronRight, Sparkles, LayoutGrid, Layers, ArrowRight, HelpCircle, BookOpen, Calculator, CheckSquare, Check, X } from "lucide-react"
 import { ScientificCalculator } from "@/components/exam/ScientificCalculator"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
+import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
+import { useAntiScreenshot } from "@/hooks/use-anti-screenshot"
 import { ExamTakingSkeleton } from "@/components/SkeletonLoaders"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -794,32 +796,71 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     }
   }, [attemptId, id, router, addToast, isPublicAttempt])
 
+  const faceDetectionEnabled = !!(exam?.settings?.proctoring?.faceDetection ?? exam?.proctoring?.faceDetection ?? false)
+  const tabSwitchEnabled = !!(exam?.settings?.proctoring?.tabSwitch ?? exam?.proctoring?.tabSwitch ?? false)
+  const fullscreenEnabled = !!((exam?.settings?.proctoring as any)?.fullscreen ?? exam?.settings?.proctoring?.fullscreenExit ?? exam?.proctoring?.fullscreenExit ?? false)
+  const anyProctoringEnabled = faceDetectionEnabled || tabSwitchEnabled || fullscreenEnabled
+
   const handleWarning = useCallback((type: string) => {
-    setActiveWarning(type)
+    if (type !== "screenshot-attempt") {
+      setActiveWarning(type)
+    }
     const msgs: Record<string, string> = {
       "tab-switch": "Tab switch detected — stay on this page",
       "fullscreen-exit": "Fullscreen exited — please stay fullscreen",
       "no-face": "Face not detected — look at the camera",
       "multiple-faces": "Multiple faces detected — plagiarism alert!",
+      "screenshot-attempt": "Screenshot attempt blocked and recorded!",
     }
-    addToast(msgs[type] || "Proctoring violation detected", type === "multiple-faces" ? "danger" : "warn")
+    addToast(
+      msgs[type] || "Proctoring violation detected",
+      type === "multiple-faces" || type === "screenshot-attempt" ? "danger" : "warn"
+    )
   }, [addToast])
 
   const { state: procState, requestFullscreen, logEvent } = useProctoring({
     attemptId,
     maxWarnings: exam?.settings?.proctoring?.maxWarnings ?? exam?.proctoring?.maxWarnings ?? 3,
-    enableFaceDetection: !!(exam?.settings?.proctoring?.faceDetection ?? exam?.proctoring?.faceDetection ?? false),
-    enableTabSwitch: !!(exam?.settings?.proctoring?.tabSwitch ?? exam?.proctoring?.tabSwitch ?? false),
-    enableFullscreen: !!((exam?.settings?.proctoring as any)?.fullscreen ?? exam?.settings?.proctoring?.fullscreenExit ?? exam?.proctoring?.fullscreenExit ?? false),
+    enableFaceDetection: faceDetectionEnabled,
+    enableTabSwitch: tabSwitchEnabled,
+    enableFullscreen: fullscreenEnabled,
     onAutoSubmit: handleAutoSubmit,
     onWarning: handleWarning,
     initialWarnings: initialWarnings,
     isActive: isStarted && !examSubmitted,
   })
+
+  const {
+    shieldReason,
+    cooldownSeconds,
+    captureAttempts,
+    dismissShield,
+  } = useAntiScreenshot({
+    enabled: isStarted && !examSubmitted && !procState.autoSubmitted,
+    suppressFocusShield:
+      (faceDetectionEnabled && camStatus === "loading") ||
+      showSubmitConfirm ||
+      (!procState.isFullscreen && fullscreenEnabled),
+    onActionBlocked: (message) => addToast(message, "danger"),
+    onCaptureAttempt: (_kind, details) => {
+      if (anyProctoringEnabled) {
+        void logEvent("screenshot-attempt", details)
+      } else if (attemptId) {
+        fetch(`/api/attempts/${attemptId}/proctor`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event: { type: "screenshot-attempt", details },
+            incrementWarning: false,
+          }),
+        }).catch(() => {})
+      }
+    },
+  })
+
   useEffect(() => {
-    const shouldFullscreen = !!((exam?.settings?.proctoring as any)?.fullscreen ?? exam?.settings?.proctoring?.fullscreenExit ?? exam?.proctoring?.fullscreenExit ?? false)
-    if (isStarted && shouldFullscreen) requestFullscreen()
-  }, [isStarted, exam, requestFullscreen])
+    if (isStarted && fullscreenEnabled) requestFullscreen()
+  }, [isStarted, fullscreenEnabled, requestFullscreen])
 
   // Countdown timer - Enforce duration and scheduled end time with strict AUTO-SUBMIT
   useEffect(() => {
@@ -1756,7 +1797,13 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   }
 
     return (
-    <div onContextMenu={(e) => { e.preventDefault(); addToast("Right-click is restricted during the exam", "warn"); }} className="flex flex-col h-[100dvh] bg-gray-50 overflow-hidden select-none">
+    <>
+    <div
+      onContextMenu={(e) => { e.preventDefault(); addToast("Right-click is restricted during the exam", "warn"); }}
+      onCut={(e) => { e.preventDefault(); addToast("Cutting content is disabled during the exam", "danger"); }}
+      onDragStart={(e) => e.preventDefault()}
+      className="exam-no-print-capture flex flex-col h-[100dvh] bg-gray-50 overflow-hidden select-none"
+    >
       {!procState.isFullscreen && isFullscreenRequired && (
         <div className="fixed inset-0 z-100 flex flex-col items-center justify-center bg-black/95 backdrop-blur-sm text-white p-6 sm:p-8">
           <AlertCircle size={48} className="text-red-500 mb-4 sm:mb-6 animate-pulse sm:w-16 sm:h-16" />
@@ -2554,6 +2601,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                 <ProctoringCamera
                   sessionRef={proctoringSessionRef}
                   preserveSessionOnUnmount={!examSubmitted}
+                  onCameraStatusChange={setCamStatus}
                   onFaceEvent={(evt) => {
                     if (evt === "no-face") logEvent("no-face", "Face not visible in camera")
                     else if (evt === "multiple-faces") logEvent("multiple-faces", "Multiple faces detected — possible plagiarism")
@@ -2723,20 +2771,35 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         </div>
       )}
       {/* Micro-notification toasts */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none text-right">
+      <div className="fixed bottom-20 sm:bottom-5 right-4 z-50 flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-2rem)]">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg text-sm font-semibold text-white animate-in slide-in-from-right-4 duration-300 ${
-              t.type === "danger" ? "bg-red-600" : t.type === "info" ? "bg-blue-600" : "bg-amber-500"
+            style={t.type === "info" ? { backgroundColor: instituteThemeColor || "#324158" } : undefined}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-semibold text-white transition-all duration-300 ${
+              t.type === "danger"
+                ? "bg-red-600"
+                : t.type === "info"
+                ? "bg-[#324158] border border-white/15"
+                : "bg-amber-500"
             }`}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-white/70 shrink-0" />
-            {t.message}
+            <span className="w-1.5 h-1.5 rounded-full bg-white/75 shrink-0" />
+            <span>{t.message}</span>
           </div>
         ))}
       </div>
     </div>
+    <ExamPrivacyShield
+      enabled={isStarted && !examSubmitted && !procState.autoSubmitted}
+      shieldReason={shieldReason}
+      cooldownSeconds={cooldownSeconds}
+      captureAttempts={captureAttempts}
+      onDismiss={dismissShield}
+      studentName={studentName}
+      rollNumber={studentRoll}
+    />
+    </>
   )
 }
 

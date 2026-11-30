@@ -253,7 +253,7 @@ export default function SettingsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200 pb-5">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {isInstitute ? "Coaching Branding & Theme" : "Platform Settings"}
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">

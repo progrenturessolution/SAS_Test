@@ -961,6 +961,15 @@ export default function StudentsPage() {
   const totalCompletedSum = students.reduce((sum, s) => sum + (s.completedFees || 0), 0)
   const totalPendingSum = students.reduce((sum, s) => sum + (s.pendingFees || 0), 0)
 
+  const getStatCardClass = (isSelected = false, interactive = true) =>
+    `text-left rounded-2xl border p-3.5 sm:p-5 transition-all duration-150 focus:outline-none ${
+      interactive ? "cursor-pointer" : ""
+    } ${
+      isSelected
+        ? "bg-slate-50/90 border-slate-900 shadow-[0_0_18px_-2px_rgba(15,23,42,0.18)]"
+        : "bg-gradient-to-br from-white to-[#f8fafd] border-slate-200/80 shadow-2xs hover:border-slate-400 hover:bg-slate-50/60 hover:shadow-[0_0_16px_-2px_rgba(50,65,88,0.14)]"
+    }`
+
   if (hasAspirantsAccess === false) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 text-center">
@@ -987,7 +996,7 @@ export default function StudentsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-gray-200 pb-5">
         {/* Left: Title & Subtitle */}
         <div className="shrink-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Aspirants</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Aspirants</h1>
           <p className="mt-0.5 text-xs text-slate-500">
             Registered aspirants allowed to access your coaching portal and exams.
           </p>
@@ -1052,11 +1061,7 @@ export default function StudentsPage() {
             setStatusFilter("all")
             setFeesFilter("all")
           }}
-          className={`text-left bg-gradient-to-br from-white to-[#f8fafd] rounded-2xl border p-3.5 sm:p-5 shadow-xs hover:shadow-sm transition-all cursor-pointer ${
-            statusFilter === "all" && feesFilter === "all"
-              ? "border-[#324158] ring-2 ring-[#324158]/20 bg-[#f4f7fb]"
-              : "border-slate-200/80 hover:border-[#324158]/40"
-          }`}
+          className={getStatCardClass(statusFilter === "all" && feesFilter === "all")}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Aspirants</p>
@@ -1071,11 +1076,7 @@ export default function StudentsPage() {
         <button
           type="button"
           onClick={() => setFeesFilter(feesFilter === "completed" ? "all" : "completed")}
-          className={`text-left bg-gradient-to-br from-white to-[#f8fafd] rounded-2xl border p-3.5 sm:p-5 shadow-xs hover:shadow-sm transition-all cursor-pointer ${
-            feesFilter === "completed"
-              ? "border-[#324158] ring-2 ring-[#324158]/20 bg-[#f4f7fb]"
-              : "border-slate-200/80 hover:border-[#324158]/40"
-          }`}
+          className={getStatCardClass(feesFilter === "completed")}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Fees Collected</p>
@@ -1095,11 +1096,7 @@ export default function StudentsPage() {
         <button
           type="button"
           onClick={() => setFeesFilter(feesFilter === "pending" ? "all" : "pending")}
-          className={`text-left bg-gradient-to-br from-white to-[#f8fafd] rounded-2xl border p-3.5 sm:p-5 shadow-xs hover:shadow-sm transition-all cursor-pointer ${
-            feesFilter === "pending"
-              ? "border-[#324158] ring-2 ring-[#324158]/20 bg-[#f4f7fb]"
-              : "border-slate-200/80 hover:border-[#324158]/40"
-          }`}
+          className={getStatCardClass(feesFilter === "pending")}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Fees</p>
@@ -1113,7 +1110,7 @@ export default function StudentsPage() {
           <p className="text-[10px] sm:text-xs text-slate-500 mt-1">Due balance</p>
         </button>
 
-        <div className="bg-gradient-to-br from-white to-[#f8fafd] rounded-2xl border border-slate-200/80 p-3.5 sm:p-5 shadow-xs hover:shadow-sm transition-all">
+        <div className={getStatCardClass(false, false)}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Exam Attempts</p>
             <div className="w-8 h-8 rounded-xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center">

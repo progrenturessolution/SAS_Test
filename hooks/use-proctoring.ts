@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from "react"
 
 export interface ProctoringEvent {
-  type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face"
+  type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face" | "screenshot-attempt"
   timestamp: Date
   details?: string
 }
@@ -62,8 +62,8 @@ export function useProctoring({
       if (autoSubmittedRef.current) return
 
       const now = Date.now()
-      // Ignore violations during the 15s initial startup grace period (settling in, permissions, fullscreen)
-      if (now < gracePeriodEndRef.current) return
+      // Ignore transient startup violations during the 15s settling period, except explicit screenshot attempts
+      if (type !== "screenshot-attempt" && now < gracePeriodEndRef.current) return
 
       // Enforce at least an 8-second cooldown between consecutive warnings to prevent instant multi-warning jumps
       if (now - lastWarningTimeRef.current < 8000) return

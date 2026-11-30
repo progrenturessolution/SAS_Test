@@ -7,14 +7,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     await connectDB()
     const { id } = await params
-    const { type, details } = await req.json()
+    const body = await req.json()
+    const eventType = body?.event?.type || body?.type
+    const eventDetails = body?.event?.details ?? body?.details
+    const incrementWarning = body?.incrementWarning !== false
+
+    if (!eventType || typeof eventType !== "string") {
+      return NextResponse.json({ error: "Missing proctoring event type" }, { status: 400 })
+    }
+
+    const update: Record<string, unknown> = {
+      $push: {
+        "proctoring.events": {
+          type: eventType,
+          details: typeof eventDetails === "string" ? eventDetails : "",
+          timestamp: new Date(),
+        },
+      },
+    }
+    if (incrementWarning) {
+      update.$inc = { "proctoring.warnings": 1 }
+    }
 
     const attempt = await Attempt.findByIdAndUpdate(
       id,
-      {
-        $push: { "proctoring.events": { type, details, timestamp: new Date() } },
-        $inc: { "proctoring.warnings": 1 },
-      },
+      update,
       { returnDocument: "after" }
     )
 

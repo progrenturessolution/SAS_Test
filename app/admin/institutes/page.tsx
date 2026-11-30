@@ -568,8 +568,8 @@ export default function InstitutesManagementPage() {
             <span>•</span>
             <span>Multi-Tenant Architecture</span>
           </div>
-          <h1 className="text-2xl font-bold text-[#324158] flex items-center gap-2.5">
-            <Building2 className="w-6 h-6 text-[#324158]" />
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900 flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-slate-900" />
             <span>Organizations</span>
           </h1>
           <p className="text-xs text-gray-500 mt-1">

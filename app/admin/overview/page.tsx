@@ -36,7 +36,7 @@ export default function SuperAdminOverviewPage() {
             <Shield className="w-3.5 h-3.5 text-amber-500" />
             <span>Super Admin Platform Headquarters</span>
           </div>
-          <h1 className="text-2xl font-bold text-[#324158]">Platform Overview & Metrics</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Platform Overview & Metrics</h1>
           <p className="text-xs text-gray-500 mt-1">
             Real-time aggregate data across all registered coaching centers and academic institutions.
           </p>

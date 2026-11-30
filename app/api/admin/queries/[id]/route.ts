@@ -2,12 +2,14 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import SupportQuery from "@/models/SupportQuery"
+import Institute from "@/models/Institute"
 import GlobalSettings from "@/models/GlobalSettings"
 import {
   AUTO_REPLY_SENDER_NAME,
   buildSupportAutoReplyMessage,
   shouldSendFollowUpAutoReply,
 } from "@/lib/supportAutoReply"
+import { emitSupportQueryUpdated } from "@/lib/supportSocketServer"
 
 // PATCH /api/admin/queries/[id] - Reply or mark as read
 export async function PATCH(
@@ -142,12 +144,30 @@ export async function PATCH(
       }
 
       await query.save()
+      const instDoc = query.instituteId
+        ? await Institute.findById(query.instituteId).select("name code city email phone").lean()
+        : null
+
+      const socketEmitted = emitSupportQueryUpdated({
+        query: {
+          ...query.toObject(),
+          instituteName: (instDoc as any)?.name || query.instituteName,
+          instituteCode: (instDoc as any)?.code || query.instituteCode,
+          instituteCity: (instDoc as any)?.city || "",
+          contactEmail: query.contactEmail || (instDoc as any)?.email || "",
+          contactPhone: query.contactPhone || (instDoc as any)?.phone || "",
+        },
+        action: "reply",
+        senderRole: isSuperAdmin ? "admin" : "institute",
+        autoReplied,
+      })
 
       return NextResponse.json({
         success: true,
         query,
         autoReplied,
         autoReplyMessage: autoReplied ? autoReplyMessage : undefined,
+        socketEmitted,
         message: "Message sent successfully",
       })
     }
@@ -174,6 +194,12 @@ export async function PATCH(
         }
       }
       await query.save()
+      emitSupportQueryUpdated({
+        query: query.toObject(),
+        action: "mark-read",
+        senderRole: isSuperAdmin ? "admin" : "institute",
+        markRead: true,
+      })
       return NextResponse.json({ success: true, query })
     }
 
@@ -184,6 +210,11 @@ export async function PATCH(
         query.isReadByAdmin = true
       }
       await query.save()
+      emitSupportQueryUpdated({
+        query: query.toObject(),
+        action: "status",
+        senderRole: "admin",
+      })
       return NextResponse.json({ success: true, query })
     }
 

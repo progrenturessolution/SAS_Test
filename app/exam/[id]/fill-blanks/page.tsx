@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { CheckCircle, Info } from "lucide-react"
 import { ExamHeader, ProctoringCamera, statusColorMap, QuestionStatus } from "@/components/exam/ExamShared"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
+import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
+import { useAntiScreenshot } from "@/hooks/use-anti-screenshot"
 import { ExamSubmitModal } from "@/components/exam/ExamSubmitModal"
 
 interface Blank {
@@ -93,6 +95,19 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
     onWarning: (type) => setActiveWarning(type),
   })
 
+  const {
+    shieldReason,
+    cooldownSeconds,
+    captureAttempts,
+    dismissShield,
+  } = useAntiScreenshot({
+    enabled: Boolean(exam) && !procState.autoSubmitted,
+    suppressFocusShield: showSubmitModal,
+    onCaptureAttempt: (_kind, details) => {
+      void logEvent("screenshot-attempt", details)
+    },
+  })
+
   useEffect(() => {
     if (exam?.proctoring?.fullscreenExit) requestFullscreen()
   }, [exam, requestFullscreen])
@@ -168,7 +183,14 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
   }
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50 overflow-hidden">
+    <>
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className="exam-no-print-capture flex flex-col h-screen bg-gray-50 overflow-hidden select-none"
+    >
       <ProctoringWarning
         warningCount={procState.warnings}
         maxWarnings={exam.proctoring?.maxWarnings ?? 3}
@@ -398,5 +420,13 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
         confirmText={`Submit ${section.name}`}
       />
     </div>
+    <ExamPrivacyShield
+      enabled={Boolean(exam) && !procState.autoSubmitted}
+      shieldReason={shieldReason}
+      cooldownSeconds={cooldownSeconds}
+      captureAttempts={captureAttempts}
+      onDismiss={dismissShield}
+    />
+    </>
   )
 }

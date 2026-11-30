@@ -8,7 +8,9 @@ import {
 } from "lucide-react"
 import { ExamHeader, ProctoringCamera, statusColorMap, QuestionStatus } from "@/components/exam/ExamShared"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
+import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
+import { useAntiScreenshot } from "@/hooks/use-anti-screenshot"
 import { ExamSubmitModal } from "@/components/exam/ExamSubmitModal"
 
 interface Question {
@@ -83,6 +85,19 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
     enableFullscreen: exam?.proctoring?.fullscreenExit ?? true,
     onAutoSubmit: handleAutoSubmit,
     onWarning: (type) => setActiveWarning(type),
+  })
+
+  const {
+    shieldReason,
+    cooldownSeconds,
+    captureAttempts,
+    dismissShield,
+  } = useAntiScreenshot({
+    enabled: Boolean(exam) && !procState.autoSubmitted,
+    suppressFocusShield: showSubmitModal,
+    onCaptureAttempt: (_kind, details) => {
+      void logEvent("screenshot-attempt", details)
+    },
   })
 
   useEffect(() => {
@@ -171,7 +186,14 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
   ]
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50 overflow-hidden">
+    <>
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      onCopy={(e) => e.preventDefault()}
+      onCut={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className="exam-no-print-capture flex flex-col h-screen bg-gray-50 overflow-hidden select-none"
+    >
       <ProctoringWarning
         warningCount={procState.warnings}
         maxWarnings={exam.proctoring?.maxWarnings ?? 3}
@@ -375,5 +397,13 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
         confirmText={`Submit ${section.name}`}
       />
     </div>
+    <ExamPrivacyShield
+      enabled={Boolean(exam) && !procState.autoSubmitted}
+      shieldReason={shieldReason}
+      cooldownSeconds={cooldownSeconds}
+      captureAttempts={captureAttempts}
+      onDismiss={dismissShield}
+    />
+    </>
   )
 }

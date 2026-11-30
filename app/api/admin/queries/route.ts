@@ -9,6 +9,10 @@ import {
   buildSupportAutoReplyMessage,
   DEFAULT_SUPPORT_AUTO_REPLY_CONFIG,
 } from "@/lib/supportAutoReply"
+import {
+  emitSupportAutoReplyUpdated,
+  emitSupportQueryCreated,
+} from "@/lib/supportSocketServer"
 
 async function getSupportAutoReplyConfig() {
   const settingsDoc = (await GlobalSettings.findOne()
@@ -147,21 +151,24 @@ export async function POST(req: Request) {
     let instituteId = session.instituteId
     let instituteName = session.instituteName || "Organization"
     let instituteCode = session.instituteCode || ""
+    let instituteCity = ""
 
     await connectDB()
 
     if (instituteId) {
-      const inst = await Institute.findById(instituteId).select("name code email phone").lean()
+      const inst = await Institute.findById(instituteId).select("name code city email phone").lean()
       if (inst) {
         instituteName = inst.name || instituteName
         instituteCode = inst.code || instituteCode
+        instituteCity = (inst as any).city || ""
       }
     } else if (session.role === "institute") {
-      const inst = await Institute.findOne({ adminUserId: session.id }).select("name code email phone").lean()
+      const inst = await Institute.findOne({ adminUserId: session.id }).select("name code city email phone").lean()
       if (inst) {
         instituteId = inst._id.toString()
         instituteName = inst.name || instituteName
         instituteCode = inst.code || instituteCode
+        instituteCity = (inst as any).city || ""
       }
     }
 
@@ -229,6 +236,14 @@ export async function POST(req: Request) {
         : {}),
     })
 
+    const socketEmitted = emitSupportQueryCreated({
+      query: {
+        ...query.toObject(),
+        instituteCity,
+      },
+      autoReplied: autoReplyEnabled,
+    })
+
     const categoryLabels: Record<string, string> = {
       quota_increase: "Exam / Aspirant Quota Increase",
       billing_fees: "Billing, License & Validity",
@@ -272,6 +287,7 @@ Submitted via: Progrentures Exam Platform`
         mailtoUrl,
         autoReplied: autoReplyEnabled,
         autoReplyMessage: autoReplyEnabled ? autoReplyMessage : undefined,
+        socketEmitted,
         message: autoReplyEnabled
           ? "Your query has been submitted with an instant confirmation from Support Desk."
           : "Your query has been submitted. Platform administrators have been notified.",
@@ -317,13 +333,16 @@ export async function PUT(req: Request) {
       })
     }
 
+    const autoReplySettings = {
+      enabled: nextEnabled,
+      soundEnabled: nextSound,
+      customMessage: nextCustom,
+    }
+    emitSupportAutoReplyUpdated(autoReplySettings)
+
     return NextResponse.json({
       success: true,
-      autoReplySettings: {
-        enabled: nextEnabled,
-        soundEnabled: nextSound,
-        customMessage: nextCustom,
-      },
+      autoReplySettings,
     })
   } catch (error: any) {
     console.error("PUT /api/admin/queries error:", error)

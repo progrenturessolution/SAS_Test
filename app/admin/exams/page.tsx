@@ -196,7 +196,7 @@ export default function ExamsListPage() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#324158] tracking-tight">All Exams</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">All Exams</h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">View and manage all exams generated in your organization</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">

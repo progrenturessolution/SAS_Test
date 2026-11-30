@@ -71,6 +71,14 @@ const getEventBadge = (type: string) => {
         borderColor: "border-purple-200/80",
         textColor: "text-purple-900",
       }
+    case "screenshot-attempt":
+      return {
+        icon: <ShieldAlert size={14} className="text-rose-600" />,
+        label: "Screenshot Attempt Blocked",
+        bgColor: "bg-rose-50",
+        borderColor: "border-rose-200/80",
+        textColor: "text-rose-900",
+      }
     default:
       return {
         icon: <ShieldAlert size={14} className="text-slate-600" />,
@@ -138,7 +146,7 @@ export default function ResultDetailPage({ params }: { params: Promise<{ id: str
             >
               <ArrowLeft size={14} /> Back to Results
             </Link>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
               Proctoring &amp; Integrity Audit
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">

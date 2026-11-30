@@ -4,9 +4,9 @@
   "description": "Progrentures online exam and assessment platform",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node server.mjs",
     "build": "next build",
-    "start": "next start",
+    "start": "node server.mjs --production",
     "lint": "eslint .",
     "test": "node --import ./tests/register-ts.mjs --test tests/*.test.ts"
   },
@@ -72,6 +72,8 @@
     "react-hook-form": "^7.54.1",
     "react-resizable-panels": "^2.1.7",
     "recharts": "^2.15.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "sonner": "^1.7.1",
     "tailwind-merge": "^3.3.1",
     "unpdf": "^1.8.1",

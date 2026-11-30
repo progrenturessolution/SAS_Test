@@ -49,7 +49,7 @@ export interface IAttempt extends Document {
   proctoring: {
     warnings: number
     events: {
-      type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face"
+      type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face" | "screenshot-attempt"
       timestamp: Date
       details?: string
     }[]
@@ -122,7 +122,7 @@ const AttemptSchema = new Schema<IAttempt>(
       warnings: { type: Number, default: 0 },
       events: [
         {
-          type: { type: String, enum: ["tab-switch", "face-not-detected", "fullscreen-exit", "multiple-faces", "no-face"] },
+          type: { type: String, enum: ["tab-switch", "face-not-detected", "fullscreen-exit", "multiple-faces", "no-face", "screenshot-attempt"] },
           timestamp: { type: Date, default: Date.now },
           details: String,
         },

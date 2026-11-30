@@ -26,6 +26,7 @@ export function ProctoringWarning({
     "face-not-detected": "⚠️ WARNING: No face detected. Please look at the camera.",
     "multiple-faces": "⚠️ WARNING: Multiple faces detected! This is considered cheating.",
     "no-face": "⚠️ WARNING: No face detected. Please look at the camera.",
+    "screenshot-attempt": "⚠️ WARNING: Screenshot or screen capture attempt detected. Capturing exam content is strictly prohibited.",
   }
 
   const remaining = maxWarnings - warningCount

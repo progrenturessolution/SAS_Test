@@ -25,6 +25,9 @@ import {
   Sparkles,
   Laptop,
   Maximize2,
+  School,
+  Briefcase,
+  Check,
 } from "lucide-react"
 
 function ScrollReveal({
@@ -157,10 +160,117 @@ const SECURITY_CONTROLS = [
   },
 ]
 
+const PLATFORM_TABS = [
+  {
+    id: "exam-management",
+    label: "Exam Management",
+    heading: "Create, publish and run every examination.",
+    bullets: [
+      "Create and manage examinations",
+      "Draft, publish and schedule exams",
+      "Configure duration, marks and instructions",
+      "Manage active and completed examinations",
+      "Separate public and organization-based access links",
+    ],
+  },
+  {
+    id: "ai-generation",
+    label: "AI Question Generation",
+    heading: "Build question papers faster with AI assistance.",
+    bullets: [
+      "Generate questions from topics and reference material",
+      "Review and edit generated questions",
+      "Add questions manually",
+      "Upload questions through supported document formats",
+      "Organize questions by subject and format",
+    ],
+  },
+  {
+    id: "question-formats",
+    label: "Question Formats",
+    heading: "Ten formats for every kind of assessment.",
+    bullets: [
+      "Objective, reasoning, short and long answer formats",
+      "Case study / passage-based questions",
+      "Visual questions with diagrams",
+      "Dedicated coding questions",
+    ],
+  },
+  {
+    id: "candidate-management",
+    label: "Candidate Management",
+    heading: "Every candidate, organised in one place.",
+    bullets: [
+      "Add and manage candidates",
+      "Bulk upload through Excel",
+      "Candidate profile and account management",
+      "Search and filter candidates",
+      "Candidate access and status management",
+    ],
+  },
+  {
+    id: "scheduling-settings",
+    label: "Scheduling & Settings",
+    heading: "Control when and how exams run.",
+    bullets: [
+      "Schedule examinations with start and end times",
+      "Set examination duration",
+      "Configure supported evaluation options",
+      "Configure available examination security controls",
+    ],
+  },
+  {
+    id: "results-analytics",
+    label: "Results & Analytics",
+    heading: "Results the moment the exam ends.",
+    bullets: [
+      "Automatic evaluation for supported objective types",
+      "Candidate-wise results",
+      "Correct, incorrect and skipped questions",
+      "Marks, percentage, accuracy and section-wise performance",
+      "Question-wise analysis and downloadable reports",
+    ],
+  },
+] as const
+
+const PLATFORM_EXAM_ROWS = [
+  { title: "Physics Unit Test 3", meta: "60 min · 80 marks · Public link", status: "Published", pillClass: "bg-[#dcfce7] text-[#15803d]" },
+  { title: "NEET Full Mock 04", meta: "180 min · 720 marks · Organization", status: "Scheduled", pillClass: "bg-[#fef3c7] text-[#b45309]" },
+  { title: "Java Fundamentals", meta: "45 min · 50 marks · Organization", status: "Draft", pillClass: "bg-[#f1f5f9] text-[#475569]" },
+]
+
+const PLATFORM_FORMAT_CARDS = [
+  { num: "01", label: "MCQ – Single Correct" },
+  { num: "02", label: "MCQ – Multiple Correct" },
+  { num: "03", label: "Assertion & Reason" },
+  { num: "04", label: "True / False" },
+  { num: "05", label: "Fill in the Blanks" },
+  { num: "06", label: "Descriptive" },
+  { num: "07", label: "Diagram / Visual" },
+  { num: "08", label: "Coding" },
+]
+
+const PLATFORM_CANDIDATES = [
+  { initials: "AS", name: "Aarav Sharma", email: "aarav@inst.in", status: "Active" },
+  { initials: "PP", name: "Priya Patil", email: "priya@inst.in", status: "Active" },
+  { initials: "RD", name: "Rohan Desai", email: "rohan@inst.in", status: "Inactive" },
+]
+
 export default function HomePage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [hoveredFeature, setHoveredFeature] = useState<number | null>(null)
   const [activeSecurityTab, setActiveSecurityTab] = useState(0)
+  const [activePlatformTab, setActivePlatformTab] = useState(0)
+  const [platformWindowFilter, setPlatformWindowFilter] = useState("All")
+  const [aiPreviewOption, setAiPreviewOption] = useState("B")
+  const [aiPreviewApproved, setAiPreviewApproved] = useState(false)
+  const [candidatePreviewSearch, setCandidatePreviewSearch] = useState("")
+  const [candidatePreviewStatus, setCandidatePreviewStatus] = useState<"All" | "Active" | "Inactive">("All")
+  const [settingToggles, setSettingToggles] = useState({
+    faceDetection: true,
+    tabSwitch: true,
+    fullscreen: true,
+  })
   const [activeMockupTab, setActiveMockupTab] = useState<"Overview" | "Examinations" | "Question Bank" | "Aspirants" | "Results">("Overview")
   const locomotiveScrollRef = useRef<any>(null)
 
@@ -1037,6 +1147,470 @@ export default function HomePage() {
             }
           }
         `}</style>
+      </section>
+
+      {/* ─── 2B. Who It's For Section ─── */}
+      <section id="who-its-for" className="relative overflow-hidden border-b border-[#e7ebef] bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
+          <ScrollReveal direction="up" className="max-w-[740px] text-left">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
+              WHO IT&apos;S FOR
+            </span>
+            <h2 className="mt-3.5 text-[26px] font-bold leading-[1.16] tracking-[-0.03em] text-[#324158] sm:text-[36px] lg:text-[40px]">
+              Everything You Need to Manage Your
+              <br className="hidden sm:block" />{" "}
+              Examinations.
+            </h2>
+            <p className="mt-4 max-w-[620px] text-[14px] sm:text-[15px] leading-[1.65] text-[#64748b]">
+              From creating question papers to conducting examinations and analysing results, Testro Lab brings the complete examination workflow into one platform.
+            </p>
+          </ScrollReveal>
+
+          <div className="mt-10 sm:mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-5">
+            {[
+              {
+                icon: GraduationCap,
+                title: "Coaching Institutes",
+                description:
+                  "Manage practice tests, mock examinations, entrance preparation and candidate performance.",
+              },
+              {
+                icon: School,
+                title: "Schools",
+                description:
+                  "Conduct regular tests, academic assessments and structured evaluations.",
+              },
+              {
+                icon: Building2,
+                title: "Colleges & Universities",
+                description:
+                  "Manage internal assessments, technical tests, coding assessments and entrance examinations.",
+              },
+              {
+                icon: Briefcase,
+                title: "Training & Recruitment",
+                description:
+                  "Conduct aptitude tests, skill assessments and candidate evaluations.",
+              },
+            ].map((item, index) => {
+              const CardIcon = item.icon
+              return (
+                <ScrollReveal key={item.title} direction="up" delay={index * 70} className="h-full">
+                  <article className="flex h-full flex-col rounded-xl sm:rounded-2xl border border-[#e5eaf0] bg-white p-6 sm:p-7 shadow-[0_8px_24px_rgba(30,41,59,0.05)] transition-all duration-300 hover:-translate-y-1 hover:border-[#cbd5e1] hover:shadow-[0_14px_30px_rgba(30,41,59,0.09)]">
+                    <div className="text-[#475569]">
+                      <CardIcon className="h-[18px] w-[18px] stroke-[1.75]" />
+                    </div>
+                    <h3 className="mt-5 text-[15px] sm:text-[16px] font-bold tracking-[-0.015em] text-[#1e293b]">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2.5 text-[13px] leading-[1.6] text-[#64748b]">
+                      {item.description}
+                    </p>
+                  </article>
+                </ScrollReveal>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── 2C. Platform Features Lifecycle Tabs Section ─── */}
+      <section id="platform" className="relative overflow-hidden border-b border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
+        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
+          <ScrollReveal direction="up" className="max-w-[700px] text-left">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
+              PLATFORM
+            </span>
+            <h2 className="mt-3.5 text-[26px] font-bold leading-[1.16] tracking-[-0.03em] text-[#324158] sm:text-[36px] lg:text-[40px]">
+              Powerful Features. One Integrated
+              <br className="hidden sm:block" />{" "}
+              Platform.
+            </h2>
+            <p className="mt-4 text-[14px] sm:text-[15px] leading-[1.65] text-[#64748b]">
+              Every stage of the examination lifecycle, built into one product.
+            </p>
+          </ScrollReveal>
+
+          {/* Horizontal Tab Bar */}
+          <div className="mt-9 sm:mt-10 border-b border-[#e5eaf0]">
+            <div className="flex items-center gap-6 sm:gap-9 overflow-x-auto scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              {PLATFORM_TABS.map((tab, index) => {
+                const isActive = activePlatformTab === index
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActivePlatformTab(index)
+                      setPlatformWindowFilter("All")
+                    }}
+                    className={`shrink-0 whitespace-nowrap border-b-2 pb-3.5 text-[13px] transition-colors cursor-pointer ${
+                      isActive
+                        ? "border-[#324158] font-semibold text-[#324158]"
+                        : "border-transparent font-medium text-[#64748b] hover:text-[#324158]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Selected Tab Split View */}
+          {(() => {
+            const currentTab = PLATFORM_TABS[activePlatformTab] || PLATFORM_TABS[0]
+
+            const visibleExamRows =
+              platformWindowFilter === "All"
+                ? PLATFORM_EXAM_ROWS
+                : PLATFORM_EXAM_ROWS.filter((r) => r.status.toLowerCase() === platformWindowFilter.toLowerCase())
+
+            const visibleCandidates = PLATFORM_CANDIDATES.filter((c) => {
+              const q = candidatePreviewSearch.trim().toLowerCase()
+              const matchesSearch =
+                !q || c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q)
+              const matchesStatus =
+                candidatePreviewStatus === "All" || c.status === candidatePreviewStatus
+              return matchesSearch && matchesStatus
+            })
+
+            return (
+              <div className="mt-10 sm:mt-12 grid grid-cols-1 items-center gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-12">
+                {/* Left Copy & Bullet Points — fixed min-height keeps position steady across 4 & 5 bullet tabs */}
+                <div className="flex flex-col justify-center lg:min-h-[388px]">
+                  <div key={`left-${currentTab.id}`} className="platform-tab-fade space-y-5">
+                    <h3 className="text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] text-[#324158]">
+                      {currentTab.heading}
+                    </h3>
+                    <ul className="space-y-3.5">
+                      {currentTab.bullets.map((bullet) => (
+                        <li key={bullet} className="flex items-start gap-3 text-[13.5px] sm:text-[14px] text-[#475569]">
+                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#475569] stroke-[2]" />
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Right Preview Column — locked uniform frame across all 6 tabs */}
+                <div className="flex w-full min-h-[340px] sm:h-[388px] flex-col overflow-hidden rounded-2xl border border-[#e2e8f0] bg-white shadow-[0_18px_45px_rgba(30,41,59,0.08)]">
+                  {/* Window Top Bar */}
+                  <div className="shrink-0 flex items-center gap-4 border-b border-[#edf1f5] bg-[#f8fafc] px-4 sm:px-5 py-3">
+                    <div className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#dce3eb]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#dce3eb]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#dce3eb]" />
+                    </div>
+                    <span className="text-[11px] font-medium text-[#64748b]">
+                      {currentTab.id === "exam-management"
+                        ? "Exams"
+                        : currentTab.id === "ai-generation"
+                        ? "AI Question Generator"
+                        : currentTab.id === "question-formats"
+                        ? "Question Formats"
+                        : currentTab.id === "candidate-management"
+                        ? "Candidates"
+                        : currentTab.id === "scheduling-settings"
+                        ? "Exam Settings"
+                        : "Results · JEE Mock Test 08"}
+                    </span>
+                  </div>
+
+                  {/* Inner Animated Content Area */}
+                  <div key={`right-${currentTab.id}`} className="platform-tab-fade flex flex-1 flex-col min-h-0">
+                    {/* 1. Exam Management Window */}
+                    {currentTab.id === "exam-management" && (
+                      <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                          {["All", "Draft", "Published", "Scheduled", "Completed"].map((filterLabel) => {
+                            const isFilterActive = platformWindowFilter === filterLabel
+                            return (
+                              <button
+                                key={filterLabel}
+                                type="button"
+                                onClick={() => setPlatformWindowFilter(filterLabel)}
+                                className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                                  isFilterActive
+                                    ? "bg-[#324158] text-white"
+                                    : "bg-[#f1f5f9] text-[#475569] hover:bg-[#e2e8f0]"
+                                }`}
+                              >
+                                {filterLabel}
+                              </button>
+                            )
+                          })}
+                        </div>
+
+                        <div className="flex flex-1 flex-col justify-center divide-y divide-[#edf1f5] py-2">
+                          {(visibleExamRows.length > 0 ? visibleExamRows : PLATFORM_EXAM_ROWS).map((row) => (
+                            <div key={row.title} className="flex items-center justify-between gap-3 py-4 first:pt-2 last:pb-2">
+                              <div className="min-w-0">
+                                <p className="text-[13.5px] font-semibold text-[#324158] truncate">{row.title}</p>
+                                <p className="mt-0.5 text-[11px] text-[#64748b] truncate">{row.meta}</p>
+                              </div>
+                              <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${row.pillClass}`}>
+                                {row.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. AI Question Generation Window */}
+                    {currentTab.id === "ai-generation" && (
+                      <div className="flex flex-1 flex-col justify-between gap-2.5 p-4 sm:p-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5">
+                            <p className="text-[10.5px] text-[#64748b]">Topic</p>
+                            <p className="mt-0.5 text-[12.5px] font-semibold text-[#324158]">Laws of Motion</p>
+                          </div>
+                          <div className="rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5">
+                            <p className="text-[10.5px] text-[#64748b]">Format</p>
+                            <p className="mt-0.5 text-[12.5px] font-semibold text-[#324158]">MCQ – Single Correct</p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-dashed border-[#cbd5e1] bg-white px-3.5 py-2 text-[11px] text-[#64748b]">
+                          Reference: chapter-5-notes.pdf
+                        </div>
+
+                        <div className="flex flex-1 flex-col justify-between rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-3.5 sm:p-4">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#475569]">
+                            <Sparkles className="h-3.5 w-3.5 text-[#475569]" />
+                            <span>
+                              {aiPreviewApproved ? "Approved · Added to question bank" : "Generated · Ready to review"}
+                            </span>
+                          </div>
+
+                          <p className="my-1.5 text-[12.5px] font-medium text-[#324158]">
+                            A body of mass 2 kg is acted upon by a force of 10 N. Its acceleration is:
+                          </p>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {[
+                              { key: "A", label: "A. 2 m/s²" },
+                              { key: "B", label: "B. 5 m/s²" },
+                              { key: "C", label: "C. 10 m/s²" },
+                              { key: "D", label: "D. 20 m/s²" },
+                            ].map((opt) => {
+                              const isSelected = aiPreviewOption === opt.key
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setAiPreviewOption(opt.key)}
+                                  className={`rounded-lg border px-3 py-1.5 text-left text-[11.5px] transition-all cursor-pointer ${
+                                    isSelected
+                                      ? "border-[#324158] bg-white font-semibold text-[#324158] ring-1 ring-[#324158]/20"
+                                      : "border-[#e2e8f0] bg-white text-[#475569] hover:border-[#cbd5e1]"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              )
+                            })}
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setAiPreviewApproved((prev) => !prev)}
+                              className="rounded-lg bg-[#324158] px-3.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#243246] cursor-pointer"
+                            >
+                              {aiPreviewApproved ? "Approved" : "Approve"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAiPreviewApproved(false)}
+                              className="rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-[11px] font-medium text-[#475569] transition-colors hover:bg-[#f8fafc] cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3. Question Formats Window */}
+                    {currentTab.id === "question-formats" && (
+                      <div className="flex flex-1 flex-col justify-center p-5 sm:p-6">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          {PLATFORM_FORMAT_CARDS.map((fmt) => (
+                            <div
+                              key={fmt.num}
+                              className="flex items-center gap-3 rounded-xl border border-[#e2e8f0] bg-[#f8fafc]/60 px-4 py-3.5 transition-all hover:border-[#cbd5e1] hover:bg-white hover:shadow-[0_4px_14px_rgba(30,41,59,0.05)]"
+                            >
+                              <span className="font-mono text-[10.5px] font-medium text-[#94a3b8]">
+                                {fmt.num}
+                              </span>
+                              <span className="text-[12.5px] font-medium text-[#324158]">
+                                {fmt.label}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. Candidate Management Window */}
+                    {currentTab.id === "candidate-management" && (
+                      <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={candidatePreviewSearch}
+                            onChange={(e) => setCandidatePreviewSearch(e.target.value)}
+                            placeholder="Search candidates..."
+                            className="min-w-0 flex-1 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-base sm:text-[11.5px] text-[#324158] placeholder:text-[#94a3b8] focus:border-[#324158] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCandidatePreviewStatus((prev) =>
+                                prev === "All" ? "Active" : prev === "Active" ? "Inactive" : "All"
+                              )
+                            }
+                            className={`shrink-0 rounded-xl border px-3.5 py-2 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                              candidatePreviewStatus === "All"
+                                ? "border-[#e2e8f0] bg-white text-[#475569] hover:bg-[#f8fafc]"
+                                : "border-[#324158] bg-[#324158] text-white"
+                            }`}
+                          >
+                            {candidatePreviewStatus === "All" ? "Filter" : candidatePreviewStatus}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-1 flex-col justify-center divide-y divide-[#edf1f5] py-2">
+                          {visibleCandidates.length === 0 ? (
+                            <p className="py-6 text-center text-xs text-[#64748b]">
+                              No matching candidates found.
+                            </p>
+                          ) : (
+                            visibleCandidates.map((cand) => (
+                              <div key={cand.email} className="flex items-center justify-between gap-3 py-3.5 first:pt-2 last:pb-2">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eef2f6] text-[10.5px] font-bold text-[#475569]">
+                                    {cand.initials}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="text-[13px] font-semibold text-[#324158] truncate">{cand.name}</p>
+                                    <p className="text-[11px] text-[#64748b] truncate">{cand.email}</p>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                                    cand.status === "Active"
+                                      ? "bg-[#dcfce7] text-[#15803d]"
+                                      : "bg-[#f1f5f9] text-[#64748b]"
+                                  }`}
+                                >
+                                  {cand.status}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. Scheduling & Settings Window */}
+                    {currentTab.id === "scheduling-settings" && (
+                      <div className="flex flex-1 flex-col justify-between gap-3.5 p-5 sm:p-6">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {[
+                            { label: "Start", value: "24 Nov 2026 · 10:00" },
+                            { label: "End", value: "24 Nov 2026 · 13:00" },
+                            { label: "Duration", value: "180 minutes" },
+                            { label: "Negative marking", value: "-1 per wrong" },
+                          ].map((field) => (
+                            <div key={field.label} className="rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5">
+                              <p className="text-[10.5px] text-[#64748b]">{field.label}</p>
+                              <p className="mt-0.5 text-[12.5px] font-semibold text-[#324158]">{field.value}</p>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-1 flex-col justify-evenly rounded-xl border border-[#e2e8f0] bg-white divide-y divide-[#edf1f5]">
+                          {[
+                            { key: "faceDetection" as const, label: "Face detection" },
+                            { key: "tabSwitch" as const, label: "Tab-switch detection" },
+                            { key: "fullscreen" as const, label: "Fullscreen enforcement" },
+                          ].map((item) => {
+                            const isOn = settingToggles[item.key]
+                            return (
+                              <div key={item.key} className="flex items-center justify-between px-4 py-3">
+                                <span className="text-[12.5px] font-medium text-[#324158]">{item.label}</span>
+                                <button
+                                  type="button"
+                                  aria-pressed={isOn}
+                                  onClick={() =>
+                                    setSettingToggles((prev) => ({
+                                      ...prev,
+                                      [item.key]: !prev[item.key],
+                                    }))
+                                  }
+                                  className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                                    isOn ? "bg-[#324158] justify-end" : "bg-[#cbd5e1] justify-start"
+                                  }`}
+                                >
+                                  <span className="h-4 w-4 rounded-full bg-white shadow-2xs" />
+                                </button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6. Results & Analytics Window */}
+                    {currentTab.id === "results-analytics" && (
+                      <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
+                        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                          {[
+                            { label: "Correct", value: "52" },
+                            { label: "Incorrect", value: "14" },
+                            { label: "Skipped", value: "9" },
+                          ].map((stat) => (
+                            <div key={stat.label} className="rounded-xl border border-[#e2e8f0] bg-white p-3.5 sm:p-4">
+                              <p className="text-[10.5px] text-[#64748b]">{stat.label}</p>
+                              <p className="mt-1.5 text-xl sm:text-[24px] font-bold leading-none text-[#324158]">
+                                {stat.value}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-1 flex-col justify-center space-y-4 py-2">
+                          {[
+                            { subject: "Physics", pct: 78 },
+                            { subject: "Chemistry", pct: 64 },
+                            { subject: "Mathematics", pct: 71 },
+                          ].map((bar) => (
+                            <div key={bar.subject} className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[12px]">
+                                <span className="font-medium text-[#324158]">{bar.subject}</span>
+                                <span className="font-semibold text-[#64748b] tabular-nums">{bar.pct}%</span>
+                              </div>
+                              <div className="h-2 w-full overflow-hidden rounded-full bg-[#eef2f6]">
+                                <div
+                                  className="h-full rounded-full bg-[#324158] transition-all duration-500"
+                                  style={{ width: `${bar.pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
+        </div>
       </section>
 
       {/* ─── 3. Professional Features Grid ─── */}

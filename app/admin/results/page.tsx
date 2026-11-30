@@ -100,7 +100,7 @@ function ResultsPageInner() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {examId ? "Exam Results" : "All Results"}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">

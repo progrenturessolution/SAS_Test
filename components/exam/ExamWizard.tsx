@@ -4726,7 +4726,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
         {/* ─── Header & Actions ─── */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-xl sm:text-3xl font-semibold tracking-tight text-slate-900">
+            <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
               {isEdit ? "Edit Exam" : "Create New Exam"}
             </h1>
             <p className="sm:hidden text-xs text-slate-500 mt-0.5">

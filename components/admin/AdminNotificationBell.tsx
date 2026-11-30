@@ -23,9 +23,18 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
+import { useSupportSocket } from "@/hooks/use-support-socket"
+import { SupportTypingIndicator } from "@/components/admin/SupportTypingIndicator"
+import {
+  countUnreadQueriesForViewer,
+  extractInstituteIdString,
+  upsertSupportQueryList,
+  type SupportQueryEventPayload,
+} from "@/lib/supportSocketShared"
 
 interface QueryItem {
   _id: string
+  instituteId?: string | { _id?: string; id?: string }
   instituteName: string
   instituteCode?: string
   contactEmail: string
@@ -90,12 +99,51 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
     }
   }
 
+  const handleRealtimeEvent = (payload: SupportQueryEventPayload) => {
+    if (!payload?.query?._id) return
+    const incoming = payload.query as unknown as QueryItem
+    setQueries((prev) => {
+      const next = upsertSupportQueryList(prev, incoming)
+      setUnreadCount(countUnreadQueriesForViewer(next, true))
+      return next
+    })
+    setActiveQuery((prev) => {
+      if (!prev || prev._id !== incoming._id) return prev
+      return {
+        ...prev,
+        ...incoming,
+        instituteName: incoming.instituteName || prev.instituteName,
+        instituteCode: incoming.instituteCode || prev.instituteCode,
+        contactEmail: incoming.contactEmail || prev.contactEmail,
+        contactPhone: incoming.contactPhone || prev.contactPhone,
+      }
+    })
+  }
+
+  const {
+    connectionState: socketState,
+    typingByThread,
+    notifyTyping,
+    stopTyping,
+  } = useSupportSocket({
+    enabled: Boolean(isSuperAdmin),
+    onQueryCreated: handleRealtimeEvent,
+    onQueryUpdated: handleRealtimeEvent,
+    onSyncNudge: () => {
+      void fetchQueries()
+    },
+    onReconnect: () => {
+      void fetchQueries()
+    },
+  })
+
   useEffect(() => {
     if (!isSuperAdmin) return
     fetchQueries()
-    const interval = setInterval(fetchQueries, 30000) // Poll every 30s
+    const pollMs = socketState === "connected" ? 60000 : 20000
+    const interval = setInterval(fetchQueries, pollMs)
     return () => clearInterval(interval)
-  }, [isSuperAdmin])
+  }, [isSuperAdmin, socketState])
 
   // Prevent background scroll when drawer is open
   useEffect(() => {
@@ -125,8 +173,9 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
   if (!isSuperAdmin) return null
 
   const handleOpenQuery = async (q: QueryItem) => {
+    stopTyping()
     setActiveQuery(q)
-    setReplyText(q.adminReply || "")
+    setReplyText("")
     if (!q.isReadByAdmin) {
       try {
         await fetch(`/api/admin/queries/${q._id}`, {
@@ -149,6 +198,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
     }
 
     try {
+      stopTyping(extractInstituteIdString(activeQuery.instituteId), activeQuery._id)
       setSendingReply(true)
       const res = await fetch(`/api/admin/queries/${activeQuery._id}`, {
         method: "PATCH",
@@ -233,7 +283,10 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
           <div className="fixed inset-0 z-[9999] flex justify-end">
             {/* Backdrop overlay */}
             <div
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                stopTyping()
+                setIsOpen(false)
+              }}
               className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
             />
 
@@ -268,6 +321,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                   <button
                     type="button"
                     onClick={() => {
+                      stopTyping()
                       setIsOpen(false)
                       setActiveQuery(null)
                     }}
@@ -286,14 +340,20 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                   <div className="p-3.5 px-4 bg-white border-b border-gray-200 flex items-center justify-between gap-3 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setActiveQuery(null)}
+                      onClick={() => {
+                        stopTyping()
+                        setActiveQuery(null)
+                      }}
                       className="text-xs font-bold text-[#324158] hover:opacity-80 flex items-center gap-1 cursor-pointer py-1"
                     >
                       <ArrowLeft size={15} />
                       <span>All requests</span>
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
+                      {typingByThread[extractInstituteIdString(activeQuery.instituteId)]?.isTyping && (
+                        <SupportTypingIndicator label="typing" className="text-[11px]" />
+                      )}
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                           activeQuery.status === "resolved"
@@ -485,7 +545,14 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                     <textarea
                       rows={3}
                       value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setReplyText(val)
+                        const tId = extractInstituteIdString(activeQuery.instituteId)
+                        if (val.trim()) notifyTyping(tId, activeQuery._id)
+                        else stopTyping(tId, activeQuery._id)
+                      }}
+                      onBlur={() => stopTyping(extractInstituteIdString(activeQuery.instituteId), activeQuery._id)}
                       placeholder={`Type your reply to ${activeQuery.instituteName}...`}
                       className="w-full text-xs p-2.5 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158] transition-all resize-none leading-relaxed"
                     />
@@ -618,7 +685,9 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
 
                               <p className="text-xs font-semibold text-[#324158] truncate">{q.subject}</p>
                               <p className="text-[11px] text-gray-500 truncate flex items-center gap-1.5">
-                                {q.adminReply ? (
+                                {typingByThread[extractInstituteIdString(q.instituteId)]?.isTyping ? (
+                                  <SupportTypingIndicator label="typing" />
+                                ) : q.adminReply ? (
                                   <>
                                     <span
                                       className="inline-flex items-center shrink-0"

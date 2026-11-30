@@ -5,6 +5,12 @@ import { usePathname, useRouter } from "next/navigation"
 import Image from "next/image"
 import { useEffect, useRef, useState } from "react"
 import { playSupportNotificationSound } from "@/lib/supportSound"
+import { useSupportSocket } from "@/hooks/use-support-socket"
+import {
+  countUnreadQueriesForViewer,
+  upsertSupportQueryList,
+  type SupportQueryEventPayload,
+} from "@/lib/supportSocketShared"
 import {
   LayoutDashboard,
   FileText,
@@ -61,6 +67,7 @@ export default function AdminSidebar({
   const [unreadSupportCount, setUnreadSupportCount] = useState<number>(0)
   const prevSupportUnreadRef = useRef<number>(0)
   const supportPollInitRef = useRef<boolean>(false)
+  const queriesCacheRef = useRef<Array<{ _id: string; isReadByAdmin?: boolean; isReadByInstitute?: boolean }>>([])
   const pathnameRef = useRef<string | null>(pathname)
   pathnameRef.current = pathname
 
@@ -78,6 +85,9 @@ export default function AdminSidebar({
       const res = await fetch("/api/admin/queries", { credentials: "include" })
       const data = await res.json()
       if (data.success) {
+        if (Array.isArray(data.queries)) {
+          queriesCacheRef.current = data.queries
+        }
         const nextCount = Number(data.unreadCount || data.unreadReplies || 0)
         if (
           supportPollInitRef.current &&
@@ -95,15 +105,49 @@ export default function AdminSidebar({
     }
   }
 
+  const handleRealtimeQueryChange = (payload: SupportQueryEventPayload) => {
+    if (!payload?.query?._id) return
+    queriesCacheRef.current = upsertSupportQueryList(queriesCacheRef.current, payload.query)
+    const nextCount = countUnreadQueriesForViewer(queriesCacheRef.current, isSuperAdmin)
+    const isIncomingForViewer =
+      (isSuperAdmin && payload.senderRole === "institute") ||
+      (!isSuperAdmin && (payload.senderRole === "admin" || payload.autoReplied))
+
+    if (
+      isIncomingForViewer &&
+      payload.action !== "mark-read" &&
+      nextCount > prevSupportUnreadRef.current &&
+      pathnameRef.current !== "/admin/queries"
+    ) {
+      playSupportNotificationSound(payload.autoReplied ? "auto-reply" : "incoming")
+    }
+    prevSupportUnreadRef.current = nextCount
+    supportPollInitRef.current = true
+    setUnreadSupportCount(nextCount)
+  }
+
+  const { connectionState: supportSocketState } = useSupportSocket({
+    enabled: Boolean(isSuperAdmin || isOrganization),
+    onQueryCreated: handleRealtimeQueryChange,
+    onQueryUpdated: handleRealtimeQueryChange,
+    onSyncNudge: () => {
+      void loadUnreadSupport()
+    },
+    onReconnect: () => {
+      void loadUnreadSupport()
+    },
+  })
+
   useEffect(() => {
     loadUnreadSupport()
-    const interval = setInterval(loadUnreadSupport, 15000)
+    const pollIntervalMs = supportSocketState === "connected" ? 60000 : 15000
+    const interval = setInterval(loadUnreadSupport, pollIntervalMs)
     window.addEventListener("queries-updated", loadUnreadSupport)
     return () => {
       clearInterval(interval)
       window.removeEventListener("queries-updated", loadUnreadSupport)
     }
-  }, [])
+  }, [supportSocketState])
 
   const superAdminNavItems = [
     { label: "Organizations", href: "/admin/institutes", icon: Building2 },
@@ -127,15 +171,22 @@ export default function AdminSidebar({
     setPendingHref(null)
   }, [pathname])
 
-  // Prevent background scroll when mobile drawer is open
+  // Prevent background scroll & close on Escape when mobile drawer is open
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = "hidden"
-    } else {
+    if (!mobileOpen) {
       document.body.style.overflow = "unset"
+      return
     }
+    document.body.style.overflow = "hidden"
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false)
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
     return () => {
       document.body.style.overflow = "unset"
+      window.removeEventListener("keydown", handleKeyDown)
     }
   }, [mobileOpen])
 
@@ -200,8 +251,10 @@ export default function AdminSidebar({
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="p-2 rounded-xl text-gray-700 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer -ml-1"
+            className="p-2 rounded-xl text-gray-700 hover:bg-gray-100 hover:text-gray-900 active:scale-95 transition-all cursor-pointer -ml-1 touch-manipulation"
             aria-label="Open navigation menu"
+            aria-expanded={mobileOpen}
+            aria-controls="admin-mobile-sidebar"
           >
             <Menu size={22} />
           </button>
@@ -257,16 +310,30 @@ export default function AdminSidebar({
       </div>
 
       {/* ─── Mobile Slide-Over Drawer & Overlay Backdrop ─── */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          {/* Backdrop overlay */}
-          <div
-            onClick={() => setMobileOpen(false)}
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity animate-in fade-in"
-          />
+      <div
+        aria-hidden={!mobileOpen}
+        inert={!mobileOpen}
+        className={`lg:hidden fixed inset-0 z-50 flex ${
+          mobileOpen ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+      >
+        {/* Backdrop overlay */}
+        <div
+          onClick={() => setMobileOpen(false)}
+          className={`fixed inset-0 bg-slate-900/45 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
+            mobileOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+          }`}
+        />
 
-          {/* Drawer container */}
-          <aside className="relative flex flex-col w-[280px] max-w-[85vw] h-full bg-white shadow-2xl z-50 animate-in slide-in-from-left duration-200">
+        {/* Drawer container */}
+        <aside
+          id="admin-mobile-sidebar"
+          className={`relative flex flex-col w-[280px] max-w-[85vw] h-full bg-white z-50 will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileOpen
+              ? "translate-x-0 shadow-2xl pointer-events-auto"
+              : "-translate-x-full shadow-none pointer-events-none"
+          }`}
+        >
             {/* Header inside drawer */}
             <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
               {isSuperAdmin ? (
@@ -306,7 +373,7 @@ export default function AdminSidebar({
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 active:scale-95 transition-all cursor-pointer touch-manipulation"
                 aria-label="Close navigation menu"
               >
                 <X size={20} />
@@ -498,10 +565,9 @@ export default function AdminSidebar({
                 <LogOut size={14} />
                 Logout
               </button>
-            </div>
-          </aside>
-        </div>
-      )}
+          </div>
+        </aside>
+      </div>
 
       {/* ─── Desktop Permanent Sidebar (lg: and above) ─── */}
       <aside className="hidden lg:flex w-[272px] h-screen shrink-0 flex-col border-r border-gray-200 bg-white">

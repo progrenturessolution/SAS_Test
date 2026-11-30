@@ -211,7 +211,7 @@ export default function AdminDashboardClient() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">Exam Management</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Exam Management</h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Manage, monitor and publish your institute's exams</p>
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">

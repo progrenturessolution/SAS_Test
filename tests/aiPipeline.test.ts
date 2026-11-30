@@ -60,6 +60,20 @@ import {
   isLiveVideoStream,
   releaseProctoringSession,
 } from "../lib/proctoringSession"
+import {
+  countUnreadQueriesForViewer,
+  getInstituteSupportRoom,
+  resolveSupportIdentityFromSession,
+  serializeSupportQueryForSocket,
+  SUPPORT_ADMIN_ROOM,
+  upsertSupportQueryList,
+} from "../lib/supportSocketShared"
+import {
+  emitSupportQueryCreated,
+  emitSupportQueryUpdated,
+  setSupportSocketServer,
+} from "../lib/supportSocketServer"
+import { classifyCaptureShortcut, wipeClipboardOnCapture } from "../lib/antiScreenshot"
 
 // ─── 1. JSON Parsing & LaTeX Backslash Preservation ───────────────────────────
 
@@ -1265,4 +1279,162 @@ test("proctoringSession reuses live camera tracks, guards getUserMedia timeouts,
   } as unknown as MediaStream)
   await new Promise((r) => setTimeout(r, 15))
   assert.equal(lateTrackStopped, true)
+})
+
+// ─── 14. Real-Time Support Socket Helpers & Room Isolation ────────────────────
+
+test("supportSocketShared enforces admin/institute identity isolation, serialization, and upsert merges", () => {
+  const superAdmin = resolveSupportIdentityFromSession({
+    id: "u1",
+    name: "Root Admin",
+    email: "admin@test.com",
+    role: "super_admin",
+  })
+  assert.ok(superAdmin)
+  assert.equal(superAdmin.isSuperAdmin, true)
+  assert.equal(superAdmin.isInstitute, false)
+
+  const instituteUser = resolveSupportIdentityFromSession({
+    id: "u2",
+    name: "Inst User",
+    email: "inst@test.com",
+    role: "institute",
+    instituteId: "inst-42",
+    instituteName: "Apex Academy",
+    instituteCode: "APX",
+  })
+  assert.ok(instituteUser)
+  assert.equal(instituteUser.isSuperAdmin, false)
+  assert.equal(instituteUser.isInstitute, true)
+  assert.equal(getInstituteSupportRoom("inst-42"), "support:institute:inst-42")
+
+  // Student sessions must never access support socket rooms
+  assert.equal(resolveSupportIdentityFromSession({ id: "s1", role: "student" }), null)
+
+  const serialized = serializeSupportQueryForSocket({
+    _id: "q1",
+    instituteId: { _id: "inst-42", name: "Apex Academy", code: "APX", city: "Pune", phone: "9999999999" },
+    subject: "Quota Increase",
+    message: "Please raise limit",
+    status: "pending",
+    isReadByAdmin: false,
+    isReadByInstitute: true,
+    replies: [{ _id: "r1", senderRole: "admin", senderName: "Bot", message: "Received", isRead: false, isAutoReply: true }],
+    createdAt: "2026-11-29T10:00:00.000Z",
+  })
+
+  assert.equal(serialized.instituteId, "inst-42")
+  assert.equal(serialized.instituteCity, "Pune")
+  assert.equal(serialized.replies.length, 1)
+  assert.equal(serialized.replies[0].isAutoReply, true)
+
+  // Upserting preserves existing contact fields when patch lacks city/email
+  const updatedList = upsertSupportQueryList(
+    [serialized],
+    {
+      ...serialized,
+      instituteCity: "",
+      contactPhone: "",
+      status: "replied",
+      isReadByAdmin: true,
+      isReadByInstitute: false,
+    }
+  )
+  assert.equal(updatedList.length, 1)
+  assert.equal(updatedList[0].status, "replied")
+  assert.equal(updatedList[0].instituteCity, "Pune")
+  assert.equal(countUnreadQueriesForViewer(updatedList, true), 0)
+  assert.equal(countUnreadQueriesForViewer(updatedList, false), 1)
+})
+
+test("supportSocketServer emits created and updated events to both admin and target institute rooms", () => {
+  const emitted: Array<{ room: string; event: string; payload: any }> = []
+  setSupportSocketServer({
+    to: (room: string) => ({
+      emit: (event: string, payload: unknown) => {
+        emitted.push({ room, event, payload })
+      },
+    }),
+    emit: () => {},
+  })
+
+  try {
+    emitSupportQueryCreated({
+      query: {
+        _id: "q99",
+        instituteId: "inst-77",
+        instituteName: "Bright Minds",
+        subject: "Help",
+        message: "Test",
+        status: "pending",
+        isReadByAdmin: false,
+        isReadByInstitute: false,
+        replies: [],
+        createdAt: "2026-11-29T10:00:00.000Z",
+      },
+      autoReplied: true,
+    })
+
+    emitSupportQueryUpdated({
+      query: {
+        _id: "q99",
+        instituteId: "inst-77",
+        instituteName: "Bright Minds",
+        subject: "Help",
+        message: "Test",
+        status: "replied",
+        isReadByAdmin: true,
+        isReadByInstitute: false,
+        replies: [{ senderRole: "admin", senderName: "Admin", message: "Fixed", isRead: false, isAutoReply: false }],
+        createdAt: "2026-11-29T10:00:00.000Z",
+      },
+      action: "reply",
+      senderRole: "admin",
+      autoReplied: false,
+    })
+
+    assert.equal(emitted.length, 4)
+    assert.deepEqual(
+      emitted.map((e) => `${e.room}:${e.event}`),
+      [
+        `${SUPPORT_ADMIN_ROOM}:support:query-created`,
+        `support:institute:inst-77:support:query-created`,
+        `${SUPPORT_ADMIN_ROOM}:support:query-updated`,
+        `support:institute:inst-77:support:query-updated`,
+      ]
+    )
+    assert.equal(emitted[2].payload.action, "reply")
+  } finally {
+    setSupportSocketServer(null)
+  }
+})
+
+test("antiScreenshot classifies OS capture, print, save, and devtools shortcuts while ignoring normal typing", async () => {
+  assert.equal(classifyCaptureShortcut({ key: "PrintScreen" }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ key: "", code: "PrintScreen" }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ keyCode: 44 }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ key: "s", metaKey: true, shiftKey: true }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ key: "4", metaKey: true, shiftKey: true }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ key: "5", metaKey: true, shiftKey: true }), "screenshot-key")
+  assert.equal(classifyCaptureShortcut({ key: "p", ctrlKey: true }), "print")
+  assert.equal(classifyCaptureShortcut({ key: "s", ctrlKey: true }), "save-page")
+  assert.equal(classifyCaptureShortcut({ key: "F12" }), "devtools")
+  assert.equal(classifyCaptureShortcut({ key: "I", ctrlKey: true, shiftKey: true }), "devtools")
+  assert.equal(classifyCaptureShortcut({ key: "u", ctrlKey: true }), "devtools")
+
+  // Regular answer typing & coding shortcuts must NOT trigger false capture blocks
+  assert.equal(classifyCaptureShortcut({ key: "s" }), null)
+  assert.equal(classifyCaptureShortcut({ key: "S", shiftKey: true }), null)
+  assert.equal(classifyCaptureShortcut({ key: "Enter" }), null)
+  assert.equal(classifyCaptureShortcut({ key: "c", ctrlKey: true }), null)
+
+  let written = ""
+  const wiped = await wipeClipboardOnCapture({
+    writeText: async (text) => {
+      written = text
+    },
+  })
+  assert.equal(wiped, true)
+  assert.ok(written.toLowerCase().includes("disabled"))
+  assert.equal(await wipeClipboardOnCapture(null), false)
 })

@@ -88,7 +88,7 @@ export default function QuestionsPage() {
     <div className="p-8">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-primary">Question Bank</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Question Bank</h1>
           <p className="text-sm text-gray-500 mt-0.5">All questions across your exams</p>
         </div>
         <div className="relative group">
