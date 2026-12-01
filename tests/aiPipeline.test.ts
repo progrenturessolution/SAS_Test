@@ -1749,3 +1749,71 @@ test("resultExportHelpers filters, sorts by rank/name/date, computes summary met
     "Apex Academy - NEET Mock- Phase 1-2 - Results"
   )
 })
+
+test("callGeminiJson fast-fails over on HTTP 404 model unavailability and AbortError timeouts", async () => {
+  const modelsTried: string[] = []
+  const transport404: GeminiTransportFn = async ({ model }) => {
+    modelsTried.push(model)
+    if (modelsTried.length === 1) {
+      return { status: 404, bodyText: '{"error":{"message":"Model not found"}}' }
+    }
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: JSON.stringify({ ok: true }) }] },
+          },
+        ],
+      }),
+    }
+  }
+
+  const res404 = await callGeminiJson<{ ok: boolean }>(
+    {
+      userPrompt: "Test 404 fast failover",
+      preferredModel: "gemini-unavailable-preview",
+      maxAttemptsPerKeyModel: 2,
+    },
+    transport404
+  )
+  assert.equal(res404.data.ok, true)
+  // 404 immediately skipped remaining keys/retries for the unavailable model
+  assert.equal(modelsTried[0], "gemini-unavailable-preview")
+  assert.notEqual(modelsTried[1], "gemini-unavailable-preview")
+  assert.equal(res404.meta.attempts, 2)
+
+  // Timeout AbortError breaks retry loop immediately without repeating on the same stalled attempt
+  let timeoutCalls = 0
+  const transportTimeout: GeminiTransportFn = async () => {
+    timeoutCalls++
+    if (timeoutCalls === 1) {
+      const err = new Error("The operation was aborted")
+      err.name = "AbortError"
+      throw err
+    }
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: JSON.stringify({ recovered: true }) }] },
+          },
+        ],
+      }),
+    }
+  }
+
+  const resTimeout = await callGeminiJson<{ recovered: boolean }>(
+    {
+      userPrompt: "Test AbortError fast failover",
+      maxAttemptsPerKeyModel: 3,
+      timeoutMs: 1000,
+    },
+    transportTimeout
+  )
+  assert.equal(resTimeout.data.recovered, true)
+  assert.equal(resTimeout.meta.attempts, 2)
+})

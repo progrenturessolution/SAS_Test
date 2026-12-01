@@ -158,11 +158,16 @@ function getQuestionValidationErrors(questions: Question[]) {
       errors.push(`${label} needs at least one test case`)
     }
 
-    if (
-      (question as MCQQuestion).questionFormat === "diagram" &&
-      !/^<svg\b[\s\S]*<\/svg>$/i.test(question.questionImage || "")
-    ) {
-      errors.push(`${label} is missing a valid SVG diagram`)
+    if ((question as MCQQuestion).questionFormat === "diagram") {
+      const img = (question.questionImage || "").trim()
+      const hasValidDiagram =
+        /<svg\b[\s\S]*<\/svg>/i.test(img) ||
+        /^https?:\/\/\S+$/i.test(img) ||
+        /^data:image\//i.test(img) ||
+        img.startsWith("/")
+      if (!hasValidDiagram) {
+        errors.push(`${label} is missing a valid SVG diagram or image URL`)
+      }
     }
   })
 
@@ -2661,6 +2666,7 @@ function Step3({
     | "mcq"
     | "mcq_multi"
     | "coding_mcq"
+    | "diagram"
     | "assertion"
     | "truefalse"
     | "fillblanks"
@@ -2832,7 +2838,8 @@ function Step3({
         activeType === "truefalse" ||
         activeType === "fillblanks" ||
         activeType === "descriptive" ||
-        activeType === "coding_mcq"
+        activeType === "coding_mcq" ||
+        activeType === "diagram"
       )
         ? activeType
         : "mcq"
@@ -2840,6 +2847,7 @@ function Step3({
       const res = await fetch("/api/admin/generate-objective-question", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           prompt: aiSingleTopic.trim(),
           type: genType,
@@ -2854,6 +2862,10 @@ function Step3({
 
       if (data.data) {
         setQuestionText(data.data.questionText || "")
+        if (data.data.questionImage) {
+          setQuestionImage(data.data.questionImage)
+          setShowImageInput(true)
+        }
         if (data.data.codeSnippet) setCodeSnippet(data.data.codeSnippet)
         if (data.data.codeLanguage) setCodeLanguage(data.data.codeLanguage)
         if (data.data.options && Array.isArray(data.data.options)) {
@@ -2890,7 +2902,8 @@ function Step3({
         activeType === "truefalse" ||
         activeType === "fillblanks" ||
         activeType === "descriptive" ||
-        activeType === "coding_mcq"
+        activeType === "coding_mcq" ||
+        activeType === "diagram"
       )
         ? activeType
         : "mcq"
@@ -2898,6 +2911,7 @@ function Step3({
       const res = await fetch("/api/admin/generate-objective-question", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           topics: validTopics,
           type: genType,
@@ -2913,8 +2927,10 @@ function Step3({
       if (Array.isArray(data.data) && data.data.length > 0) {
         const generatedQuestions: Question[] = data.data.map((item: any) => ({
           id: Math.random().toString(36).slice(2),
-          type: genType === "coding_mcq" ? "mcq" : genType,
+          type: genType === "coding_mcq" || genType === "diagram" ? "mcq" : genType,
           ...(genType === "coding_mcq" ? { questionFormat: "coding_mcq" } : {}),
+          ...(genType === "diagram" ? { questionFormat: "diagram" } : {}),
+          ...(item.questionImage ? { questionImage: item.questionImage } : {}),
           ...(item.codeSnippet ? { codeSnippet: item.codeSnippet } : {}),
           ...(item.codeLanguage ? { codeLanguage: item.codeLanguage } : {}),
           questionText: item.questionText || "Question",
@@ -3003,7 +3019,12 @@ function Step3({
       return
     }
 
-    if (activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq") {
+    if (activeType === "diagram" && !questionImage.trim()) {
+      toast.error("Please generate or paste a diagram (SVG markup or Image URL)")
+      return
+    }
+
+    if (activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq" || activeType === "diagram") {
       const validOptions = options.filter(o => o.trim())
       if (validOptions.length !== 4 || options.length !== 4 || new Set(validOptions.map((option) => option.toLowerCase())).size !== 4) {
         toast.error("Please provide exactly 4 distinct, non-empty options")
@@ -3081,6 +3102,20 @@ function Step3({
         questionText: finalQuestionText,
         codeSnippet: codeSnippet.replace(/\r\n/g, "\n").trimEnd(),
         codeLanguage: codeLanguage || "python",
+        questionImage: questionImage.trim() || undefined,
+        difficulty,
+        marks: baseMarks,
+        negativeMark: baseNeg,
+        options: options.map(o => o.trim()),
+        correctAnswer: typeof correctAnswer === "string" ? correctAnswer : correctAnswer[0] || "",
+        explanation: explanation.trim(),
+      }
+    } else if (activeType === "diagram") {
+      createdQ = {
+        id: baseId,
+        type: "mcq",
+        questionFormat: "diagram",
+        questionText: finalQuestionText,
         questionImage: questionImage.trim() || undefined,
         difficulty,
         marks: baseMarks,
@@ -3219,18 +3254,20 @@ function Step3({
       return
     }
     setEditingIndex(index)
-    if (q.type === "mcq") {
-      const isCodingMcq = (q as any).questionFormat === "coding_mcq" || Boolean((q as MCQQuestion).codeSnippet)
-      const isMulti = (q as any).questionFormat === "mcq_multi" || Array.isArray(q.correctAnswer)
-      setActiveType(isCodingMcq ? "coding_mcq" : isMulti ? "mcq_multi" : "mcq")
+    if (q.type === "mcq" || (q.type as string) === "diagram") {
+      const mcq = q as MCQQuestion
+      const isCodingMcq = mcq.questionFormat === "coding_mcq" || Boolean(mcq.codeSnippet)
+      const isDiagram = (q.type as string) === "diagram" || mcq.questionFormat === "diagram" || /^<svg\b/i.test(mcq.questionImage || "")
+      const isMulti = mcq.questionFormat === "mcq_multi" || Array.isArray(mcq.correctAnswer)
+      setActiveType(isCodingMcq ? "coding_mcq" : isDiagram ? "diagram" : isMulti ? "mcq_multi" : "mcq")
       if (isCodingMcq) {
-        setCodeSnippet((q as MCQQuestion).codeSnippet || "")
-        setCodeLanguage((q as MCQQuestion).codeLanguage || "python")
+        setCodeSnippet(mcq.codeSnippet || "")
+        setCodeLanguage(mcq.codeLanguage || "python")
       } else {
         setCodeSnippet("")
       }
-      setOptions([...((q as MCQQuestion).options || ["", "", "", ""])])
-      setCorrectAnswer(q.answerNeedsReview ? "" : (q as MCQQuestion).correctAnswer || "")
+      setOptions([...(mcq.options || ["", "", "", ""])])
+      setCorrectAnswer(q.answerNeedsReview ? "" : mcq.correctAnswer || "")
     } else if (q.type === "assertion") {
       setActiveType("assertion")
       const parsed = parseAssertionReason(q.questionText)
@@ -3350,6 +3387,7 @@ function Step3({
     { id: "mcq", label: "MCQ - Single Correct", icon: <List size={14} /> },
     { id: "mcq_multi", label: "MCQ - Multiple Correct", icon: <CheckSquare size={14} /> },
     { id: "coding_mcq", label: "Coding MCQ (Output)", icon: <Terminal size={14} /> },
+    { id: "diagram", label: "Diagram Based (Visual)", icon: <ImageIcon size={14} /> },
     { id: "assertion", label: "Assertion & Reason", icon: <Layers size={14} /> },
     { id: "truefalse", label: "True / False", icon: <CheckCircle2 size={14} /> },
     { id: "fillblanks", label: "Fill in the Blanks", icon: <FileText size={14} /> },
@@ -3542,7 +3580,9 @@ function Step3({
                 placeholder={
                   activeType === "coding_mcq"
                     ? "AI topic, e.g. Python recursion output, C++ pointers, JavaScript closures, SQL joins..."
-                    : "AI topic, e.g. JavaScript basics, Photosynthesis, Thermodynamics..."
+                    : activeType === "diagram"
+                      ? "AI diagram topic, e.g. Binary Search Tree traversal, Circuit diagram, Wheatstone bridge..."
+                      : "AI topic, e.g. JavaScript basics, Photosynthesis, Thermodynamics..."
                 }
                 className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] transition-colors"
                 onKeyDown={(e) => {
@@ -3593,9 +3633,13 @@ function Step3({
                         const prevType = activeType
                         setActiveType(item.id)
                         if (item.id === "truefalse") setCorrectAnswer("True")
-                        else if (item.id === "mcq" || item.id === "coding_mcq") setCorrectAnswer("A")
+                        else if (item.id === "mcq" || item.id === "coding_mcq" || item.id === "diagram") setCorrectAnswer("A")
                         else if (item.id === "mcq_multi") setCorrectAnswer(["A"])
                         else if (item.id === "assertion") setCorrectAnswer("A")
+
+                        if (item.id === "diagram") {
+                          setShowImageInput(true)
+                        }
 
                         if (item.id === "coding_mcq" && !questionText.trim()) {
                           setQuestionText("What will be the output of the following code?")
@@ -3707,23 +3751,34 @@ function Step3({
                   className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] transition-all font-normal leading-relaxed"
                 />
 
-                {showImageInput && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={questionImage}
-                      onChange={(e) => setQuestionImage(e.target.value)}
-                      placeholder="Enter question diagram/image URL (e.g. https://...)"
-                      className="flex-1 h-8 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#324158]"
-                    />
-                    {questionImage && (
-                      <button
-                        type="button"
-                        onClick={() => setQuestionImage("")}
-                        className="text-xs text-red-600 hover:underline cursor-pointer"
-                      >
-                        Clear
-                      </button>
+                {(showImageInput || activeType === "diagram") && (
+                  <div className="mt-2 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <textarea
+                        rows={activeType === "diagram" ? 3 : 1}
+                        value={questionImage}
+                        onChange={(e) => setQuestionImage(e.target.value)}
+                        placeholder={
+                          activeType === "diagram"
+                            ? "Paste SVG diagram markup (<svg ...>...</svg>) or diagram image URL (https://...), or click + Generate above to build with AI"
+                            : "Enter question diagram/image URL (e.g. https://...)"
+                        }
+                        className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#324158] font-mono"
+                      />
+                      {questionImage && (
+                        <button
+                          type="button"
+                          onClick={() => setQuestionImage("")}
+                          className="text-xs text-red-600 hover:underline cursor-pointer pt-1"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {questionImage.trim() && (
+                      <div className="rounded-xl border border-cyan-200 bg-white p-3 max-w-sm">
+                        <QuestionDiagram src={questionImage} alt="Diagram preview" className="max-h-48 mx-auto" />
+                      </div>
                     )}
                   </div>
                 )}
@@ -3817,8 +3872,8 @@ function Step3({
                 </div>
               )}
 
-              {/* ── Type Specific: Options for MCQ / Coding MCQ / Multiple Correct / Assertion ── */}
-              {(activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq" || activeType === "assertion") && (
+              {/* ── Type Specific: Options for MCQ / Coding MCQ / Diagram / Multiple Correct / Assertion ── */}
+              {(activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq" || activeType === "diagram" || activeType === "assertion") && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-medium text-slate-700">
@@ -4142,11 +4197,17 @@ function Step3({
             const isCodingMcq =
               q.type === "mcq" &&
               ((q as MCQQuestion).questionFormat === "coding_mcq" || Boolean((q as MCQQuestion).codeSnippet))
+            const isDiagram =
+              (q.type as string) === "diagram" ||
+              (q.type === "mcq" &&
+                ((q as MCQQuestion).questionFormat === "diagram" || /^<svg\b/i.test(String(q.questionImage || ""))))
             const typeLabel = isCodingMcq
               ? "Coding MCQ (Predict Output)"
-              : (q.type === "mcq" && (q as any).questionFormat === "mcq_multi")
-                ? "MCQ - Multiple Correct"
-                : TYPE_META[q.type]?.label || q.type.toUpperCase()
+              : isDiagram
+                ? "Diagram Based"
+                : (q.type === "mcq" && (q as any).questionFormat === "mcq_multi")
+                  ? "MCQ - Multiple Correct"
+                  : TYPE_META[q.type]?.label || q.type.toUpperCase()
 
             return (
               <div
@@ -4166,7 +4227,9 @@ function Step3({
                     <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-normal border ${
                       isCodingMcq
                         ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        : "bg-blue-50 text-blue-800 border-blue-200/80"
+                        : isDiagram
+                          ? "bg-cyan-50 text-cyan-800 border-cyan-200"
+                          : "bg-blue-50 text-blue-800 border-blue-200/80"
                     }`}>
                       {typeLabel}
                     </span>
@@ -4342,7 +4405,12 @@ function Step3({
             ...prev,
             ...newQuestions.map((q, idx) => {
               const normalized = normalizeStoredQuestion(q, prev.length + idx)
-              return toExamQuestionPayload(normalized) as unknown as Question
+              const payload = toExamQuestionPayload(normalized)
+              if (payload.type === "diagram") {
+                payload.type = "mcq"
+                payload.questionFormat = "diagram"
+              }
+              return payload as unknown as Question
             })
           ])
           setShowCompetitiveAiModal(false)
@@ -4554,10 +4622,18 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
               (Array.isArray(q.options) && q.options.length === 2 && q.options.some((o: string) => String(o).toLowerCase() === "true"))
             ) {
               determinedType = "truefalse"
+            } else if (
+              q.type === "diagram" ||
+              q.questionFormat === "diagram" ||
+              q.questionFormat === "diagram_based"
+            ) {
+              determinedType = "mcq"
             }
 
             const base: any = { ...q, id: q._id || q.id || Math.random().toString(36).slice(2), type: determinedType }
-            if (determinedType === "mcq" && (q.questionFormat === "coding_mcq" || Boolean(q.codeSnippet))) {
+            if (determinedType === "mcq" && (q.type === "diagram" || q.questionFormat === "diagram" || q.questionFormat === "diagram_based")) {
+              base.questionFormat = "diagram"
+            } else if (determinedType === "mcq" && (q.questionFormat === "coding_mcq" || Boolean(q.codeSnippet))) {
               base.questionFormat = "coding_mcq"
             }
             if (determinedType === "fillblanks" && (!q.blanks || q.blanks.length === 0)) {

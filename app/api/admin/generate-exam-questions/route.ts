@@ -20,6 +20,93 @@ interface QuestionBlueprint {
   diagram?: number
 }
 
+interface BlueprintTask {
+  chapters: string[]
+  format: CanonicalFormat
+  count: number
+  marks: number
+  negativeMark: number
+}
+
+function splitIntoFastTasks(params: {
+  chapters: string[]
+  format: CanonicalFormat
+  count: number
+  marks: number
+  negativeMark: number
+}): BlueprintTask[] {
+  const chunkSize = params.format === "diagram" || params.format === "descriptive" ? 2 : 5
+  const tasks: BlueprintTask[] = []
+  let remaining = params.count
+  while (remaining > 0) {
+    const batch = Math.min(chunkSize, remaining)
+    tasks.push({
+      chapters: params.chapters,
+      format: params.format,
+      count: batch,
+      marks: params.marks,
+      negativeMark: params.negativeMark,
+    })
+    remaining -= batch
+  }
+  return tasks
+}
+
+async function runBoundedTasks(params: {
+  tasks: BlueprintTask[]
+  subject: string
+  grade: string
+  difficulty: string
+  syllabusSummary?: string
+  customInstructions?: string
+  seedExisting: Array<{ id: string; questionText: string; options?: string[] }>
+}) {
+  const dedup = new QuestionDeduplicator(params.seedExisting)
+  const collected: CanonicalQuestion[] = []
+  const queue = [...params.tasks]
+  const concurrency = Math.min(3, Math.max(1, queue.length))
+
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (queue.length > 0) {
+      const task = queue.shift()
+      if (!task) break
+
+      try {
+        const res = await generateQuestionBatch({
+          examName: `${params.subject} Exam`,
+          subject: params.subject,
+          grade: params.grade,
+          chapters: task.chapters,
+          topics: task.chapters,
+          syllabusSummary: params.syllabusSummary,
+          customInstructions: params.customInstructions,
+          format: task.format,
+          fibMode: "blanks",
+          count: task.count,
+          difficulty: params.difficulty,
+          marks: task.marks,
+          negativeMark: task.negativeMark,
+          existingQuestions: params.seedExisting,
+          strictSyllabusCheck: false,
+          maxRetriesForDeficit: 1,
+        })
+
+        for (const q of res.questions) {
+          if (!dedup.check(q).isDuplicate) {
+            dedup.add(q)
+            collected.push(q)
+          }
+        }
+      } catch (err) {
+        console.warn("[GenerateExamQuestions] Sub-batch warning:", err instanceof Error ? err.message : err)
+      }
+    }
+  })
+
+  await Promise.all(workers)
+  return collected
+}
+
 export async function POST(req: Request) {
   try {
     const session = await getSession(req)
@@ -60,8 +147,12 @@ export async function POST(req: Request) {
         }))
       : []
 
-    // Mode A: Single Question Type (supports topics list or topic string)
+    // Mode A: Single Question Type (supports topics list, topic string, or syllabus summary fallback)
     if (questionType) {
+      const syllabusText = typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined
+      const instructionsText = typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined
+      const fallbackTopic = syllabusText ? String(subject || "Syllabus Assessment").trim() : ""
+
       const requestedTopics: Array<{ topic: string; count: number }> =
         Array.isArray(topics) && topics.length > 0
           ? topics
@@ -69,7 +160,9 @@ export async function POST(req: Request) {
               .map((t: any) => ({ topic: t.topic.trim(), count: Math.min(40, Math.round(Number(t.count))) }))
           : typeof topic === "string" && topic.trim()
             ? [{ topic: topic.trim(), count: Math.min(40, Math.max(1, Math.round(Number(body.count) || 5))) }]
-            : []
+            : fallbackTopic
+              ? [{ topic: fallbackTopic, count: Math.min(40, Math.max(1, Math.round(Number(body.count) || 5))) }]
+              : []
 
       if (requestedTopics.length === 0) {
         return NextResponse.json({ error: "At least one topic is required" }, { status: 400 })
@@ -95,39 +188,25 @@ export async function POST(req: Request) {
             ? Math.max(0, negativeMark)
             : 0
 
-      const dedup = new QuestionDeduplicator(seedExisting)
-      const collected: CanonicalQuestion[] = []
-
-      for (const row of requestedTopics) {
-        const res = await generateQuestionBatch({
-          examName: `${subject} Exam`,
-          subject: String(subject),
-          grade: String(grade),
+      const tasks = requestedTopics.flatMap((row) =>
+        splitIntoFastTasks({
           chapters: [row.topic],
-          topics: [row.topic],
-          syllabusSummary: typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined,
-          customInstructions: typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined,
           format,
-          fibMode: "blanks",
           count: row.count,
-          difficulty: String(difficulty),
           marks: qMarks,
           negativeMark: qNeg,
-          existingQuestions: [
-            ...seedExisting,
-            ...collected.map((q) => ({ id: q.id, questionText: q.questionText, options: q.options })),
-          ],
-          strictSyllabusCheck: false,
-          maxRetriesForDeficit: 1,
         })
+      )
 
-        for (const q of res.questions) {
-          if (!dedup.check(q).isDuplicate) {
-            dedup.add(q)
-            collected.push(q)
-          }
-        }
-      }
+      const collected = await runBoundedTasks({
+        tasks,
+        subject: String(subject),
+        grade: String(grade),
+        difficulty: String(difficulty),
+        syllabusSummary: syllabusText,
+        customInstructions: instructionsText,
+        seedExisting,
+      })
 
       if (collected.length === 0) {
         return NextResponse.json(
@@ -144,9 +223,24 @@ export async function POST(req: Request) {
     }
 
     // Mode B: Multi-Format Blueprint Mode
-    if (!topic || !String(topic).trim()) {
-      return NextResponse.json({ error: "Topic is required for question generation" }, { status: 400 })
+    const syllabusText = typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined
+    const instructionsText = typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined
+    const effectiveTopic =
+      typeof topic === "string" && topic.trim()
+        ? topic.trim()
+        : syllabusText
+          ? String(subject || "Syllabus Assessment").trim()
+          : ""
+
+    if (!effectiveTopic) {
+      return NextResponse.json({ error: "Topic or syllabus is required for question generation" }, { status: 400 })
     }
+
+    const parsedTopics = effectiveTopic
+      .split(/[,;\n]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+    const activeChapters = parsedTopics.length > 0 ? parsedTopics.slice(0, 8) : [effectiveTopic]
 
     const bp: QuestionBlueprint = blueprint || { mcq: 5, assertion: 0, truefalse: 3, descriptive: 2, fillblanks: 3 }
     const dm = defaultMarks || { mcq: 4, mcq_multi: 4, assertion: 4, truefalse: 2, descriptive: 5, fillblanks: 2, diagram: 4 }
@@ -171,39 +265,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Maximum 40 questions can be generated per batch" }, { status: 400 })
     }
 
-    const dedup = new QuestionDeduplicator(seedExisting)
-    const collected: CanonicalQuestion[] = []
-
-    for (const entry of formatEntries) {
-      const res = await generateQuestionBatch({
-        examName: `${subject} Exam`,
-        subject: String(subject),
-        grade: String(grade),
-        chapters: [String(topic).trim()],
-        topics: [String(topic).trim()],
-        syllabusSummary: typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined,
-        customInstructions: typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined,
+    const blueprintTasks = formatEntries.flatMap((entry) =>
+      splitIntoFastTasks({
+        chapters: activeChapters,
         format: entry.format,
-        fibMode: "blanks",
         count: entry.count,
-        difficulty: String(difficulty),
         marks: entry.marks,
         negativeMark: 0,
-        existingQuestions: [
-          ...seedExisting,
-          ...collected.map((q) => ({ id: q.id, questionText: q.questionText, options: q.options })),
-        ],
-        strictSyllabusCheck: false,
-        maxRetriesForDeficit: 1,
       })
+    )
 
-      for (const q of res.questions) {
-        if (!dedup.check(q).isDuplicate) {
-          dedup.add(q)
-          collected.push(q)
-        }
-      }
-    }
+    const collected = await runBoundedTasks({
+      tasks: blueprintTasks,
+      subject: String(subject),
+      grade: String(grade),
+      difficulty: String(difficulty),
+      syllabusSummary: syllabusText,
+      customInstructions: instructionsText,
+      seedExisting,
+    })
 
     if (collected.length === 0) {
       return NextResponse.json(
@@ -214,7 +294,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      topic: String(topic).trim(),
+      topic: effectiveTopic,
       count: collected.length,
       questions: collected.map(toExamQuestionPayload),
     })

@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     const canGenerate =
       session &&
-      (["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
+      (["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canGenerate) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -140,47 +140,59 @@ export async function POST(req: Request) {
       })
     }
 
-    // Bulk topic generation with cross-topic duplicate protection
+    // Bulk topic generation executed via small chunked tasks with bounded concurrency
     const dedup = new QuestionDeduplicator(seedExisting)
     const allAccepted: CanonicalQuestion[] = []
     let totalRejected = 0
-
+    const chunkSize = canonicalFormat === "diagram" || canonicalFormat === "descriptive" ? 2 : 5
+    const topicChunks: Array<{ topic: string; count: number }> = []
     for (const row of requestedTopics) {
-      const batchRes = await generateQuestionBatch({
-        examName: "Standard Assessment",
-        subject: canonicalFormat === "coding_mcq" && subject === "General" ? "Computer Science" : String(subject),
-        grade: grade ? String(grade) : undefined,
-        chapters: [row.topic],
-        topics: [row.topic],
-        format: canonicalFormat,
-        fibMode: "blanks",
-        count: row.count,
-        difficulty: String(difficulty),
-        marks: qMarks,
-        negativeMark: qNeg,
-        customInstructions: langInstruction,
-        existingQuestions: [
-          ...seedExisting,
-          ...allAccepted.map((q) => ({
-            id: q.id,
-            questionText: q.questionText,
-            codeSnippet: q.codeSnippet,
-            options: q.options,
-            learningObjective: q.learningObjective,
-          })),
-        ],
-        strictSyllabusCheck: false,
-        maxRetriesForDeficit: 1,
-      })
-
-      totalRejected += batchRes.qualityReport.rejectedCount
-      for (const q of batchRes.questions) {
-        if (!dedup.check(q).isDuplicate) {
-          dedup.add(q)
-          allAccepted.push(q)
-        }
+      let rem = row.count
+      while (rem > 0) {
+        const c = Math.min(chunkSize, rem)
+        topicChunks.push({ topic: row.topic, count: c })
+        rem -= c
       }
     }
+
+    const queue = [...topicChunks]
+    const workers = Array.from({ length: Math.min(3, Math.max(1, queue.length)) }, async () => {
+      while (queue.length > 0) {
+        const chunk = queue.shift()
+        if (!chunk) break
+        try {
+          const batchRes = await generateQuestionBatch({
+            examName: "Standard Assessment",
+            subject: canonicalFormat === "coding_mcq" && subject === "General" ? "Computer Science" : String(subject),
+            grade: grade ? String(grade) : undefined,
+            chapters: [chunk.topic],
+            topics: [chunk.topic],
+            format: canonicalFormat,
+            fibMode: "blanks",
+            count: chunk.count,
+            difficulty: String(difficulty),
+            marks: qMarks,
+            negativeMark: qNeg,
+            customInstructions: langInstruction,
+            existingQuestions: seedExisting,
+            strictSyllabusCheck: false,
+            maxRetriesForDeficit: 1,
+          })
+
+          totalRejected += batchRes.qualityReport.rejectedCount
+          for (const q of batchRes.questions) {
+            if (!dedup.check(q).isDuplicate) {
+              dedup.add(q)
+              allAccepted.push(q)
+            }
+          }
+        } catch (err) {
+          console.warn("[GenerateObjectiveQuestion] Chunk warning:", err instanceof Error ? err.message : err)
+        }
+      }
+    })
+
+    await Promise.all(workers)
 
     if (allAccepted.length === 0) {
       return NextResponse.json(

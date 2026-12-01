@@ -113,7 +113,7 @@ export async function callGeminiStructured(
     ? [req.preferredModel, ...DEFAULT_GEMINI_MODELS.filter((m) => m !== req.preferredModel)]
     : [...DEFAULT_GEMINI_MODELS]
 
-  const timeoutMs = req.timeoutMs ?? 60000
+  const timeoutMs = req.timeoutMs ?? 30000
   const maxRetries = req.maxAttemptsPerKeyModel ?? 2
   let totalAttempts = 0
   let lastError = "All Gemini API keys and fallback models failed"
@@ -122,7 +122,7 @@ export async function callGeminiStructured(
   const startKeyIdx = geminiClientKeyCursor % keys.length
   geminiClientKeyCursor = (geminiClientKeyCursor + 1) % keys.length
 
-  for (const model of models) {
+  modelLoop: for (const model of models) {
     for (let keyOffset = 0; keyOffset < keys.length; keyOffset++) {
       const apiKey = keys[(startKeyIdx + keyOffset) % keys.length]
 
@@ -142,11 +142,20 @@ export async function callGeminiStructured(
 
           if (status === 429 || status === 503 || status === 502 || status === 504) {
             lastError = `HTTP ${status} (${model})`
-            const backoffMs = Math.min(2500, 350 * Math.pow(2, retry) + Math.floor(Math.random() * 150))
+            // Rotate immediately to a fresh key when rate-limited and multiple keys exist
+            if (status === 429 && keys.length > 1) {
+              await sleep(50)
+              break
+            }
+            const backoffMs = Math.min(2000, 300 * Math.pow(2, retry) + Math.floor(Math.random() * 120))
             await sleep(backoffMs)
-            // On 429, rotate to next key immediately after brief backoff if multiple keys exist
-            if (status === 429 && keys.length > 1) break
             continue
+          }
+
+          if (status === 404) {
+            lastError = sanitizeErrorMessage(`HTTP 404 (${model}): ${bodyText.slice(0, 220)}`)
+            // Model unavailable on endpoint — skip remaining keys and jump straight to next fallback model
+            continue modelLoop
           }
 
           if (status >= 400) {
@@ -177,7 +186,14 @@ export async function callGeminiStructured(
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
-          lastError = sanitizeErrorMessage(`${model}: ${msg}`)
+          const isTimeoutOrAbort =
+            (err instanceof Error && err.name === "AbortError") ||
+            /abort|timed?\s*out/i.test(msg)
+          lastError = sanitizeErrorMessage(`${model}: ${isTimeoutOrAbort ? "Request timed out" : msg}`)
+          // Immediately rotate key / fallback model on hung request instead of retrying the same stalled connection
+          if (isTimeoutOrAbort) {
+            break
+          }
           if (retry + 1 < maxRetries) {
             await sleep(250 * (retry + 1))
           }
