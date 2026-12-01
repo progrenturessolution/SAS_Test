@@ -48,6 +48,15 @@ export default function SettingsPage() {
   const [saveError, setSaveError] = useState("")
 
   const [isInstitute, setIsInstitute] = useState(false)
+  const [isDepartment, setIsDepartment] = useState(false)
+  const [organizationType, setOrganizationType] = useState<"coaching" | "college">("coaching")
+  const [departmentInfo, setDepartmentInfo] = useState<{
+    id?: string
+    name?: string
+    code?: string
+    hodName?: string
+    hodEmail?: string
+  } | null>(null)
 
   // Institute state
   const [instituteName, setInstituteName] = useState("")
@@ -87,28 +96,34 @@ export default function SettingsPage() {
       .then((r) => r.json())
       .then((data) => {
         if (data.isInstitute && data.institute) {
+          const deptMode = Boolean(data.isDepartment)
           setIsInstitute(true)
+          setIsDepartment(deptMode)
+          setOrganizationType(data.organizationType === "college" ? "college" : "coaching")
+          setDepartmentInfo(data.department || null)
           setInstituteName(data.institute.name || "")
           setInstituteCode(data.institute.code || "")
-          setEmail(data.institute.email || "")
+          setEmail(deptMode ? data.department?.hodEmail || data.institute.email || "" : data.institute.email || "")
           setPhone(data.institute.phone || "")
           setAddress(data.institute.address || "")
           setCity(data.institute.city || "")
-          setContactPerson(data.institute.contactPerson || "")
+          setContactPerson(deptMode ? data.department?.hodName || "" : data.institute.contactPerson || "")
           setLogo(data.institute.logo || "")
-          setAdminPassword(data.institute.adminPassword || "")
+          setAdminPassword(deptMode ? "" : data.institute.adminPassword || "")
           if (data.institute.validUntil) setValidUntil(data.institute.validUntil)
           if (data.institute.status) setStatus(data.institute.status)
           if (data.institute.limits) setLimits(data.institute.limits)
           setCanEditLogo(
-            data.permissions?.canEditLogo !== undefined
-              ? Boolean(data.permissions.canEditLogo)
-              : data.institute.limits?.features?.customLogo !== false
+            !deptMode &&
+              (data.permissions?.canEditLogo !== undefined
+                ? Boolean(data.permissions.canEditLogo)
+                : data.institute.limits?.features?.customLogo !== false)
           )
           setCanEditThemeColor(
-            data.permissions?.canEditThemeColor !== undefined
-              ? Boolean(data.permissions.canEditThemeColor)
-              : data.institute.limits?.features?.customThemeColor !== false
+            !deptMode &&
+              (data.permissions?.canEditThemeColor !== undefined
+                ? Boolean(data.permissions.canEditThemeColor)
+                : data.institute.limits?.features?.customThemeColor !== false)
           )
           const color = data.institute.themeColor || "#2D3A4A"
           setThemeColor(color)
@@ -152,7 +167,11 @@ export default function SettingsPage() {
       setAdminPassword(newPassword.trim())
       setNewPassword("")
       setConfirmNewPassword("")
-      toast.success("Portal password updated successfully! Super Admin view has also been updated.")
+      toast.success(
+        isDepartment
+          ? "Department password updated successfully!"
+          : "Portal password updated successfully! Super Admin view has also been updated."
+      )
     } catch (err: any) {
       toast.error(err.message || "Failed to update password")
     } finally {
@@ -254,20 +273,37 @@ export default function SettingsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200 pb-5">
         <div>
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
-            {isInstitute ? "Coaching Branding & Theme" : "Platform Settings"}
+            {isInstitute
+              ? isDepartment
+                ? "Department Account & Password"
+                : organizationType === "college"
+                  ? "College Branding & Theme"
+                  : "Coaching Branding & Theme"
+              : "Platform Settings"}
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
             {isInstitute
-              ? "Upload your coaching logo and customize the brand theme color across your portal and aspirant exams."
+              ? isDepartment
+                ? "View your College affiliation and manage your Department coordinator password. College branding is managed by your College Admin."
+                : organizationType === "college"
+                  ? "Upload your college logo and customize the brand theme color across your college, department portals, and student exams."
+                  : "Upload your coaching logo and customize the brand theme color across your portal and aspirant exams."
               : "Manage global platform credentials and operational preferences."}
           </p>
         </div>
 
-        {isInstitute && instituteCode && (
+        {isInstitute && (instituteCode || departmentInfo?.code) && (
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-gray-100 text-gray-700 border border-gray-200">
-              Code: {instituteCode}
-            </span>
+            {isDepartment && departmentInfo?.code && (
+              <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Dept: {departmentInfo.code}
+              </span>
+            )}
+            {instituteCode && (
+              <span className="text-xs font-mono font-bold px-3 py-1 rounded-lg bg-gray-100 text-gray-700 border border-gray-200">
+                Code: {instituteCode}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -324,20 +360,39 @@ export default function SettingsPage() {
             {limits && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-gray-100 text-xs">
                 <div>
-                  <span className="text-gray-400 block text-[11px]">Max Aspirants</span>
+                  <span className="text-gray-400 block text-[11px]">
+                    {organizationType === "college" ? "Max Students" : "Max Aspirants"}
+                  </span>
                   <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.maxStudents ?? 100} Enrolled</span>
                 </div>
                 <div>
                   <span className="text-gray-400 block text-[11px]">Max Exams</span>
                   <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.maxExams ?? 20} Exams</span>
                 </div>
+                {organizationType === "college" ? (
+                  <div>
+                    <span className="text-gray-400 block text-[11px]">Max Departments</span>
+                    <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.maxDepartments ?? 10} Depts</span>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="text-gray-400 block text-[11px]">Paper Import</span>
+                    <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.features?.pdfImport ? "Enabled" : "Disabled"}</span>
+                  </div>
+                )}
                 <div>
-                  <span className="text-gray-400 block text-[11px]">Paper Import</span>
-                  <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.features?.pdfImport ? "Enabled" : "Disabled"}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 block text-[11px]">AI Generation</span>
-                  <span className="font-bold text-[#324158] text-sm mt-0.5 block">{limits.features?.neetJeeGenerator !== false ? "Enabled" : "Disabled"}</span>
+                  <span className="text-gray-400 block text-[11px]">
+                    {organizationType === "college" ? "Departmental Studio" : "AI Generation"}
+                  </span>
+                  <span className="font-bold text-[#324158] text-sm mt-0.5 block">
+                    {organizationType === "college"
+                      ? limits.features?.departmentalExams !== false
+                        ? "Enabled"
+                        : "Disabled"
+                      : limits.features?.neetJeeGenerator !== false
+                        ? "Enabled"
+                        : "Disabled"}
+                  </span>
                 </div>
               </div>
             )}
@@ -717,7 +772,11 @@ export default function SettingsPage() {
               {!canEditLogo && !canEditThemeColor ? (
                 <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
                   <Lock size={14} className="text-amber-600 shrink-0" />
-                  <span>Logo &amp; Theme Color customization are locked by your Platform Administrator</span>
+                  <span>
+                    {isDepartment
+                      ? "College logo & theme colors are managed centrally by your College Admin"
+                      : "Logo & Theme Color customization are locked by your Platform Administrator"}
+                  </span>
                 </div>
               ) : (
                 <button

@@ -11,10 +11,14 @@ export interface AdminSession {
   id: string
   name: string
   email: string
-  role: "super_admin" | "admin" | "institute" | "student" | string
+  role: "super_admin" | "admin" | "institute" | "department" | "student" | string
   instituteId?: string
   instituteName?: string
   instituteCode?: string
+  organizationType?: "coaching" | "college"
+  departmentId?: string
+  departmentName?: string
+  departmentCode?: string
 }
 
 export async function createSession(payload: AdminSession): Promise<string> {

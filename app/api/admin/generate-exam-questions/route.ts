@@ -23,7 +23,11 @@ interface QuestionBlueprint {
 export async function POST(req: Request) {
   try {
     const session = await getSession(req)
-    if (!session || (session.role !== "admin" && session.role !== "institute" && session.role !== "super_admin")) {
+    if (
+      !session ||
+      (!["admin", "institute", "coaching_institute", "department", "super_admin"].includes(session.role) &&
+        !session.instituteId)
+    ) {
       return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
     }
 
@@ -39,6 +43,8 @@ export async function POST(req: Request) {
       negativeMark,
       blueprint,
       defaultMarks,
+      syllabusSummary,
+      customInstructions,
       existingQuestions = [],
     } = body
 
@@ -99,6 +105,8 @@ export async function POST(req: Request) {
           grade: String(grade),
           chapters: [row.topic],
           topics: [row.topic],
+          syllabusSummary: typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined,
+          customInstructions: typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined,
           format,
           fibMode: "blanks",
           count: row.count,
@@ -173,6 +181,8 @@ export async function POST(req: Request) {
         grade: String(grade),
         chapters: [String(topic).trim()],
         topics: [String(topic).trim()],
+        syllabusSummary: typeof syllabusSummary === "string" ? syllabusSummary.trim() || undefined : undefined,
+        customInstructions: typeof customInstructions === "string" ? customInstructions.trim() || undefined : undefined,
         format: entry.format,
         fibMode: "blanks",
         count: entry.count,

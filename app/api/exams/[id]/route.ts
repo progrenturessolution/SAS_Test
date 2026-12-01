@@ -4,9 +4,11 @@ import connectDB from "@/lib/mongodb"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
 import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
 import Exam from "@/models/Exam"
+import Department from "@/models/Department"
 import GlobalSettings from "@/models/GlobalSettings"
 import mongoose from "mongoose"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
+import { isDepartmentSession } from "@/lib/tenantScope"
 
 const isValidObjectId = (id: string) => mongoose.isValidObjectId(id) && /^[0-9a-fA-F]{24}$/.test(id)
 
@@ -107,7 +109,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
-    // Attach coaching institute branding (logo, themeColor, name) and optional public seat capacity
+    // Attach coaching institute / college branding and department metadata if applicable
     try {
       const inst: any = await resolveExamInstitute(exam)
       if (inst) {
@@ -122,6 +124,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           if (capacity) {
             exam.publicAccessLimit = capacity
           }
+        }
+      }
+      if (exam.departmentId) {
+        const deptDoc: any = await Department.findById(exam.departmentId).select("name code").lean()
+        if (deptDoc) {
+          exam.department = { id: String(deptDoc._id), name: deptDoc.name, code: deptDoc.code }
+          exam.departmentName = deptDoc.name
+          exam.departmentCode = deptDoc.code
         }
       }
     } catch (instErr) {
@@ -143,7 +153,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession(req)
   const canManageExams = session && (
-    ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
+    ["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
     Boolean(session.instituteId)
   )
   if (!canManageExams) {
@@ -156,7 +166,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const body = await req.json()
     const existingExam = await Exam.findById(id).lean()
     if (!existingExam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
-    if (
+    if (isDepartmentSession(session)) {
+      if (
+        String(existingExam.instituteId || "") !== String(session.instituteId) ||
+        String((existingExam as any).departmentId || "") !== String(session.departmentId)
+      ) {
+        return NextResponse.json({ error: "You can only manage exams created by your department." }, { status: 403 })
+      }
+    } else if (
       session.role !== "super_admin" &&
       session.role !== "admin" &&
       !(
@@ -209,6 +226,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const updateData = { ...body }
     delete updateData.createdBy
     delete updateData.instituteId
+    delete updateData.departmentId
     if (updateData.settings) {
       const mergedSettings = {
         ...((existingExam as any).settings || {}),
@@ -249,7 +267,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession(req)
   const canManageExams = session && (
-    ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
+    ["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
     Boolean(session.instituteId)
   )
   if (!canManageExams) {
@@ -261,7 +279,14 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     if (!isValidObjectId(id)) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
     const existingExam = await Exam.findById(id).lean()
     if (!existingExam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
-    if (
+    if (isDepartmentSession(session)) {
+      if (
+        String(existingExam.instituteId || "") !== String(session.instituteId) ||
+        String((existingExam as any).departmentId || "") !== String(session.departmentId)
+      ) {
+        return NextResponse.json({ error: "You can only delete exams created by your department." }, { status: 403 })
+      }
+    } else if (
       session.role !== "super_admin" &&
       session.role !== "admin" &&
       !(

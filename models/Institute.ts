@@ -1,14 +1,18 @@
 import mongoose, { Schema, Document, Types } from "mongoose"
 
+export type OrganizationType = "coaching" | "college"
+
 export interface IInstituteLimits {
   maxStudents: number
   maxExams: number
+  maxDepartments?: number
   examTypes: string[]
   customQuestionTypes: ("mcq" | "assertion" | "truefalse" | "descriptive" | "fillblanks" | "coding")[]
   features: {
     neetJeeGenerator: boolean
     aiProctoring: boolean
     pdfImport: boolean
+    departmentalExams?: boolean
     aspirantsManagement?: boolean
     customLogo?: boolean
     customThemeColor?: boolean
@@ -17,6 +21,7 @@ export interface IInstituteLimits {
 
 export interface IInstitute extends Document {
   name: string
+  organizationType: OrganizationType
 
   code: string
   email: string
@@ -38,6 +43,11 @@ export interface IInstitute extends Document {
 const InstituteSchema = new Schema<IInstitute>(
   {
     name: { type: String, required: true, trim: true },
+    organizationType: {
+      type: String,
+      enum: ["coaching", "college"],
+      default: "coaching",
+    },
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     adminPassword: { type: String, trim: true },
@@ -50,6 +60,7 @@ const InstituteSchema = new Schema<IInstitute>(
     limits: {
       maxStudents: { type: Number, default: 100 },
       maxExams: { type: Number, default: 20 },
+      maxDepartments: { type: Number, default: 10 },
       examTypes: {
         type: [String],
         default: ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"],
@@ -62,6 +73,7 @@ const InstituteSchema = new Schema<IInstitute>(
         neetJeeGenerator: { type: Boolean, default: true },
         aiProctoring: { type: Boolean, default: true },
         pdfImport: { type: Boolean, default: true },
+        departmentalExams: { type: Boolean, default: true },
         aspirantsManagement: { type: Boolean, default: true },
         customLogo: { type: Boolean, default: true },
         customThemeColor: { type: Boolean, default: true },

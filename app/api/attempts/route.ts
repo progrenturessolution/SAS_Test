@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import connectDB from "@/lib/mongodb"
 import Attempt from "@/models/Attempt"
 import Exam from "@/models/Exam"
+import Department from "@/models/Department"
 import User from "@/models/User"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
 import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
@@ -41,10 +42,20 @@ export async function POST(req: Request) {
 
     // Load only the minimal fields required for access/schedule verification (skip multi-MB question arrays)
     const exam = (await Exam.findById(examId)
-      .select("status instituteId createdBy settings.startDate settings.startTime settings.endDate settings.endTime settings.showResults")
+      .select("status instituteId departmentId createdBy settings.startDate settings.startTime settings.endDate settings.endTime settings.showResults")
       .lean()) as any
     if (!exam || exam.status !== "active") {
       return NextResponse.json({ error: "Exam is not active or available" }, { status: 400 })
+    }
+
+    if (exam.departmentId) {
+      const dept = (await Department.findById(exam.departmentId).select("status name").lean()) as any
+      if (dept && dept.status === "suspended") {
+        return NextResponse.json(
+          { error: `The ${dept.name || "host"} department is currently suspended.` },
+          { status: 403 }
+        )
+      }
     }
 
     // Enforce schedule window early before querying student/attempt/capacity records
@@ -74,7 +85,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // For non-public (institute registered) candidates, verify coaching student credentials and password
+    // For non-public (institute/department registered) candidates, verify student credentials and department match
     if (!isPublic) {
       if (exam.instituteId) {
         const student = (await User.findOne({
@@ -85,12 +96,19 @@ export async function POST(req: Request) {
             { rollNumber: normalizedRollNumber },
           ],
         })
-          .select("name email password rollNumber phone status isActive deactivationReason examPassword")
+          .select("name email password rollNumber phone status isActive deactivationReason examPassword departmentId")
           .lean()) as any
 
         if (!student) {
           return NextResponse.json(
-            { error: "Only aspirants registered by this coaching institute can enter this exam." },
+            { error: "Only students registered by this organization can enter this exam." },
+            { status: 403 }
+          )
+        }
+
+        if (exam.departmentId && String(student.departmentId || "") !== String(exam.departmentId)) {
+          return NextResponse.json(
+            { error: "This exam is restricted to students enrolled in the host department." },
             { status: 403 }
           )
         }

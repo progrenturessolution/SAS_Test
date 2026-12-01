@@ -2,8 +2,16 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Exam from "@/models/Exam"
+import Department from "@/models/Department"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
 import { formatDateDDMMYYYY } from "@/lib/utils"
+import {
+  buildScopedExamQuery,
+  canManageExamsSession,
+  isDepartmentSession,
+  isOrganizationAdminSession,
+  normalizeOrganizationType,
+} from "@/lib/tenantScope"
 
 // GET /api/exams
 export async function GET(req: Request) {
@@ -12,32 +20,40 @@ export async function GET(req: Request) {
     const session = await getSession(req)
     const { searchParams } = new URL(req.url)
     const status = searchParams.get("status")
+    const departmentFilter = searchParams.get("departmentId")
 
     let query: any = status ? { status } : {}
-    if (session && (
-      ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
-      Boolean(session.instituteId)
-    )) {
-      if (session.instituteId) {
-        query = {
-          ...query,
-          $or: [{ instituteId: session.instituteId }, { createdBy: session.id }],
-        }
-      } else if (session.role === "admin" && !session.instituteId) {
-        query = {
-          ...query,
-          $or: [{ createdBy: session.id }, { sharedWith: session.email }],
-        }
-      }
+    if (session && (isOrganizationAdminSession(session) || session.role === "super_admin" || session.role === "admin")) {
+      const scoped = buildScopedExamQuery(session, { filterDepartmentId: departmentFilter })
+      query = Object.keys(scoped).length > 0 ? { ...query, ...scoped } : query
     }
 
-    const exams = await Exam.find(
+    const exams = (await Exam.find(
       query,
-      "title examType subject class duration status createdAt settings.showResults settings.resultsPublished sections.name sections.title sections.questions._id sections.questions.title"
+      "title examType subject class duration status createdAt departmentId settings.showResults settings.resultsPublished sections.name sections.title sections.questions._id sections.questions.title"
     )
       .sort({ createdAt: -1 })
-      .lean()
-    return NextResponse.json({ exams })
+      .lean()) as any[]
+
+    const deptIds = Array.from(new Set(exams.map((e) => (e.departmentId ? String(e.departmentId) : "")).filter(Boolean)))
+    const deptDocs =
+      deptIds.length > 0
+        ? await Department.find({ _id: { $in: deptIds } }, "name code").lean()
+        : []
+    const deptMap = Object.fromEntries(deptDocs.map((d: any) => [String(d._id), d]))
+
+    return NextResponse.json({
+      exams: exams.map((e) => {
+        const dId = e.departmentId ? String(e.departmentId) : ""
+        const dept = dId ? deptMap[dId] : null
+        return {
+          ...e,
+          departmentId: dId || undefined,
+          departmentName: dept?.name || undefined,
+          departmentCode: dept?.code || undefined,
+        }
+      }),
+    })
   } catch (error) {
     console.error("Get exams error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
@@ -47,12 +63,16 @@ export async function GET(req: Request) {
 // POST /api/exams
 export async function POST(req: Request) {
   const session = await getSession(req)
-  const canManageExams = session && (
-    ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
-    Boolean(session.instituteId)
-  )
-  if (!canManageExams) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!session || !canManageExamsSession(session)) {
+    return NextResponse.json(
+      {
+        error:
+          session && normalizeOrganizationType(session.organizationType) === "college" && !isDepartmentSession(session)
+            ? "Exams must be created inside a Department login."
+            : "Unauthorized",
+      },
+      { status: session ? 403 : 401 }
+    )
   }
   try {
     await connectDB()
@@ -89,43 +109,66 @@ export async function POST(req: Request) {
           { status: 403 }
         )
       }
+      const isCollegeOrg = normalizeOrganizationType((institute as any).organizationType) === "college"
       const examType = String(body.examType || "CUSTOM").trim().toUpperCase()
       const allowedExamTypes = Array.isArray(institute.limits?.examTypes)
         ? institute.limits.examTypes.map((type) => String(type).trim().toUpperCase())
         : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "EXAM", "COMPETITIVE", "OTHER", "OTHER_EXAMS"]
 
       const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
-      const isStandardExam = ["CUSTOM", "EXAM"].includes(examType)
+      const isStandardExam = ["CUSTOM", "EXAM", "DEPARTMENTAL"].includes(examType)
       const isOtherExam = ["OTHER", "OTHER_EXAMS"].includes(examType)
 
-      const hasCompAccess = allowedExamTypes.some((t) =>
-        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
-      ) && institute.limits?.features?.neetJeeGenerator !== false
-      // Standard Exams section is always enabled for all active organizations
+      const hasCompAccess =
+        !isCollegeOrg &&
+        allowedExamTypes.some((t) =>
+          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
+        ) &&
+        institute.limits?.features?.neetJeeGenerator !== false
       const hasExamAccess = true
-      const hasOtherAccess = allowedExamTypes.some((t) => ["OTHER", "OTHER_EXAMS"].includes(t))
+      const hasOtherAccess = !isCollegeOrg && allowedExamTypes.some((t) => ["OTHER", "OTHER_EXAMS"].includes(t))
 
       if (isCompetitive && !hasCompAccess) {
         return NextResponse.json(
-          { error: "Your institute does not have permission to create Competitive Tests." },
+          { error: "Your organization does not have permission to create Entrance/Competitive Tests." },
           { status: 403 }
         )
       }
       if (isStandardExam && !hasExamAccess) {
         return NextResponse.json(
-          { error: "Your institute does not have permission to create standard Exams." },
+          { error: "Your organization does not have permission to create standard Exams." },
           { status: 403 }
         )
       }
       if (isOtherExam && !hasOtherAccess) {
         return NextResponse.json(
-          { error: "Your institute does not have permission to create Other Exams." },
+          { error: "Your organization does not have permission to create Other Exams." },
           { status: 403 }
         )
       }
       body.examType = examType
-      if (examType === "CUSTOM") {
-        // All standard custom question types (including coding) are enabled for organizations
+
+      if (isDepartmentSession(session) && session.departmentId) {
+        const deptDoc: any = await Department.findById(session.departmentId).select("status limits instituteId").lean()
+        if (!deptDoc || String(deptDoc.instituteId) !== String(targetInstituteId)) {
+          return NextResponse.json({ error: "Department account not found." }, { status: 403 })
+        }
+        if (deptDoc.status === "suspended") {
+          return NextResponse.json({ error: "Your department is currently suspended." }, { status: 403 })
+        }
+        const deptMaxExams = Number(deptDoc.limits?.maxExams || 0)
+        if (deptMaxExams > 0) {
+          const deptExamCount = await Exam.countDocuments({
+            instituteId: targetInstituteId,
+            departmentId: session.departmentId,
+          })
+          if (deptExamCount >= deptMaxExams) {
+            return NextResponse.json(
+              { error: `Department exam limit reached (${deptExamCount}/${deptMaxExams}). Contact your College administrator.` },
+              { status: 403 }
+            )
+          }
+        }
       }
       const mongoose = (await import("mongoose")).default
       const instObjId = targetInstituteId && mongoose.Types.ObjectId.isValid(targetInstituteId)
@@ -207,10 +250,12 @@ export async function POST(req: Request) {
       }))
     }
 
+    delete examData.departmentId
     const exam = await Exam.create({
       ...examData,
       createdBy: session.id,
       instituteId: targetInstituteId || undefined,
+      departmentId: isDepartmentSession(session) ? session.departmentId : undefined,
     })
     return NextResponse.json({ exam }, { status: 201 })
   } catch (error) {

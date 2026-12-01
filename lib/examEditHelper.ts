@@ -1,4 +1,4 @@
-export type ExamSectionSource = "exam" | "entrance" | "other"
+export type ExamSectionSource = "exam" | "entrance" | "other" | "departmental"
 
 const ENTRANCE_EXAM_TYPES = new Set([
   "NEET",
@@ -14,6 +14,9 @@ const ENTRANCE_EXAM_TYPES = new Set([
 
 export function getExamSectionSource(exam: { examType?: string } | null | undefined): ExamSectionSource {
   const type = String(exam?.examType || "").trim().toUpperCase()
+  if (type === "DEPARTMENTAL" || type.startsWith("DEPARTMENTAL_")) {
+    return "departmental"
+  }
   if (type === "OTHER" || type === "OTHER_EXAMS") {
     return "other"
   }
@@ -25,6 +28,7 @@ export function getExamSectionSource(exam: { examType?: string } | null | undefi
 
 export function getExamSectionLabel(exam: { examType?: string } | null | undefined): string {
   const source = getExamSectionSource(exam)
+  if (source === "departmental") return "Departmental Exam"
   if (source === "entrance") return "Entrance Exam"
   if (source === "other") return "Other Exam"
   return "Exam Section"

@@ -7,8 +7,8 @@ import { redirect } from "next/navigation"
  */
 export async function requireAdmin() {
   const session = await getSession()
-  if (!session || !["super_admin", "admin", "institute", "coaching_institute"].includes(session.role)) {
-    redirect("/institute/login")
+  if (!session || !["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role)) {
+    redirect(session?.role === "department" ? "/department/login" : "/institute/login")
   }
   return session
 }

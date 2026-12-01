@@ -3,14 +3,17 @@
 import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { Loader2 } from "lucide-react"
+import { Building2, Layers, Loader2 } from "lucide-react"
 
 interface AdminLoginClientProps {
-  portalType: "institute" | "admin"
+  portalType: "institute" | "admin" | "department"
 }
 
 export default function AdminLoginClient({ portalType }: AdminLoginClientProps) {
-  const isInstitute = portalType === "institute"
+  const isAdminPortal = portalType === "admin"
+  const [activePortal, setActivePortal] = useState<"institute" | "admin" | "department">(portalType)
+  const isInstitute = activePortal === "institute"
+  const isDepartmentPortal = activePortal === "department"
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
@@ -27,7 +30,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, portalType }),
+        body: JSON.stringify({ email, password, portalType: activePortal }),
       })
       const data = await response.json()
 
@@ -124,12 +127,62 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
               </Link>
             </div>
 
+            {/* Portal Switcher (Public Institute/College vs Department) */}
+            {!isAdminPortal && (
+              <div className="mb-5 grid grid-cols-2 rounded-xl border border-gray-200 bg-gray-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePortal("institute")
+                    setError("")
+                    if (typeof window !== "undefined") {
+                      window.history.replaceState(null, "", "/institute/login")
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+                    activePortal === "institute"
+                      ? "bg-white text-[#111c2e] shadow-xs border border-gray-200/80"
+                      : "text-gray-500 hover:text-gray-800"
+                  }`}
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  <span>Organization / College</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePortal("department")
+                    setError("")
+                    if (typeof window !== "undefined") {
+                      window.history.replaceState(null, "", "/department/login")
+                    }
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+                    activePortal === "department"
+                      ? "bg-white text-[#111c2e] shadow-xs border border-gray-200/80"
+                      : "text-gray-500 hover:text-gray-800"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>Department</span>
+                </button>
+              </div>
+            )}
+
             {/* Card Header */}
             <h2 className="text-[24px] font-bold tracking-tight text-[#324158]">
-              {isInstitute ? "Organization Login" : "Platform Admin Login"}
+              {isAdminPortal
+                ? "Platform Admin Login"
+                : isDepartmentPortal
+                  ? "Department Login"
+                  : "Organization / College Login"}
             </h2>
             <p className="mt-1 text-sm text-[#64748b] mb-6">
-              Sign in to continue to Testro Lab
+              {isDepartmentPortal
+                ? "Sign in with your Department HOD / Coordinator credentials"
+                : isInstitute
+                  ? "Sign in to your Coaching Institute or College portal"
+                  : "Sign in to continue to Testro Lab"}
             </p>
 
             {/* Error Message */}
@@ -148,7 +201,13 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isInstitute ? "Organization Email" : "Admin Email"}
+                  placeholder={
+                    isAdminPortal
+                      ? "Admin Email"
+                      : isDepartmentPortal
+                        ? "Department Email"
+                        : "Organization / College Email"
+                  }
                   required
                   className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3.5 text-sm text-[#324158] placeholder:text-gray-400 outline-none transition focus:border-[#0f172a] focus:ring-1 focus:ring-[#0f172a]"
                 />
@@ -204,23 +263,31 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
 
             {/* Bottom Register Contact Link */}
             <div className="mt-7 border-t border-gray-100 pt-4 text-center sm:text-left text-[11.5px] text-[#64748b]">
-              <span>
-                {isInstitute
-                  ? "Want to register a new organization? "
-                  : "Need help managing your organization access? "}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  window.open(
-                    "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
-                    "_blank"
-                  )
-                }
-                className="font-bold text-[#324158] hover:underline cursor-pointer inline-flex items-center gap-1"
-              >
-                <span>Contact Platform Admin</span>
-              </button>
+              {isDepartmentPortal ? (
+                <span>
+                  Managed by your College Admin? Contact your College HOD / Admin to reset department credentials.
+                </span>
+              ) : (
+                <>
+                  <span>
+                    {isInstitute
+                      ? "Want to register a new organization or college? "
+                      : "Need help managing your organization access? "}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.open(
+                        "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
+                        "_blank"
+                      )
+                    }
+                    className="font-bold text-[#324158] hover:underline cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <span>Contact Platform Admin</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

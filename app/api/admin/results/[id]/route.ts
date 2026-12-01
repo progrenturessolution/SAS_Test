@@ -5,11 +5,13 @@ import { getSession } from "@/lib/auth"
 import Exam from "@/models/Exam"
 import User from "@/models/User"
 
+import { buildScopedExamQuery, isSuperAdminSession } from "@/lib/tenantScope"
+
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getSession(req)
     const canViewResult = session && (
-      ["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+      ["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId)
     )
     if (!canViewResult) {
@@ -19,12 +21,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { id } = await params
     const attempt = await Attempt.findById(id).lean()
     if (!attempt) return NextResponse.json({ error: "Not found" }, { status: 404 })
-    if (session.instituteId) {
+    if (!isSuperAdminSession(session)) {
       const exam = await Exam.findOne({
         _id: attempt.examId,
-        $or: [{ instituteId: session.instituteId }, { createdBy: session.id }],
+        ...buildScopedExamQuery(session),
       }).select("_id").lean()
-      if (!exam) return NextResponse.json({ error: "Result does not belong to this institute." }, { status: 403 })
+      if (!exam) return NextResponse.json({ error: "Result does not belong to this organization or department." }, { status: 403 })
     }
     let studentPhone = (attempt as any).studentPhone || ""
     if (!studentPhone && attempt.studentEmail) {

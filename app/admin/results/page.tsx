@@ -13,6 +13,9 @@ interface Result {
   examId?: string
   examTitle: string
   examSubject: string
+  departmentId?: string
+  departmentName?: string
+  departmentCode?: string
   studentName: string
   studentEmail: string
   studentPhone?: string
@@ -32,13 +35,22 @@ function ResultsPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const examId = searchParams.get("examId")
+  const departmentIdParam = searchParams.get("departmentId") || ""
   const [results, setResults] = useState<Result[]>([])
   const [exams, setExams] = useState<{_id: string, title: string}[]>([])
+  const [departments, setDepartments] = useState<{ _id: string; name: string; code: string }[]>([])
+  const [organizationType, setOrganizationType] = useState<"coaching" | "college">("coaching")
+  const [isCollegeAdmin, setIsCollegeAdmin] = useState(false)
+  const [departmentFilter, setDepartmentFilter] = useState(departmentIdParam)
   const [candidateTypeFilter, setCandidateTypeFilter] = useState<"all" | "institute" | "public">("all")
   const [search, setSearch] = useState("")
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
   const [profileResult, setProfileResult] = useState<Result | null>(null)
+
+  useEffect(() => {
+    setDepartmentFilter(departmentIdParam)
+  }, [departmentIdParam])
 
   const copyShareLink = () => {
     if (!examId) return
@@ -50,14 +62,34 @@ function ResultsPageInner() {
   }
 
   useEffect(() => {
-    fetch("/api/exams")
+    fetch("/api/admin/institute-access", { credentials: "include" })
+      .then((r) => r.json())
+      .then((d) => {
+        const orgKind = d.organizationType === "college" ? "college" : "coaching"
+        setOrganizationType(orgKind)
+        const collegeAdmin = orgKind === "college" && !d.isDepartment
+        setIsCollegeAdmin(collegeAdmin)
+        if (collegeAdmin) {
+          fetch("/api/admin/departments", { credentials: "include" })
+            .then((dr) => dr.json())
+            .then((dd) => setDepartments(Array.isArray(dd.departments) ? dd.departments : []))
+            .catch(() => {})
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const qs = departmentFilter ? `?departmentId=${encodeURIComponent(departmentFilter)}` : ""
+    fetch(`/api/exams${qs}`)
       .then(r => r.json())
       .then(data => setExams(data.exams || []))
-  }, [])
+  }, [departmentFilter])
 
   useEffect(() => {
     const params = new URLSearchParams()
     if (examId) params.append("examId", examId)
+    if (departmentFilter) params.append("departmentId", departmentFilter)
     if (candidateTypeFilter !== "all") params.append("candidateType", candidateTypeFilter)
     const qs = params.toString()
     const url = qs ? `/api/admin/results?${qs}` : "/api/admin/results"
@@ -65,14 +97,23 @@ function ResultsPageInner() {
     fetch(url)
       .then((r) => r.json())
       .then((d) => { setResults(d.results || []); setLoading(false) })
-  }, [examId, candidateTypeFilter])
+  }, [examId, departmentFilter, candidateTypeFilter])
+
+  const buildResultsUrl = (nextExamId: string | null, nextDeptId: string) => {
+    const params = new URLSearchParams()
+    if (nextExamId && nextExamId !== "all") params.set("examId", nextExamId)
+    if (nextDeptId) params.set("departmentId", nextDeptId)
+    const qs = params.toString()
+    return qs ? `/admin/results?${qs}` : "/admin/results"
+  }
 
   const handleExamChange = (id: string) => {
-    if (id === "all") {
-      router.push("/admin/results")
-    } else {
-      router.push(`/admin/results?examId=${id}`)
-    }
+    router.push(buildResultsUrl(id === "all" ? null : id, departmentFilter))
+  }
+
+  const handleDepartmentChange = (deptId: string) => {
+    setDepartmentFilter(deptId)
+    router.push(buildResultsUrl(null, deptId))
   }
 
   const filteredResults = useMemo(() => {
@@ -153,7 +194,28 @@ function ResultsPageInner() {
               )}
             </div>
 
-            {/* Dropdown 1: Exam Filter */}
+            {/* Dropdown 1: Department Filter (College Admin only) */}
+            {isCollegeAdmin && departments.length > 0 && (
+              <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[200px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
+                <Filter size={14} className="text-indigo-500 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <select
+                    value={departmentFilter}
+                    onChange={(e) => handleDepartmentChange(e.target.value)}
+                    className="w-full bg-transparent border-none text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer text-slate-800 outline-none truncate pr-1"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d._id} value={d._id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Dropdown 2: Exam Filter */}
             <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[210px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
               <Filter size={14} className="text-slate-400 shrink-0" />
               <div className="flex-1 min-w-0">
@@ -170,7 +232,7 @@ function ResultsPageInner() {
               </div>
             </div>
 
-            {/* Dropdown 2: Candidate Registration Type Filter */}
+            {/* Dropdown 3: Candidate Registration Type Filter */}
             <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[210px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
               <Users size={14} className="text-slate-400 shrink-0" />
               <div className="flex-1 min-w-0">
@@ -180,20 +242,23 @@ function ResultsPageInner() {
                   className="w-full bg-transparent border-none text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer text-slate-800 outline-none truncate pr-1"
                 >
                   <option value="all">All Candidates</option>
-                  <option value="institute">Enrolled Aspirants (Institute)</option>
+                  <option value="institute">
+                    {organizationType === "college" ? "Enrolled Students" : "Enrolled Aspirants (Institute)"}
+                  </option>
                   <option value="public">External / Public Candidates</option>
                 </select>
               </div>
             </div>
 
             {/* Reset Filter Button */}
-            {(search || examId || candidateTypeFilter !== "all") && (
+            {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch("")
                   setCandidateTypeFilter("all")
-                  if (examId) router.push("/admin/results")
+                  setDepartmentFilter("")
+                  if (examId || departmentFilter) router.push("/admin/results")
                 }}
                 className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                 title="Reset all filters and search"
@@ -352,7 +417,14 @@ function ResultsPageInner() {
                   </td>
                   <td className="px-5 py-4">
                     <p className="text-sm text-gray-700">{r.examTitle}</p>
-                    <p className="text-xs text-gray-400">{r.examSubject}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <p className="text-xs text-gray-400">{r.examSubject}</p>
+                      {(r.departmentCode || r.departmentName) && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                          {r.departmentCode || r.departmentName}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-5 py-4">
                     <div className="flex flex-col gap-1">

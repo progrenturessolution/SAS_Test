@@ -39,6 +39,10 @@ interface AdminSidebarProps {
   instituteName?: string
   instituteCode?: string
   initialThemeColor?: string
+  organizationType?: string
+  departmentId?: string
+  departmentName?: string
+  departmentCode?: string
 }
 
 export default function AdminSidebar({
@@ -49,13 +53,29 @@ export default function AdminSidebar({
   instituteName,
   instituteCode,
   initialThemeColor,
+  organizationType = "coaching",
+  departmentId,
+  departmentName,
+  departmentCode,
 }: AdminSidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
+  const initialIsDepartment = role === "department" || Boolean(departmentId)
+  const initialOrgType: "coaching" | "college" =
+    organizationType === "college" ? "college" : "coaching"
   const [pendingHref, setPendingHref] = useState<string | null>(null)
-  const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState(true)
-  const [hasExamAccess, setHasExamAccess] = useState(true)
-  const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState(true)
+  const [orgType, setOrgType] = useState<"coaching" | "college">(initialOrgType)
+  const [deptName, setDeptName] = useState<string>(departmentName || "")
+  const [deptCode, setDeptCode] = useState<string>(departmentCode || "")
+  const [hasDepartmentsAccess, setHasDepartmentsAccess] = useState(
+    initialOrgType === "college" && !initialIsDepartment
+  )
+  const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState(initialOrgType !== "college")
+  const [hasExamAccess, setHasExamAccess] = useState(!(initialOrgType === "college" && !initialIsDepartment))
+  const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState(initialOrgType !== "college")
+  const [hasDepartmentalExamsAccess, setHasDepartmentalExamsAccess] = useState(
+    initialOrgType === "college" && initialIsDepartment
+  )
   const [hasAspirantsAccess, setHasAspirantsAccess] = useState(true)
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
@@ -71,12 +91,15 @@ export default function AdminSidebar({
   const pathnameRef = useRef<string | null>(pathname)
   pathnameRef.current = pathname
 
+  const isDepartment = role === "department" || Boolean(departmentId)
   const isOrganization =
     role === "institute" ||
     role === "coaching_institute" ||
+    role === "department" ||
     Boolean(instituteId) ||
     Boolean(instituteName) ||
     Boolean(instituteCode)
+  const isCollegeAdmin = isOrganization && orgType === "college" && !isDepartment
 
   const isSuperAdmin = !isOrganization && (role === "super_admin" || role === "admin")
 
@@ -155,6 +178,23 @@ export default function AdminSidebar({
     { label: "Support & Requests", href: "/admin/queries", icon: MessageSquare },
   ]
 
+  const collegeAdminNavItems = [
+    { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
+    { label: "Departments", href: "/admin/departments", icon: Layers },
+    { label: "Students", href: "/admin/students", icon: Users },
+    { label: "Results", href: "/admin/results", icon: BarChart2 },
+    { label: "Support & Help", href: "/admin/queries", icon: MessageSquare },
+  ]
+
+  const departmentNavItems = [
+    { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
+    { label: "Exams", href: "/admin/exams", icon: FileText },
+    { label: "Departmental Exams", href: "/admin/departmental-exams", icon: GraduationCap },
+    { label: "Students", href: "/admin/students", icon: Users },
+    { label: "Results", href: "/admin/results", icon: BarChart2 },
+    { label: "Support & Help", href: "/admin/queries", icon: MessageSquare },
+  ]
+
   const instituteNavItems = [
     { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
     { label: "Exams", href: "/admin/exams", icon: FileText },
@@ -196,6 +236,12 @@ export default function AdminSidebar({
       fetch("/api/admin/institute-access", { credentials: "include" })
         .then((response) => response.json())
         .then((data) => {
+          const resolvedOrgType = data.organizationType === "college" ? "college" : "coaching"
+          setOrgType(resolvedOrgType)
+          if (data.departmentName) setDeptName(data.departmentName)
+          if (data.departmentCode) setDeptCode(data.departmentCode)
+          setHasDepartmentsAccess(Boolean(data.hasDepartmentsAccess))
+          setHasDepartmentalExamsAccess(Boolean(data.hasDepartmentalExamsAccess))
           setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
           setHasExamAccess(data.hasExamAccess !== false)
           setHasOtherExamsAccess(data.hasOtherExamsAccess !== false)
@@ -211,9 +257,11 @@ export default function AdminSidebar({
           }
         })
         .catch(() => {
-          setHasCompetitiveAccess(true)
-          setHasExamAccess(true)
-          setHasOtherExamsAccess(true)
+          setHasCompetitiveAccess(orgType !== "college")
+          setHasExamAccess(!isCollegeAdmin)
+          setHasOtherExamsAccess(orgType !== "college")
+          setHasDepartmentalExamsAccess(orgType === "college" && isDepartment)
+          setHasDepartmentsAccess(isCollegeAdmin)
           setHasAspirantsAccess(true)
           setIsExamQuotaReached(false)
         })
@@ -221,9 +269,15 @@ export default function AdminSidebar({
     loadAccess()
     window.addEventListener("institute-settings-updated", loadAccess)
     return () => window.removeEventListener("institute-settings-updated", loadAccess)
-  }, [isSuperAdmin])
+  }, [isSuperAdmin, isCollegeAdmin, isDepartment, orgType])
 
-  const navItems = isSuperAdmin ? superAdminNavItems : instituteNavItems
+  const navItems = isSuperAdmin
+    ? superAdminNavItems
+    : isDepartment
+      ? departmentNavItems
+      : orgType === "college"
+        ? collegeAdminNavItems
+        : instituteNavItems
 
   const settingsItems = [
     { label: "Settings", href: "/admin/settings", icon: Settings },
@@ -235,11 +289,64 @@ export default function AdminSidebar({
     return pathname.startsWith(href)
   }
 
+  const getNavItemMeta = (item: { label: string; href: string; isWip?: boolean }) => {
+    const isCompetitiveItem = item.href === "/admin/ai-generator"
+    const isExamItem = item.href === "/admin/exams"
+    const isOtherExamsItem = item.href === "/admin/other-exams"
+    const isDepartmentalExamsItem = item.href === "/admin/departmental-exams"
+    const isDepartmentsItem = item.href === "/admin/departments"
+    const isAspirantsItem = item.href === "/admin/students" || item.href === "/admin/aspirants"
+    const isWip = Boolean(item.isWip)
+    const isQuotaBlocked =
+      (isExamQuotaReached || (maxExams > 0 && examCount >= maxExams)) &&
+      (isCompetitiveItem || isOtherExamsItem || isExamItem || isDepartmentalExamsItem)
+    const isRestricted =
+      !isSuperAdmin &&
+      (isQuotaBlocked ||
+        (isCompetitiveItem && !hasCompetitiveAccess) ||
+        (isExamItem && !hasExamAccess) ||
+        (isOtherExamsItem && !hasOtherExamsAccess) ||
+        (isDepartmentalExamsItem && !hasDepartmentalExamsAccess) ||
+        (isDepartmentsItem && !hasDepartmentsAccess) ||
+        (isAspirantsItem && !hasAspirantsAccess))
+
+    const restrictedMessage =
+      !isSuperAdmin && isQuotaBlocked
+        ? `Exam Limit Reached: ${
+            isDepartment ? "Your department or college" : "Your organization"
+          } has reached the limit of ${maxExams} exams (${examCount}/${maxExams} used).`
+        : isCompetitiveItem
+          ? "Access Restricted: You do not have permission to create Entrance Exams."
+          : isOtherExamsItem
+            ? "Access Restricted: You do not have permission to create Other Exams."
+            : isDepartmentalExamsItem
+              ? "Access Restricted: Departmental exam studio is unavailable."
+              : isDepartmentsItem
+                ? "Access Restricted: Only College Admin can manage departments."
+                : isAspirantsItem
+                  ? `Access Restricted: You do not have permission to access ${
+                      orgType === "college" ? "Students" : "Aspirants"
+                    }.`
+                  : "Access Restricted: You do not have permission to manage Exams."
+
+    return {
+      active: isActive(item.href),
+      isWip,
+      isQuotaBlocked,
+      isRestricted,
+      restrictedMessage,
+    }
+  }
+
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" })
     } catch {}
-    const targetUrl = isSuperAdmin ? "/admin/login" : "/institute/login"
+    const targetUrl = isSuperAdmin
+      ? "/admin/login"
+      : isDepartment
+        ? "/department/login"
+        : "/institute/login"
     window.location.href = targetUrl
   }
 
@@ -286,7 +393,7 @@ export default function AdminSidebar({
                     <Building2 size={15} />
                   </div>
                   <span className="truncate max-w-[140px] font-semibold text-gray-800">
-                    {instituteName || "Coaching Portal"}
+                    {instituteName || (orgType === "college" ? "College Portal" : "Coaching Portal")}
                   </span>
                 </div>
               )}
@@ -388,14 +495,30 @@ export default function AdminSidebar({
                   <span>Super Admin Portal</span>
                 </div>
               ) : (
-                <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200">
-                  <div className="flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5" style={{ color: themeColor }} />
-                    <span className="text-xs font-semibold text-[#324158] truncate">
-                      {instituteName || "Organization"}
-                    </span>
+                <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: themeColor }} />
+                      <span className="text-xs font-semibold text-[#324158] truncate">
+                        {instituteName || "Organization"}
+                      </span>
+                    </div>
+                    {orgType === "college" && (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold uppercase">
+                        College
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-gray-500 mt-1">
+                  {isDepartment && (
+                    <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white border border-gray-200 text-[10px] font-semibold text-[#324158]">
+                      <Layers className="w-3 h-3 shrink-0" style={{ color: themeColor }} />
+                      <span className="truncate">
+                        {deptCode ? `${deptCode} • ` : ""}
+                        {deptName || "Department"}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-[10px] text-gray-500">
                     {instituteCode && <span className="font-mono">Code: {instituteCode}</span>}
                     {validUntil ? (
                       <span className="font-medium text-slate-600">Valid: {formatDateDDMMYYYY(validUntil)}</span>
@@ -410,34 +533,19 @@ export default function AdminSidebar({
             {/* Navigation items in drawer */}
             <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
               <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2">
-                {isSuperAdmin ? "Management" : "Navigation"}
+                {isSuperAdmin
+                  ? "Management"
+                  : isDepartment
+                    ? "Department Navigation"
+                    : isCollegeAdmin
+                      ? "College Navigation"
+                      : "Navigation"}
               </p>
 
               {navItems.map((item) => {
                 const Icon = item.icon
-                const active = isActive(item.href)
-                const isCompetitiveItem = item.href === "/admin/ai-generator"
-                const isExamItem = item.href === "/admin/exams"
-                const isOtherExamsItem = item.href === "/admin/other-exams"
-                const isAspirantsItem = item.href === "/admin/students" || item.href === "/admin/aspirants"
-                const isWip = Boolean((item as any).isWip)
-                const isQuotaBlocked = (isExamQuotaReached || (maxExams > 0 && examCount >= maxExams)) && (isCompetitiveItem || isOtherExamsItem || isExamItem)
-                const isRestricted = !isSuperAdmin && (
-                  isQuotaBlocked ||
-                  (isCompetitiveItem && !hasCompetitiveAccess) ||
-                  (isExamItem && !hasExamAccess) ||
-                  (isOtherExamsItem && !hasOtherExamsAccess) ||
-                  (isAspirantsItem && !hasAspirantsAccess)
-                )
-                const restrictedMessage = !isSuperAdmin && isQuotaBlocked
-                  ? `Exam Limit Reached: Your organization has reached the limit of ${maxExams} exams (${examCount}/${maxExams} used). Contact administrator to increase your exam quota.`
-                  : isCompetitiveItem
-                  ? "Access Restricted: You do not have permission to create Entrance Exams. Contact administrator."
-                  : isOtherExamsItem
-                  ? "Access Restricted: You do not have permission to create Other Exams. Contact administrator."
-                  : isAspirantsItem
-                  ? "Access Restricted: You do not have permission to access the Aspirants section. Contact administrator."
-                  : "Access Restricted: You do not have permission to create Exams. Contact administrator."
+                const { active, isWip, isQuotaBlocked, isRestricted, restrictedMessage } =
+                  getNavItemMeta(item)
 
                 return (
                   <div key={item.href} className="relative group">
@@ -621,14 +729,30 @@ export default function AdminSidebar({
                 <span>Super Admin Portal</span>
               </div>
             ) : (
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-200">
-                <div className="flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5" style={{ color: themeColor }} />
-                  <span className="text-xs font-semibold text-[#324158] truncate">
-                    {instituteName || "Organization"}
-                  </span>
+              <div className="p-2 rounded-lg bg-gray-50 border border-gray-200 space-y-1.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Building2 className="w-3.5 h-3.5 shrink-0" style={{ color: themeColor }} />
+                    <span className="text-xs font-semibold text-[#324158] truncate">
+                      {instituteName || "Organization"}
+                    </span>
+                  </div>
+                  {orgType === "college" && (
+                    <span className="shrink-0 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold uppercase">
+                      College
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center justify-between text-[10px] text-gray-500 mt-1">
+                {isDepartment && (
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white border border-gray-200 text-[10px] font-semibold text-[#324158]">
+                    <Layers className="w-3 h-3 shrink-0" style={{ color: themeColor }} />
+                    <span className="truncate">
+                      {deptCode ? `${deptCode} • ` : ""}
+                      {deptName || "Department"}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[10px] text-gray-500">
                   {instituteCode && <span className="font-mono">Code: {instituteCode}</span>}
                   {validUntil ? (
                     <span className="font-medium text-slate-600">Valid: {formatDateDDMMYYYY(validUntil)}</span>
@@ -644,34 +768,19 @@ export default function AdminSidebar({
         {/* Main Navigation */}
         <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-4">
           <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2">
-            {isSuperAdmin ? "Management" : "Organization Navigation"}
+            {isSuperAdmin
+              ? "Management"
+              : isDepartment
+                ? "Department Navigation"
+                : isCollegeAdmin
+                  ? "College Navigation"
+                  : "Organization Navigation"}
           </p>
 
           {navItems.map((item) => {
             const Icon = item.icon
-            const active = isActive(item.href)
-            const isCompetitiveItem = item.href === "/admin/ai-generator"
-            const isExamItem = item.href === "/admin/exams"
-            const isOtherExamsItem = item.href === "/admin/other-exams"
-            const isAspirantsItem = item.href === "/admin/students" || item.href === "/admin/aspirants"
-            const isWip = Boolean((item as any).isWip)
-            const isQuotaBlocked = (isExamQuotaReached || (maxExams > 0 && examCount >= maxExams)) && (isCompetitiveItem || isOtherExamsItem || isExamItem)
-            const isRestricted = !isSuperAdmin && (
-              isQuotaBlocked ||
-              (isCompetitiveItem && !hasCompetitiveAccess) ||
-              (isExamItem && !hasExamAccess) ||
-              (isOtherExamsItem && !hasOtherExamsAccess) ||
-              (isAspirantsItem && !hasAspirantsAccess)
-            )
-            const restrictedMessage = !isSuperAdmin && isQuotaBlocked
-              ? `Exam Limit Reached: Your organization has reached the limit of ${maxExams} exams (${examCount}/${maxExams} used). Contact administrator to increase your exam quota.`
-              : isCompetitiveItem
-              ? "Access Restricted: You do not have permission to create Entrance Exams. Contact administrator."
-              : isOtherExamsItem
-              ? "Access Restricted: You do not have permission to create Other Exams. Contact administrator."
-              : isAspirantsItem
-              ? "Access Restricted: You do not have permission to access the Aspirants section. Contact administrator."
-              : "Access Restricted: You do not have permission to create Exams. Contact administrator."
+            const { active, isWip, isQuotaBlocked, isRestricted, restrictedMessage } =
+              getNavItemMeta(item)
 
             return (
               <div key={item.href} className="relative group">

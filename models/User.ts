@@ -5,9 +5,10 @@ export interface IUser extends Document {
   name: string
   email: string
   password: string
-  role: "super_admin" | "admin" | "institute" | "student"
+  role: "super_admin" | "admin" | "institute" | "department" | "student"
   rollNumber?: string
   instituteId?: mongoose.Types.ObjectId
+  departmentId?: mongoose.Types.ObjectId
   phone?: string
   batch?: string
   totalFees?: number
@@ -26,9 +27,10 @@ const UserSchema = new Schema<IUser>(
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, required: true },
-    role: { type: String, enum: ["super_admin", "admin", "institute", "student"], default: "institute" },
+    role: { type: String, enum: ["super_admin", "admin", "institute", "department", "student"], default: "institute" },
     rollNumber: { type: String, trim: true },
     instituteId: { type: Schema.Types.ObjectId, ref: "Institute" },
+    departmentId: { type: Schema.Types.ObjectId, ref: "Department" },
     phone: { type: String, trim: true, default: "" },
     batch: { type: String, trim: true, default: "" },
     totalFees: { type: Number, default: 0 },
@@ -51,6 +53,7 @@ UserSchema.pre("save", async function () {
 })
 
 UserSchema.index({ role: 1, instituteId: 1, email: 1 })
+UserSchema.index({ role: 1, instituteId: 1, departmentId: 1 })
 UserSchema.index({ role: 1, instituteId: 1, rollNumber: 1 })
 UserSchema.index({ role: 1, rollNumber: 1 })
 
@@ -61,7 +64,7 @@ UserSchema.methods.comparePassword = async function (password: string): Promise<
 // In Next.js dev mode, invalidate cached model if it lacks the latest schema fields
 if (mongoose.models.User) {
   const paths = (mongoose.models.User as any).schema?.paths || {}
-  if (!paths.totalFees || !paths.phone || !paths.batch || !paths.status || !paths.deactivationReason || !paths.examPassword) {
+  if (!paths.totalFees || !paths.phone || !paths.batch || !paths.status || !paths.deactivationReason || !paths.examPassword || !paths.departmentId) {
     delete (mongoose.models as any).User
   }
 }

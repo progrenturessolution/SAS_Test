@@ -106,6 +106,7 @@ export interface IExam extends Document {
   }
   createdBy: string
   instituteId?: mongoose.Types.ObjectId | string
+  departmentId?: mongoose.Types.ObjectId | string
   sharedWith?: string[]
   createdAt: Date
   updatedAt: Date
@@ -205,6 +206,7 @@ const ExamSchema = new Schema<IExam>(
     },
     createdBy: { type: String, required: true, index: true },
     instituteId: { type: Schema.Types.ObjectId, ref: "Institute", index: true },
+    departmentId: { type: Schema.Types.ObjectId, ref: "Department", index: true },
     sharedWith: [{ type: String }],
   },
   { timestamps: true }

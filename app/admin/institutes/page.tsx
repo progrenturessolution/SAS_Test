@@ -37,6 +37,7 @@ import { formatDateDDMMYYYY } from "@/lib/utils"
 interface InstituteLimits {
   maxStudents: number
   maxExams: number
+  maxDepartments?: number
   examTypes: string[]
   customQuestionTypes: string[]
   features: {
@@ -44,6 +45,7 @@ interface InstituteLimits {
     aiProctoring: boolean
     pdfImport: boolean
     aspirantsManagement?: boolean
+    departmentalExams?: boolean
     customLogo?: boolean
     customThemeColor?: boolean
   }
@@ -109,6 +111,7 @@ const ALL_CUSTOM_QUESTION_TYPES = CUSTOM_QUESTION_TYPE_OPTIONS.map((option) => o
 interface InstituteUsage {
   examsCreated: number
   studentsEnrolled: number
+  departmentsCreated?: number
   examLimit: number
   studentLimit: number
   isExamLimitReached: boolean
@@ -119,6 +122,7 @@ interface Institute {
   _id: string
   name: string
   code: string
+  organizationType?: "coaching" | "college"
   email: string
   adminPassword?: string
   phone?: string
@@ -160,6 +164,7 @@ export default function InstitutesManagementPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   // Registration Form state
+  const [formOrgType, setFormOrgType] = useState<"coaching" | "college">("coaching")
   const [formName, setFormName] = useState("")
   const [formCode, setFormCode] = useState("")
   const [formEmail, setFormEmail] = useState("")
@@ -170,6 +175,7 @@ export default function InstitutesManagementPage() {
   const [formContactPerson, setFormContactPerson] = useState("")
   const [formMaxStudents, setFormMaxStudents] = useState(100)
   const [formMaxExams, setFormMaxExams] = useState(20)
+  const [formMaxDepartments, setFormMaxDepartments] = useState(10)
   const [formExamTypes, setFormExamTypes] = useState<string[]>(["COMPETITIVE", "OTHER", "ASPIRANTS"])
   const [formCustomQuestionTypes, setFormCustomQuestionTypes] = useState<string[]>(ALL_CUSTOM_QUESTION_TYPES)
   const [formPdfImport, setFormPdfImport] = useState(true)
@@ -180,6 +186,7 @@ export default function InstitutesManagementPage() {
   const [formError, setFormError] = useState("")
 
   // Edit Organization state
+  const [editOrgType, setEditOrgType] = useState<"coaching" | "college">("coaching")
   const [editName, setEditName] = useState("")
   const [editCode, setEditCode] = useState("")
   const [editEmail, setEditEmail] = useState("")
@@ -189,6 +196,7 @@ export default function InstitutesManagementPage() {
   const [editContactPerson, setEditContactPerson] = useState("")
   const [editMaxStudents, setEditMaxStudents] = useState(100)
   const [editMaxExams, setEditMaxExams] = useState(20)
+  const [editMaxDepartments, setEditMaxDepartments] = useState(10)
   const [editExamTypes, setEditExamTypes] = useState<string[]>([])
   const [editCustomQuestionTypes, setEditCustomQuestionTypes] = useState<string[]>(ALL_CUSTOM_QUESTION_TYPES)
   const [editPdfImport, setEditPdfImport] = useState(true)
@@ -267,13 +275,19 @@ export default function InstitutesManagementPage() {
           phone: formPhone,
           city: formCity,
           contactPerson: formContactPerson,
+          organizationType: formOrgType,
           maxStudents: formMaxStudents,
           maxExams: formMaxExams,
-          examTypes: formExamTypes,
+          maxDepartments: formOrgType === "college" ? formMaxDepartments : undefined,
+          examTypes:
+            formOrgType === "college"
+              ? ["DEPARTMENTAL", ...(formExamTypes.includes("ASPIRANTS") ? ["ASPIRANTS"] : [])]
+              : formExamTypes,
           customQuestionTypes: formCustomQuestionTypes,
           features: {
             pdfImport: true,
             aspirantsManagement: formExamTypes.includes("ASPIRANTS"),
+            departmentalExams: formOrgType === "college",
             customLogo: formCustomLogo,
             customThemeColor: formCustomThemeColor,
           },
@@ -282,10 +296,11 @@ export default function InstitutesManagementPage() {
       })
 
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Failed to register coaching")
+      if (!res.ok) throw new Error(data.error || "Failed to register organization")
 
       setShowRegisterModal(false)
       // Reset form
+      setFormOrgType("coaching")
       setFormName("")
       setFormCode("")
       setFormEmail("")
@@ -296,6 +311,7 @@ export default function InstitutesManagementPage() {
       setFormContactPerson("")
       setFormMaxStudents(100)
       setFormMaxExams(20)
+      setFormMaxDepartments(10)
       setFormExamTypes(["COMPETITIVE", "OTHER", "ASPIRANTS"])
       setFormCustomQuestionTypes(ALL_CUSTOM_QUESTION_TYPES)
       setFormCustomLogo(true)
@@ -312,6 +328,7 @@ export default function InstitutesManagementPage() {
   // Open Edit Organization Modal
   const openEditLimits = (inst: Institute) => {
     setShowEditLimitsModal(inst)
+    setEditOrgType(inst.organizationType === "college" ? "college" : "coaching")
     setEditName(inst.name || "")
     setEditCode(inst.code || "")
     setEditEmail(inst.email || "")
@@ -323,6 +340,7 @@ export default function InstitutesManagementPage() {
     setShowEditPassword(false)
     setEditMaxStudents(inst.limits?.maxStudents ?? 100)
     setEditMaxExams(inst.limits?.maxExams ?? 20)
+    setEditMaxDepartments(inst.limits?.maxDepartments ?? 10)
     setEditExamTypes(normalizeExamTypes(inst.limits?.examTypes ?? [], inst.limits?.features))
     setEditCustomQuestionTypes(inst.limits?.customQuestionTypes ?? ALL_CUSTOM_QUESTION_TYPES)
     setEditPdfImport(true)
@@ -359,7 +377,13 @@ export default function InstitutesManagementPage() {
     setSavingLimits(true)
 
     try {
+      const resolvedExamTypes =
+        editOrgType === "college"
+          ? ["DEPARTMENTAL", ...(editExamTypes.includes("ASPIRANTS") ? ["ASPIRANTS"] : [])]
+          : editExamTypes
+
       const payload: any = {
+        organizationType: editOrgType,
         name: editName.trim(),
         code: editCode.trim().toUpperCase(),
         email: editEmail.trim().toLowerCase(),
@@ -372,13 +396,15 @@ export default function InstitutesManagementPage() {
         limits: {
           maxStudents: editMaxStudents,
           maxExams: editMaxExams,
-          examTypes: editExamTypes,
+          ...(editOrgType === "college" ? { maxDepartments: editMaxDepartments } : {}),
+          examTypes: resolvedExamTypes,
           customQuestionTypes: editCustomQuestionTypes,
           features: {
-            neetJeeGenerator: editExamTypes.includes("COMPETITIVE"),
+            neetJeeGenerator: editOrgType === "coaching" && editExamTypes.includes("COMPETITIVE"),
             aiProctoring: true,
             pdfImport: true,
             aspirantsManagement: editExamTypes.includes("ASPIRANTS"),
+            departmentalExams: editOrgType === "college",
             customLogo: editCustomLogo,
             customThemeColor: editCustomThemeColor,
           },
@@ -407,6 +433,7 @@ export default function InstitutesManagementPage() {
           prev
             ? {
                 ...prev,
+                organizationType: editOrgType,
                 name: editName.trim(),
                 code: editCode.trim().toUpperCase(),
                 email: editEmail.trim().toLowerCase(),
@@ -421,13 +448,15 @@ export default function InstitutesManagementPage() {
                   ...prev.limits,
                   maxStudents: editMaxStudents,
                   maxExams: editMaxExams,
-                  examTypes: editExamTypes,
+                  maxDepartments: editOrgType === "college" ? editMaxDepartments : undefined,
+                  examTypes: resolvedExamTypes,
                   customQuestionTypes: editCustomQuestionTypes,
                   features: {
                     ...prev.limits?.features,
-                    neetJeeGenerator: editExamTypes.includes("COMPETITIVE"),
+                    neetJeeGenerator: editOrgType === "coaching" && editExamTypes.includes("COMPETITIVE"),
                     pdfImport: true,
                     aspirantsManagement: editExamTypes.includes("ASPIRANTS"),
+                    departmentalExams: editOrgType === "college",
                     customLogo: editCustomLogo,
                     customThemeColor: editCustomThemeColor,
                   },
@@ -835,10 +864,19 @@ export default function InstitutesManagementPage() {
                     </div>
                   </div>
 
-                  {/* Second Row: Code, Status & Validity Badges */}
+                  {/* Second Row: Code, Org Type, Status & Validity Badges */}
                   <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md border border-[#324158]/15 bg-[#324158]/5 px-2 py-0.5 font-mono text-[10px] font-bold text-[#324158]">
                       {inst.code}
+                    </span>
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        inst.organizationType === "college"
+                          ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                          : "border-slate-200 bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {inst.organizationType === "college" ? "College" : "Coaching"}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
@@ -865,7 +903,9 @@ export default function InstitutesManagementPage() {
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <div className="flex items-center justify-between">
-                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Aspirants</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                            {inst.organizationType === "college" ? "Students" : "Aspirants"}
+                          </p>
                           <span className="text-[10px] font-semibold text-slate-500">{studentPct}%</span>
                         </div>
                         <p className="mt-0.5 text-sm font-bold text-[#324158]">
@@ -905,17 +945,45 @@ export default function InstitutesManagementPage() {
                       </div>
                     </div>
 
-                    {/* Permissions preview */}
-                    {allowedTypes.length > 0 && (
-                      <div className="mt-3 pt-2.5 border-t border-slate-200/60 flex flex-wrap gap-1">
-                        {allowedTypes.map((t) => (
-                          <span
-                            key={t}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase bg-white border border-slate-200 text-[#324158]"
-                          >
-                            {t === "COMPETITIVE" ? "Competitive" : t === "OTHER" ? "Other Exams" : t === "ASPIRANTS" ? "Aspirants" : "Exam"}
+                    {inst.organizationType === "college" && (
+                      <div className="mt-2.5 flex items-center justify-between rounded-lg bg-white border border-indigo-100 px-2.5 py-1.5 text-[11px]">
+                        <span className="font-semibold text-indigo-700">Departments Created</span>
+                        <span className="font-bold text-[#324158]">
+                          {inst.usage?.departmentsCreated || 0}{" "}
+                          <span className="font-normal text-slate-400">
+                            / {inst.limits?.maxDepartments ?? 10}
                           </span>
-                        ))}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Permissions preview */}
+                    {(inst.organizationType === "college" || allowedTypes.length > 0) && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-200/60 flex flex-wrap gap-1">
+                        {inst.organizationType === "college" ? (
+                          <>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase bg-indigo-50 border border-indigo-200 text-indigo-700">
+                              Departments
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase bg-white border border-slate-200 text-[#324158]">
+                              Departmental Exams
+                            </span>
+                            {allowedTypes.includes("ASPIRANTS") && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase bg-white border border-slate-200 text-[#324158]">
+                                Students
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          allowedTypes.map((t) => (
+                            <span
+                              key={t}
+                              className="px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide uppercase bg-white border border-slate-200 text-[#324158]"
+                            >
+                              {t === "COMPETITIVE" ? "Competitive" : t === "OTHER" ? "Other Exams" : t === "ASPIRANTS" ? "Aspirants" : "Exam"}
+                            </span>
+                          ))
+                        )}
                       </div>
                     )}
                   </div>
@@ -1358,9 +1426,11 @@ export default function InstitutesManagementPage() {
                   <Building2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-[#324158]">Register Coaching Institute</h3>
+                  <h3 className="text-sm font-bold text-[#324158]">
+                    {formOrgType === "college" ? "Register College" : "Register Coaching Institute"}
+                  </h3>
                   <p className="text-[11px] text-gray-400">
-                    Create an isolated tenant account with customized aspirant & exam limits.
+                    Create an isolated organization account with customized department, student &amp; exam limits.
                   </p>
                 </div>
               </div>
@@ -1380,14 +1450,66 @@ export default function InstitutesManagementPage() {
                 </div>
               )}
 
+              {/* Organization Type Selector */}
+              <div>
+                <span className="font-bold text-gray-700 block mb-1.5">Organization Type *</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormOrgType("coaching")
+                      setFormMaxStudents(100)
+                      setFormMaxExams(20)
+                      setFormExamTypes(["COMPETITIVE", "OTHER", "ASPIRANTS"])
+                    }}
+                    className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                      formOrgType === "coaching"
+                        ? "border-[#2D3A4A] bg-[#2D3A4A]/5 shadow-xs"
+                        : "border-gray-200 bg-white hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-[#324158] block">Coaching Institute</span>
+                    <span className="text-[11px] text-gray-500 block mt-0.5">
+                      Entrance Exams (NEET/JEE), Other Exams, Aspirants &amp; Standard Exams
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormOrgType("college")
+                      setFormMaxDepartments(10)
+                      setFormMaxStudents(500)
+                      setFormMaxExams(100)
+                      setFormExamTypes(["ASPIRANTS"])
+                    }}
+                    className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                      formOrgType === "college"
+                        ? "border-indigo-600 bg-indigo-50/70 shadow-xs"
+                        : "border-gray-200 bg-white hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-indigo-800 block">College / University</span>
+                    <span className="text-[11px] text-gray-500 block mt-0.5">
+                      Multi-Department portal, direct /department/login HOD access &amp; Departmental Exams
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               {/* Basic Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-gray-700 block mb-1">Institute Name *</label>
+                  <label className="font-bold text-gray-700 block mb-1">
+                    {formOrgType === "college" ? "College Name *" : "Institute Name *"}
+                  </label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Apex Science Academy"
+                    placeholder={
+                      formOrgType === "college"
+                        ? "e.g. COEP Technological University"
+                        : "e.g. Apex Science Academy"
+                    }
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:outline-none focus:border-[#2D3A4A]"
@@ -1490,10 +1612,27 @@ export default function InstitutesManagementPage() {
                   Quota Limits & Access Configuration
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={`grid grid-cols-1 gap-3 ${formOrgType === "college" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  {formOrgType === "college" && (
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">
+                        Max Departments
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        value={formMaxDepartments}
+                        onChange={(e) => setFormMaxDepartments(Number(e.target.value))}
+                        className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white focus:outline-none focus:border-[#2D3A4A]"
+                      />
+                      <span className="text-[10px] text-gray-400">Departments College can add</span>
+                    </div>
+                  )}
+
                   <div>
                     <label className="font-semibold text-gray-700 block mb-1">
-                      Max Aspirant Limit
+                      {formOrgType === "college" ? "Max Students Limit" : "Max Aspirant Limit"}
                     </label>
                     <input
                       type="number"
@@ -1503,7 +1642,9 @@ export default function InstitutesManagementPage() {
                       onChange={(e) => setFormMaxStudents(Number(e.target.value))}
                       className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white focus:outline-none focus:border-[#2D3A4A]"
                     />
-                    <span className="text-[10px] text-gray-400">Total aspirants permitted in tests</span>
+                    <span className="text-[10px] text-gray-400">
+                      {formOrgType === "college" ? "Total students across departments" : "Total aspirants permitted in tests"}
+                    </span>
                   </div>
 
                   <div>
@@ -1518,7 +1659,9 @@ export default function InstitutesManagementPage() {
                       onChange={(e) => setFormMaxExams(Number(e.target.value))}
                       className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white focus:outline-none focus:border-[#2D3A4A]"
                     />
-                    <span className="text-[10px] text-gray-400">Total exams coaching can create</span>
+                    <span className="text-[10px] text-gray-400">
+                      {formOrgType === "college" ? "Total exams across college departments" : "Total exams coaching can create"}
+                    </span>
                   </div>
                 </div>
 
@@ -1526,38 +1669,65 @@ export default function InstitutesManagementPage() {
                   <span className="font-semibold text-gray-700 block mb-1.5">
                     Allowed Access &amp; Features
                   </span>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    {EXAM_ACCESS_OPTIONS.map((option) => {
-                      const isChecked = formExamTypes.includes(option.value)
-                      return (
-                        <label
-                          key={option.value}
-                          className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
-                            isChecked
-                              ? "border-[#2D3A4A] bg-[#2D3A4A]/5 shadow-xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={(e) =>
-                              setFormExamTypes((current) =>
-                                e.target.checked
-                                  ? [...current, option.value]
-                                  : current.filter((value) => value !== option.value)
-                              )
-                            }
-                            className="mt-0.5 rounded text-[#324158]"
-                          />
-                          <div className="flex-1">
-                            <span className="text-xs font-semibold text-gray-800 block">{option.label}</span>
-                            <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">{option.description}</span>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
+                  {formOrgType === "college" ? (
+                    <div className="space-y-2.5">
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-[11px] text-indigo-900">
+                        <strong className="block text-xs">College Mode Active</strong>
+                        <span>
+                          College Admins manage Departments, Students &amp; Results. Department coordinators sign in directly at <code>/department/login</code> to create Exams and Departmental Exams (Entrance &amp; Other Exams remain hidden).
+                        </span>
+                      </div>
+                      <label className="flex items-start gap-3 rounded-xl border border-[#2D3A4A] bg-[#2D3A4A]/5 p-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formExamTypes.includes("ASPIRANTS")}
+                          onChange={(e) =>
+                            setFormExamTypes(e.target.checked ? ["ASPIRANTS"] : [])
+                          }
+                          className="mt-0.5 rounded text-[#324158]"
+                        />
+                        <div className="flex-1">
+                          <span className="text-xs font-semibold text-gray-800 block">Student Management &amp; Enrollment</span>
+                          <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
+                            Allow College &amp; Departments to enroll students individually or via Excel bulk upload
+                          </span>
+                        </div>
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      {EXAM_ACCESS_OPTIONS.map((option) => {
+                        const isChecked = formExamTypes.includes(option.value)
+                        return (
+                          <label
+                            key={option.value}
+                            className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
+                              isChecked
+                                ? "border-[#2D3A4A] bg-[#2D3A4A]/5 shadow-xs"
+                                : "border-gray-200 bg-white hover:bg-gray-50"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={(e) =>
+                                setFormExamTypes((current) =>
+                                  e.target.checked
+                                    ? [...current, option.value]
+                                    : current.filter((value) => value !== option.value)
+                                )
+                              }
+                              className="mt-0.5 rounded text-[#324158]"
+                            />
+                            <div className="flex-1">
+                              <span className="text-xs font-semibold text-gray-800 block">{option.label}</span>
+                              <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">{option.description}</span>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
 
                   {/* Settings Customization Permissions (Logo & Theme Color) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5">
@@ -1627,7 +1797,13 @@ export default function InstitutesManagementPage() {
                   className="px-5 py-2 rounded-lg bg-[#2D3A4A] hover:bg-[#1e2a38] text-white font-medium shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{submitting ? "Registering..." : "Register Coaching Institute"}</span>
+                  <span>
+                    {submitting
+                      ? "Registering..."
+                      : formOrgType === "college"
+                        ? "Register College"
+                        : "Register Coaching Institute"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1823,13 +1999,44 @@ export default function InstitutesManagementPage() {
 
               {/* ── 5. Quota Limits ── */}
               <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-                <span className="font-bold text-[#324158] block">
-                  Quota Limits & Access Configuration
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#324158] block">
+                    Quota Limits & Access Configuration
+                  </span>
+                  <select
+                    value={editOrgType}
+                    onChange={(e) => {
+                      const next = e.target.value === "college" ? "college" : "coaching"
+                      setEditOrgType(next)
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-semibold text-[#324158]"
+                  >
+                    <option value="coaching">Type: Coaching Institute</option>
+                    <option value="college">Type: College</option>
+                  </select>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={`grid grid-cols-1 gap-3 ${editOrgType === "college" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  {editOrgType === "college" && (
+                    <div>
+                      <label className="font-semibold text-gray-700 block mb-1">Max Departments</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={editMaxDepartments}
+                        onChange={(e) => setEditMaxDepartments(Number(e.target.value))}
+                        className="w-full px-3 py-2 rounded-lg border border-gray-200 bg-white focus:outline-none focus:border-[#324158]"
+                      />
+                      <span className="text-[10px] text-gray-400">
+                        Currently: {showEditLimitsModal.usage?.departmentsCreated || 0} created
+                      </span>
+                    </div>
+                  )}
+
                   <div>
-                    <label className="font-semibold text-gray-700 block mb-1">Max Aspirant Quota</label>
+                    <label className="font-semibold text-gray-700 block mb-1">
+                      {editOrgType === "college" ? "Max Students Quota" : "Max Aspirant Quota"}
+                    </label>
                     <input
                       type="number"
                       min={1}
@@ -1862,42 +2069,70 @@ export default function InstitutesManagementPage() {
                   <label className="font-semibold text-gray-700 block mb-1.5">
                     Allowed Access &amp; Features
                   </label>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    {EXAM_ACCESS_OPTIONS.map((option) => {
-                      const isChecked = editExamTypes.includes(option.value)
-                      return (
-                        <label
-                          key={option.value}
-                          className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
-                            isChecked
-                              ? "border-[#324158] bg-[#324158]/5 shadow-xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={(e) =>
-                              setEditExamTypes((current) =>
-                                e.target.checked
-                                  ? [...current, option.value]
-                                  : current.filter((value) => value !== option.value)
-                              )
-                            }
-                            className="mt-0.5 rounded text-[#324158]"
-                          />
-                          <div className="flex-1">
-                            <span className="text-xs font-semibold text-gray-800 block">
-                              {option.label}
-                            </span>
-                            <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
-                              {option.description}
-                            </span>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
+                  {editOrgType === "college" ? (
+                    <div className="space-y-2.5">
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-[11px] text-indigo-900">
+                        Departments, Direct <code>/department/login</code> &amp; Departmental Exams enabled (NEET/JEE &amp; Other Exams disabled for colleges).
+                      </div>
+                      <label className="flex items-start gap-3 rounded-xl border border-[#324158] bg-[#324158]/5 p-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editExamTypes.includes("ASPIRANTS")}
+                          onChange={(e) =>
+                            setEditExamTypes((curr) =>
+                              e.target.checked
+                                ? Array.from(new Set([...curr, "ASPIRANTS"]))
+                                : curr.filter((v) => v !== "ASPIRANTS")
+                            )
+                          }
+                          className="mt-0.5 rounded text-[#324158]"
+                        />
+                        <div className="flex-1">
+                          <span className="text-xs font-semibold text-gray-800 block">Student Management</span>
+                          <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
+                            Allow College &amp; Departments to enroll students
+                          </span>
+                        </div>
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      {EXAM_ACCESS_OPTIONS.map((option) => {
+                        const isChecked = editExamTypes.includes(option.value)
+                        return (
+                          <label
+                            key={option.value}
+                            className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
+                              isChecked
+                                ? "border-[#324158] bg-[#324158]/5 shadow-xs"
+                                : "border-gray-200 bg-white hover:bg-gray-50"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={(e) =>
+                                setEditExamTypes((current) =>
+                                  e.target.checked
+                                    ? [...current, option.value]
+                                    : current.filter((value) => value !== option.value)
+                                )
+                              }
+                              className="mt-0.5 rounded text-[#324158]"
+                            />
+                            <div className="flex-1">
+                              <span className="text-xs font-semibold text-gray-800 block">
+                                {option.label}
+                              </span>
+                              <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
+                                {option.description}
+                              </span>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
 
                   {/* Settings Customization Permissions (Logo & Theme Color) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2.5">

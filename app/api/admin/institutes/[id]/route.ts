@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
 import Exam from "@/models/Exam"
 import Attempt from "@/models/Attempt"
@@ -100,6 +101,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (body.address !== undefined) institute.address = body.address ? body.address.trim() : ""
     if (body.contactPerson !== undefined) institute.contactPerson = body.contactPerson ? body.contactPerson.trim() : ""
     if (body.status !== undefined) institute.status = body.status
+    if (body.organizationType === "college" || body.organizationType === "coaching") {
+      institute.organizationType = body.organizationType
+    }
 
     if (body.validUntil !== undefined) {
       institute.validUntil = body.validUntil ? new Date(body.validUntil) : undefined
@@ -172,17 +176,28 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
           ? Boolean(body.limits.features.customThemeColor)
           : institute.limits.features?.customThemeColor ?? true
 
+      const isCollege = institute.organizationType === "college"
       institute.limits = {
         maxStudents: Number(body.limits.maxStudents ?? institute.limits.maxStudents),
         maxExams: Number(body.limits.maxExams ?? institute.limits.maxExams),
-        examTypes: finalExamTypes,
+        maxDepartments:
+          body.limits.maxDepartments !== undefined
+            ? Math.max(1, Number(body.limits.maxDepartments) || 10)
+            : institute.limits.maxDepartments ?? 10,
+        examTypes: isCollege ? finalExamTypes.filter((t) => ["EXAM", "CUSTOM", "ASPIRANTS"].includes(t)) : finalExamTypes,
         customQuestionTypes: Array.isArray(body.limits.customQuestionTypes) && body.limits.customQuestionTypes.length > 0
           ? body.limits.customQuestionTypes
           : institute.limits.customQuestionTypes,
         features: {
-          neetJeeGenerator: hasComp,
+          neetJeeGenerator: isCollege ? false : hasComp,
           aiProctoring: body.limits.features?.aiProctoring ?? institute.limits.features?.aiProctoring ?? true,
           pdfImport: true, // Always allowed
+          departmentalExams:
+            body.limits.features?.departmentalExams !== undefined
+              ? Boolean(body.limits.features.departmentalExams)
+              : isCollege
+              ? institute.limits.features?.departmentalExams ?? true
+              : false,
           aspirantsManagement: hasAspirants,
           customLogo: customLogoAllowed,
           customThemeColor: customThemeColorAllowed,
@@ -192,7 +207,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     await institute.save()
 
-    return NextResponse.json({ ok: true, message: "Institute updated successfully", institute })
+    return NextResponse.json({ ok: true, message: "Organization updated successfully", institute })
   } catch (error: any) {
     console.error("Update institute error:", error)
     return NextResponse.json({ error: error.message || "Failed to update institute" }, { status: 500 })
@@ -272,21 +287,25 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       attemptConditions.push({ studentEmail: { $in: emailRegexes } })
     }
 
-    // 4. Cascade delete attempts, exams, users, and the institute itself
+    // 4. Cascade delete attempts, exams, departments, users, and the institute itself
     const deletedAttempts = attemptConditions.length > 0
       ? await Attempt.deleteMany({ $or: attemptConditions })
       : { deletedCount: 0 }
 
     const deletedExams = await Exam.deleteMany({ $or: examConditions })
+    const deletedDepartments = await Department.deleteMany({
+      $or: [{ instituteId: instId }, { instituteId: instIdStr }, { instituteId: id }],
+    })
     const deletedUsers = await User.deleteMany({ $or: userConditions })
 
     await Institute.findByIdAndDelete(id)
 
     return NextResponse.json({
       ok: true,
-      message: "Institute and all associated records (exams, attempts, students, admin) deleted successfully",
+      message: "Organization and all associated records (departments, exams, attempts, students, admin) deleted successfully",
       deleted: {
         students: studentCount,
+        departments: deletedDepartments.deletedCount,
         users: deletedUsers.deletedCount,
         exams: deletedExams.deletedCount,
         attempts: deletedAttempts.deletedCount,

@@ -14,6 +14,10 @@ interface AdminShellProps {
   instituteId?: string
   instituteName?: string
   instituteCode?: string
+  organizationType?: "coaching" | "college"
+  departmentId?: string
+  departmentName?: string
+  departmentCode?: string
 }
 
 const AUTH_FREE_PATHS = ["/admin/login", "/admin/register"]
@@ -28,6 +32,10 @@ export default function AdminShell({
   instituteId,
   instituteName,
   instituteCode,
+  organizationType,
+  departmentId,
+  departmentName,
+  departmentCode,
 }: AdminShellProps) {
   const pathname = usePathname() || ""
   const isAuthPage = AUTH_FREE_PATHS.some(
@@ -49,6 +57,10 @@ export default function AdminShell({
             instituteId={instituteId}
             instituteName={instituteName}
             instituteCode={instituteCode}
+            organizationType={organizationType}
+            departmentId={departmentId}
+            departmentName={departmentName}
+            departmentCode={departmentCode}
             initialThemeColor={themeColor}
           />
         </div>

@@ -4,6 +4,7 @@ import Attempt from "@/models/Attempt"
 import Exam from "@/models/Exam"
 import { getSession } from "@/lib/auth"
 import { evaluateObjectiveAnswer } from "@/lib/ai/questionEvaluation"
+import { isDepartmentSession } from "@/lib/tenantScope"
 
 function normalizeOptionToken(val: string): string {
   return val
@@ -114,7 +115,7 @@ export async function GET(
     const session = await getSession(req)
     const canReview =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canReview) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -132,6 +133,9 @@ export async function GET(
         exam?.createdBy?.toString?.() === session.id
       if (!ownsExam) {
         return NextResponse.json({ error: "Result does not belong to this organization." }, { status: 403 })
+      }
+      if (isDepartmentSession(session) && exam?.departmentId?.toString?.() !== session.departmentId) {
+        return NextResponse.json({ error: "Result does not belong to your department." }, { status: 403 })
       }
     }
     
@@ -192,7 +196,7 @@ export async function PATCH(
     const session = await getSession(req)
     const canGrade =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canGrade) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -215,6 +219,9 @@ export async function PATCH(
         examDoc?.createdBy?.toString?.() === session.id
       if (!ownsExam) {
         return NextResponse.json({ error: "Result does not belong to this organization." }, { status: 403 })
+      }
+      if (isDepartmentSession(session) && examDoc?.departmentId?.toString?.() !== session.departmentId) {
+        return NextResponse.json({ error: "Result does not belong to your department." }, { status: 403 })
       }
     }
 

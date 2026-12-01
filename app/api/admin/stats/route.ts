@@ -4,15 +4,23 @@ import connectDB from "@/lib/mongodb"
 import Exam from "@/models/Exam"
 import Attempt from "@/models/Attempt"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
+import {
+  buildScopedExamQuery,
+  buildScopedStudentQuery,
+  isDepartmentSession,
+  isSuperAdminSession,
+  normalizeOrganizationType,
+} from "@/lib/tenantScope"
 
 // GET /api/admin/stats
 export async function GET(req: Request) {
   const session = await getSession(req)
-  const canViewStats = session && (
-    ["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
-    Boolean(session.instituteId)
-  )
+  const canViewStats =
+    session &&
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+      Boolean(session.instituteId))
   if (!canViewStats) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -24,7 +32,7 @@ export async function GET(req: Request) {
     thisMonth.setHours(0, 0, 0, 0)
 
     // Case 1: Super Admin (Platform Admin)
-    if ((session.role === "super_admin" || session.role === "admin") && !session.instituteId) {
+    if (isSuperAdminSession(session)) {
       const [
         totalInstitutes,
         activeInstitutes,
@@ -55,28 +63,33 @@ export async function GET(req: Request) {
       })
     }
 
-    // Case 2: Coaching Organization Admin
-    let institute: any = null
-    const query: any = session.instituteId
-      ? { $or: [{ instituteId: session.instituteId }, { createdBy: session.id }] }
-      : { $or: [{ createdBy: session.id }, { sharedWith: session.email }] }
+    // Case 2: Coaching Institute / College Admin / Department Coordinator
+    const isDept = isDepartmentSession(session)
+    const examScopeQuery = buildScopedExamQuery(session)
+    const studentScopeQuery = buildScopedStudentQuery(session)
 
-    const [instituteDoc, accessibleExams] = await Promise.all([
+    const [instituteDoc, accessibleExams, enrolledUsersCount, departmentDoc] = await Promise.all([
       session.instituteId
         ? Institute.findById(session.instituteId)
-            .select("name code status validUntil limits")
+            .select("name code status validUntil limits organizationType")
             .lean()
         : Promise.resolve(null),
-      Exam.find(query, "_id status createdAt sections.questions._id").lean(),
+      Exam.find(examScopeQuery, "_id status createdAt departmentId sections.questions._id").lean(),
+      User.countDocuments(studentScopeQuery),
+      isDept && session.departmentId
+        ? Department.findById(session.departmentId).select("name code status limits").lean()
+        : Promise.resolve(null),
     ])
-    institute = instituteDoc
 
-    const examIds = accessibleExams.map((ex) => ex._id)
+    const institute: any = instituteDoc
+    const organizationType = normalizeOrganizationType(institute?.organizationType || session.organizationType)
+    const isCollegeAdmin = organizationType === "college" && !isDept
 
+    const examIds = accessibleExams.map((ex: any) => ex._id)
     const totalExams = accessibleExams.length
-    const activeExams = accessibleExams.filter((e) => e.status === "active").length
+    const activeExams = accessibleExams.filter((e: any) => e.status === "active").length
 
-    const totalQuestions = accessibleExams.reduce((sum, exam) => {
+    const totalQuestions = accessibleExams.reduce((sum: number, exam: any) => {
       return (
         sum +
         (exam.sections || []).reduce(
@@ -87,7 +100,7 @@ export async function GET(req: Request) {
     }, 0)
 
     const examsThisMonth = accessibleExams.filter(
-      (e) => e.createdAt && new Date(e.createdAt) >= thisMonth
+      (e: any) => e.createdAt && new Date(e.createdAt) >= thisMonth
     ).length
 
     let distinctStudents = 0
@@ -105,24 +118,57 @@ export async function GET(req: Request) {
       studentsThisMonth = monthEmails.length
     }
 
+    let totalDepartments = 0
+    let activeDepartments = 0
+    if (isCollegeAdmin && session.instituteId) {
+      const [dTotal, dActive] = await Promise.all([
+        Department.countDocuments({ instituteId: session.instituteId }),
+        Department.countDocuments({ instituteId: session.instituteId, status: "active" }),
+      ])
+      totalDepartments = dTotal
+      activeDepartments = dActive
+    }
+
     return NextResponse.json({
       isSuperAdmin: false,
+      organizationType,
+      isCollegeAdmin,
+      isDepartment: isDept,
+      department: departmentDoc
+        ? {
+            id: String((departmentDoc as any)._id),
+            name: (departmentDoc as any).name,
+            code: (departmentDoc as any).code,
+            status: (departmentDoc as any).status,
+          }
+        : isDept && session.departmentId
+        ? {
+            id: session.departmentId,
+            name: session.departmentName,
+            code: session.departmentCode,
+          }
+        : null,
       institute: institute
         ? {
             id: institute._id,
             name: institute.name,
             code: institute.code,
+            organizationType,
             status: institute.status,
             validUntil: institute.validUntil ? new Date(institute.validUntil).toISOString() : null,
             maxStudents: institute.limits?.maxStudents ?? 100,
             maxExams: institute.limits?.maxExams ?? 20,
+            maxDepartments: institute.limits?.maxDepartments ?? 10,
             features: institute.limits?.features,
           }
         : null,
+      totalDepartments,
+      activeDepartments,
       totalExams,
       activeExams,
       totalQuestions,
-      studentsEnrolled: distinctStudents || attemptsCount,
+      studentsEnrolled: Math.max(enrolledUsersCount, distinctStudents) || attemptsCount,
+      registeredStudentsCount: enrolledUsersCount,
       totalAttempts: attemptsCount,
       examsThisMonth,
       studentsThisMonth,

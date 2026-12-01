@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
+import { canManageExamsSession } from "@/lib/tenantScope"
 import { robustJsonParse } from "@/lib/jsonRepair"
 import { generateContentWithKeyRotation, getGeminiApiKeys } from "@/lib/gemini"
 import {
@@ -30,8 +31,9 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     const canGenerateCoding =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
-        Boolean(session.instituteId))
+      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+        Boolean(session.instituteId)) &&
+      canManageExamsSession(session)
     if (!canGenerateCoding) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

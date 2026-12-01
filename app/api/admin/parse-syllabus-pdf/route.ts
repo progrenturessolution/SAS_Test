@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   try {
     const session = await getSession(req)
     const canParsePdf = session && (
-      ["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+      ["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId)
     )
     if (!canParsePdf) {

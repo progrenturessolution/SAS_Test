@@ -142,7 +142,7 @@ export default function ExamsListPage() {
   const totalQ = (e: Exam) => e.sections?.reduce((s, sec) => s + (sec.questions?.length || 0), 0) || 0
 
   const sectionCounts = useMemo(() => {
-    const counts = { all: exams.length, exam: 0, entrance: 0, other: 0 }
+    const counts = { all: exams.length, exam: 0, entrance: 0, other: 0, departmental: 0 }
     for (const e of exams) {
       counts[getExamSectionSource(e)] += 1
     }
@@ -177,6 +177,7 @@ export default function ExamsListPage() {
   }, [exams, filter, sectionFilter, search])
 
   const sectionBadgeClass = (source: ExamSectionSource) => {
+    if (source === "departmental") return "bg-emerald-50 text-emerald-700 border border-emerald-200"
     if (source === "entrance") return "bg-indigo-50 text-indigo-700 border border-indigo-200"
     if (source === "other") return "bg-purple-50 text-purple-700 border border-purple-200"
     return "bg-slate-100 text-slate-700 border border-slate-200"
@@ -326,8 +327,15 @@ export default function ExamsListPage() {
             [
               { id: "all", label: "All Sections", count: sectionCounts.all },
               { id: "exam", label: "Exam Section", count: sectionCounts.exam },
-              { id: "entrance", label: "Entrance Exam", count: sectionCounts.entrance },
-              { id: "other", label: "Other Exams", count: sectionCounts.other },
+              ...(sectionCounts.departmental > 0
+                ? [{ id: "departmental" as const, label: "Departmental Exams", count: sectionCounts.departmental }]
+                : []),
+              ...(hasCompetitiveAccess
+                ? [{ id: "entrance" as const, label: "Entrance Exam", count: sectionCounts.entrance }]
+                : []),
+              ...(hasOtherExamsAccess
+                ? [{ id: "other" as const, label: "Other Exams", count: sectionCounts.other }]
+                : []),
             ] as const
           ).map((sec) => {
             const active = sectionFilter === sec.id

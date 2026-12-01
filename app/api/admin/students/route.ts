@@ -1,25 +1,42 @@
 import { NextResponse } from "next/server"
 import bcrypt from "bcryptjs"
+import mongoose from "mongoose"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Attempt from "@/models/Attempt"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
+import {
+  buildScopedStudentQuery,
+  isDepartmentSession,
+  normalizeOrganizationType,
+} from "@/lib/tenantScope"
 
-// POST /api/admin/students - Add a student to the signed-in institute
+// POST /api/admin/students - Add a student to the signed-in institute or department
 export async function POST(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
-    return NextResponse.json({ error: "Only an institute admin can add aspirants." }, { status: 403 })
+    return NextResponse.json({ error: "Only an authorized administrator can add students." }, { status: 403 })
   }
 
   try {
     const body = await req.json()
-    const { name, email, rollNumber, password, phone, batch, totalFees, completedFees } = body
+    const {
+      name,
+      email,
+      rollNumber,
+      password,
+      phone,
+      batch,
+      departmentId: bodyDepartmentId,
+      totalFees,
+      completedFees,
+    } = body
     const cleanName = String(name || "").trim()
     const cleanEmail = String(email || "").trim().toLowerCase()
     const cleanRollNumber = String(rollNumber || "").trim()
@@ -46,18 +63,64 @@ export async function POST(req: Request) {
       if (activeInst) instituteId = activeInst._id.toString()
     }
 
+    let resolvedDepartmentId: string | undefined = isDepartmentSession(session)
+      ? session.departmentId
+      : bodyDepartmentId && mongoose.Types.ObjectId.isValid(String(bodyDepartmentId))
+      ? String(bodyDepartmentId)
+      : undefined
+
+    let deptDoc: any = null
     if (instituteId) {
-      const institute = await Institute.findById(instituteId).select("limits status").lean()
+      const institute = (await Institute.findById(instituteId)
+        .select("limits status organizationType")
+        .lean()) as any
       if (institute && institute.status !== "active") {
-        return NextResponse.json({ error: "Your institute account is not active." }, { status: 403 })
+        return NextResponse.json({ error: "Your organization account is not active." }, { status: 403 })
       }
       if (institute) {
-        if (session.role === "institute" && institute.limits?.features?.aspirantsManagement === false) {
-          return NextResponse.json({ error: "Access Restricted: Aspirants module is disabled for your organization." }, { status: 403 })
+        if (
+          (session.role === "institute" || session.role === "department") &&
+          institute.limits?.features?.aspirantsManagement === false
+        ) {
+          return NextResponse.json(
+            { error: "Access Restricted: Students module is disabled for your organization." },
+            { status: 403 }
+          )
         }
         const studentCount = await User.countDocuments({ instituteId, role: "student" })
         if (studentCount >= (institute.limits?.maxStudents ?? 200)) {
-          return NextResponse.json({ error: "Aspirant limit reached. Please contact platform admin." }, { status: 403 })
+          return NextResponse.json({ error: "Student limit reached. Please contact platform admin." }, { status: 403 })
+        }
+        if (
+          normalizeOrganizationType(institute.organizationType) === "college" &&
+          isDepartmentSession(session) &&
+          !resolvedDepartmentId
+        ) {
+          return NextResponse.json({ error: "Department ID is missing from your session." }, { status: 403 })
+        }
+      }
+    }
+
+    if (resolvedDepartmentId) {
+      deptDoc = await Department.findById(resolvedDepartmentId).select("name code status instituteId limits").lean()
+      if (!deptDoc || (instituteId && String(deptDoc.instituteId) !== String(instituteId))) {
+        return NextResponse.json({ error: "Selected department does not belong to this college." }, { status: 400 })
+      }
+      if (deptDoc.status === "suspended") {
+        return NextResponse.json({ error: "This department is currently suspended." }, { status: 403 })
+      }
+      const deptMaxStudents = Number(deptDoc.limits?.maxStudents || 0)
+      if (deptMaxStudents > 0) {
+        const deptStudentCount = await User.countDocuments({
+          instituteId,
+          departmentId: resolvedDepartmentId,
+          role: "student",
+        })
+        if (deptStudentCount >= deptMaxStudents) {
+          return NextResponse.json(
+            { error: `Department student limit reached (${deptStudentCount}/${deptMaxStudents}).` },
+            { status: 403 }
+          )
         }
       }
     }
@@ -72,9 +135,9 @@ export async function POST(req: Request) {
     const existing = await User.findOne(collisionQuery)
     if (existing) {
       if (existing.email === cleanEmail) {
-        return NextResponse.json({ error: "An aspirant with this email is already registered." }, { status: 409 })
+        return NextResponse.json({ error: "A student with this email is already registered." }, { status: 409 })
       }
-      return NextResponse.json({ error: "Roll number is already in use at this institute." }, { status: 409 })
+      return NextResponse.json({ error: "Roll number is already in use at this organization." }, { status: 409 })
     }
 
     const student = await User.create({
@@ -84,6 +147,7 @@ export async function POST(req: Request) {
       role: "student",
       rollNumber: cleanRollNumber,
       instituteId: instituteId || undefined,
+      departmentId: resolvedDepartmentId || undefined,
       phone: cleanPhone,
       batch: cleanBatch,
       totalFees: parsedTotalFees,
@@ -95,11 +159,11 @@ export async function POST(req: Request) {
       examPassword: String(password).trim(),
     })
 
-    // Explicit update to guarantee all fields are persisted in MongoDB
     await User.updateOne(
       { _id: student._id },
       {
         $set: {
+          departmentId: resolvedDepartmentId || undefined,
           phone: cleanPhone,
           batch: cleanBatch,
           totalFees: parsedTotalFees,
@@ -123,6 +187,9 @@ export async function POST(req: Request) {
           rollNumber: cleanRollNumber,
           phone: cleanPhone,
           batch: cleanBatch,
+          departmentId: resolvedDepartmentId || undefined,
+          departmentName: deptDoc?.name || undefined,
+          departmentCode: deptDoc?.code || undefined,
           totalFees: parsedTotalFees,
           completedFees: parsedCompletedFees,
           pendingFees: calculatedPendingFees,
@@ -145,43 +212,53 @@ export async function GET(req: Request) {
   const session = await getSession(req)
   const canViewStudents =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canViewStudents) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {
     await connectDB()
+    const { searchParams } = new URL(req.url)
+    const departmentFilter = searchParams.get("departmentId")
 
     if (session.instituteId && session.role !== "super_admin") {
       const institute = await Institute.findById(session.instituteId).select("limits status").lean()
       if (institute && institute.limits?.features?.aspirantsManagement === false) {
-        return NextResponse.json({ error: "Access Restricted: Aspirants module is disabled for your organization.", students: [] }, { status: 403 })
+        return NextResponse.json(
+          { error: "Access Restricted: Students module is disabled for your organization.", students: [] },
+          { status: 403 }
+        )
       }
     }
 
-    const filter: any = { role: "student" }
-    if (session.instituteId) {
-      filter.instituteId = session.instituteId
-    }
+    const filter = buildScopedStudentQuery(session, { filterDepartmentId: departmentFilter })
+    const students = await User.find(filter).sort({ createdAt: -1 }).lean()
 
-    const students = await User.find(filter)
-      .sort({ createdAt: -1 })
-      .lean()
+    const deptIds = [
+      ...new Set(
+        students.map((s: any) => (s.departmentId ? String(s.departmentId) : "")).filter(Boolean)
+      ),
+    ]
+    const depts =
+      deptIds.length > 0 ? await Department.find({ _id: { $in: deptIds } }, "name code").lean() : []
+    const deptMap = Object.fromEntries(depts.map((d: any) => [String(d._id), d]))
 
     const studentEmails = students.map((s) => s.email).filter(Boolean)
-
-    const attempts = await Attempt.aggregate([
-      { $match: { studentEmail: { $in: studentEmails } } },
-      {
-        $group: {
-          _id: "$studentEmail",
-          totalAttempts: { $sum: 1 },
-          lastAttempt: { $max: "$startedAt" },
-          avgPercentage: { $avg: "$percentage" },
-        },
-      },
-    ])
+    const attempts =
+      studentEmails.length > 0
+        ? await Attempt.aggregate([
+            { $match: { studentEmail: { $in: studentEmails } } },
+            {
+              $group: {
+                _id: "$studentEmail",
+                totalAttempts: { $sum: 1 },
+                lastAttempt: { $max: "$startedAt" },
+                avgPercentage: { $avg: "$percentage" },
+              },
+            },
+          ])
+        : []
     const attemptMap = new Map(attempts.map((a) => [a._id, a]))
 
     return NextResponse.json({
@@ -202,6 +279,9 @@ export async function GET(req: Request) {
             ? s.password
             : "")
 
+        const dId = s.departmentId ? String(s.departmentId) : ""
+        const dept = dId ? deptMap[dId] : null
+
         return {
           _id: s._id.toString(),
           studentName: s.name,
@@ -209,6 +289,9 @@ export async function GET(req: Request) {
           rollNumber: s.rollNumber || "",
           phone: s.phone || "",
           batch: s.batch || "",
+          departmentId: dId || undefined,
+          departmentName: dept?.name || undefined,
+          departmentCode: dept?.code || undefined,
           totalFees,
           completedFees,
           pendingFees,
@@ -229,43 +312,61 @@ export async function GET(req: Request) {
   }
 }
 
-// PUT /api/admin/students - Edit student details, fees, or toggle status
+// PUT /api/admin/students - Edit student details, fees, department, or toggle status
 export async function PUT(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
-    return NextResponse.json({ error: "Only an institute admin can edit aspirants." }, { status: 403 })
+    return NextResponse.json({ error: "Only an authorized administrator can edit students." }, { status: 403 })
   }
 
   try {
     const body = await req.json()
-    const { id, name, email, rollNumber, password, phone, batch, totalFees, completedFees, action, status, deactivationReason } = body
+    const {
+      id,
+      name,
+      email,
+      rollNumber,
+      password,
+      phone,
+      batch,
+      departmentId: bodyDepartmentId,
+      totalFees,
+      completedFees,
+      action,
+      status,
+      deactivationReason,
+    } = body
 
     if (!id && !email) {
-      return NextResponse.json({ error: "Aspirant ID or email is required." }, { status: 400 })
+      return NextResponse.json({ error: "Student ID or email is required." }, { status: 400 })
     }
 
     await connectDB()
 
-    const query: any = id ? { _id: id, role: "student" } : { email: String(email).toLowerCase().trim(), role: "student" }
+    const query: any = id
+      ? { _id: id, role: "student" }
+      : { email: String(email).toLowerCase().trim(), role: "student" }
     if (session.instituteId) {
       query.instituteId = session.instituteId
+    }
+    if (isDepartmentSession(session)) {
+      query.departmentId = session.departmentId
     }
 
     const student = await User.findOne(query)
     if (!student) {
-      return NextResponse.json({ error: "Aspirant not found." }, { status: 404 })
+      return NextResponse.json({ error: "Student not found in your scope." }, { status: 404 })
     }
 
-    // Status Toggle Action (Activate / Deactivate)
     if (action === "toggle_status" || status !== undefined) {
       const newStatus = status === "deactivated" ? "deactivated" : "active"
       const reason =
         newStatus === "deactivated"
-          ? String(deactivationReason || "").trim() || "Account deactivated by coaching administration."
+          ? String(deactivationReason || "").trim() || "Account deactivated by administration."
           : ""
 
       const updated = await User.findByIdAndUpdate(
@@ -280,12 +381,12 @@ export async function PUT(req: Request) {
         { new: true, lean: true }
       )
       if (!updated) {
-        return NextResponse.json({ error: "Failed to update aspirant status." }, { status: 404 })
+        return NextResponse.json({ error: "Failed to update student status." }, { status: 404 })
       }
 
       return NextResponse.json({
         ok: true,
-        message: newStatus === "active" ? "Aspirant activated successfully." : "Aspirant deactivated successfully.",
+        message: newStatus === "active" ? "Student activated successfully." : "Student deactivated successfully.",
         student: {
           _id: updated._id.toString(),
           studentName: updated.name,
@@ -293,6 +394,7 @@ export async function PUT(req: Request) {
           rollNumber: updated.rollNumber,
           phone: (updated as any).phone || "",
           batch: (updated as any).batch || "",
+          departmentId: (updated as any).departmentId ? String((updated as any).departmentId) : undefined,
           totalFees: (updated as any).totalFees || 0,
           completedFees: (updated as any).completedFees || 0,
           pendingFees: (updated as any).pendingFees || 0,
@@ -304,7 +406,6 @@ export async function PUT(req: Request) {
       })
     }
 
-    // Regular Edit
     const cleanName = name !== undefined ? String(name).trim() : student.name
     const cleanEmail = email !== undefined ? String(email).trim().toLowerCase() : student.email
     const cleanRollNumber = rollNumber !== undefined ? String(rollNumber).trim() : student.rollNumber
@@ -315,7 +416,6 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "Name, email, and roll number cannot be empty." }, { status: 400 })
     }
 
-    // Check collision if email or roll number changed
     if (cleanEmail !== student.email || cleanRollNumber !== student.rollNumber) {
       const collisionQuery: any = {
         _id: { $ne: student._id },
@@ -330,9 +430,9 @@ export async function PUT(req: Request) {
       const collision = await User.findOne(collisionQuery)
       if (collision) {
         if (collision.email === cleanEmail) {
-          return NextResponse.json({ error: "Email is already used by another aspirant." }, { status: 409 })
+          return NextResponse.json({ error: "Email is already used by another student." }, { status: 409 })
         }
-        return NextResponse.json({ error: "Roll number is already in use by another aspirant." }, { status: 409 })
+        return NextResponse.json({ error: "Roll number is already in use by another student." }, { status: 409 })
       }
     }
 
@@ -355,6 +455,14 @@ export async function PUT(req: Request) {
       pendingFees: calculatedPendingFees,
     }
 
+    if (!isDepartmentSession(session) && bodyDepartmentId !== undefined) {
+      if (bodyDepartmentId && mongoose.Types.ObjectId.isValid(String(bodyDepartmentId))) {
+        updateSet.departmentId = String(bodyDepartmentId)
+      } else if (bodyDepartmentId === "" || bodyDepartmentId === null) {
+        updateSet.departmentId = undefined
+      }
+    }
+
     if (password && String(password).trim().length >= 6) {
       updateSet.password = await bcrypt.hash(String(password).trim(), 10)
       updateSet.examPassword = String(password).trim()
@@ -362,7 +470,7 @@ export async function PUT(req: Request) {
 
     const updated = await User.findByIdAndUpdate(student._id, { $set: updateSet }, { new: true, lean: true })
     if (!updated) {
-      return NextResponse.json({ error: "Failed to update aspirant." }, { status: 404 })
+      return NextResponse.json({ error: "Failed to update student." }, { status: 404 })
     }
 
     return NextResponse.json({
@@ -374,6 +482,7 @@ export async function PUT(req: Request) {
         rollNumber: updated.rollNumber,
         phone: (updated as any).phone || "",
         batch: (updated as any).batch || "",
+        departmentId: (updated as any).departmentId ? String((updated as any).departmentId) : undefined,
         totalFees: (updated as any).totalFees || 0,
         completedFees: (updated as any).completedFees || 0,
         pendingFees: (updated as any).pendingFees || 0,
@@ -389,22 +498,22 @@ export async function PUT(req: Request) {
   }
 }
 
-// DELETE /api/admin/students - Delete student from institute
+// DELETE /api/admin/students - Delete student from institute/department
 export async function DELETE(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
-    return NextResponse.json({ error: "Only an institute admin can remove aspirants." }, { status: 403 })
+    return NextResponse.json({ error: "Only an authorized administrator can remove students." }, { status: 403 })
   }
 
   try {
     const { searchParams } = new URL(req.url)
     const id = searchParams.get("id")
     if (!id) {
-      return NextResponse.json({ error: "Aspirant ID is required." }, { status: 400 })
+      return NextResponse.json({ error: "Student ID is required." }, { status: 400 })
     }
 
     await connectDB()
@@ -412,15 +521,18 @@ export async function DELETE(req: Request) {
     if (session.instituteId) {
       query.instituteId = session.instituteId
     }
+    if (isDepartmentSession(session)) {
+      query.departmentId = session.departmentId
+    }
 
     const deleted = await User.findOneAndDelete(query)
     if (!deleted) {
-      return NextResponse.json({ error: "Aspirant not found or already removed." }, { status: 404 })
+      return NextResponse.json({ error: "Student not found or already removed." }, { status: 404 })
     }
 
-    return NextResponse.json({ ok: true, message: "Aspirant removed successfully." })
+    return NextResponse.json({ ok: true, message: "Student removed successfully." })
   } catch (error) {
     console.error("Delete student error:", error)
-    return NextResponse.json({ error: "Failed to remove aspirant." }, { status: 500 })
+    return NextResponse.json({ error: "Failed to remove student." }, { status: 500 })
   }
 }

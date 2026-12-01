@@ -3,7 +3,9 @@ import bcrypt from "bcryptjs"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
+import { isDepartmentSession } from "@/lib/tenantScope"
 
 interface RawBulkStudentRow {
   rowNumber?: number
@@ -45,10 +47,10 @@ export async function POST(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
-    return NextResponse.json({ error: "Only an institute admin can add aspirants." }, { status: 403 })
+    return NextResponse.json({ error: "Only an organization or department coordinator can add students." }, { status: 403 })
   }
 
   try {
@@ -74,21 +76,50 @@ export async function POST(req: Request) {
       if (activeInst) instituteId = activeInst._id.toString()
     }
 
+    const isDeptUser = isDepartmentSession(session)
+    const requestedDeptId = typeof body?.departmentId === "string" ? body.departmentId.trim() : ""
+    const targetDepartmentId = isDeptUser ? session.departmentId || "" : requestedDeptId
+
+    if (session.role === "department" && !targetDepartmentId) {
+      return NextResponse.json({ error: "No department is linked to this login." }, { status: 403 })
+    }
+
     let maxStudentsLimit = 200
+    let deptMaxStudents: number | null = null
+
     if (instituteId) {
       const institute = await Institute.findById(instituteId).select("limits status").lean()
       if (institute && institute.status !== "active") {
         return NextResponse.json({ error: "Your institute account is not active." }, { status: 403 })
       }
       if (institute) {
-        if (session.role === "institute" && institute.limits?.features?.aspirantsManagement === false) {
+        if (
+          (session.role === "institute" || session.role === "department") &&
+          institute.limits?.features?.aspirantsManagement === false
+        ) {
           return NextResponse.json(
-            { error: "Access Restricted: Aspirants module is disabled for your organization." },
+            { error: "Access Restricted: Student management module is disabled for your organization." },
             { status: 403 }
           )
         }
         maxStudentsLimit = institute.limits?.maxStudents ?? 200
       }
+    }
+
+    if (targetDepartmentId) {
+      const dept = (await Department.findById(targetDepartmentId)
+        .select("instituteId status limits name")
+        .lean()) as any
+      if (!dept || (instituteId && dept.instituteId?.toString?.() !== instituteId)) {
+        return NextResponse.json({ error: "Selected department does not belong to this college." }, { status: 403 })
+      }
+      if (dept.status !== "active") {
+        return NextResponse.json(
+          { error: `Department "${dept.name}" is currently suspended and cannot enroll students.` },
+          { status: 403 }
+        )
+      }
+      deptMaxStudents = dept.limits?.maxStudents ?? 200
     }
 
     const skippedRows: SkippedBulkRow[] = []
@@ -254,9 +285,26 @@ export async function POST(req: Request) {
       if (readyToInsert.length > remainingSlots) {
         return NextResponse.json(
           {
-            error: `Aspirant seat limit exceeded. You have ${remainingSlots} remaining seat${
+            error: `Student seat limit exceeded. You have ${remainingSlots} remaining seat${
               remainingSlots === 1 ? "" : "s"
-            } (limit: ${maxStudentsLimit}), but ${readyToInsert.length} new aspirants are ready to import.`,
+            } (limit: ${maxStudentsLimit}), but ${readyToInsert.length} new students are ready to import.`,
+          },
+          { status: 403 }
+        )
+      }
+    }
+
+    if (targetDepartmentId && deptMaxStudents !== null) {
+      const deptCurrentCount = await User.countDocuments({
+        ...(instituteId ? { instituteId } : {}),
+        departmentId: targetDepartmentId,
+        role: "student",
+      })
+      const deptRemainingSlots = Math.max(0, deptMaxStudents - deptCurrentCount)
+      if (readyToInsert.length > deptRemainingSlots) {
+        return NextResponse.json(
+          {
+            error: `Department seat limit exceeded. Remaining seats in department: ${deptRemainingSlots} (limit: ${deptMaxStudents}), ready to import: ${readyToInsert.length}.`,
           },
           { status: 403 }
         )
@@ -273,6 +321,7 @@ export async function POST(req: Request) {
           role: "student" as const,
           rollNumber: row.rollNumber,
           instituteId: instituteId || undefined,
+          departmentId: targetDepartmentId || undefined,
           phone: row.phone,
           batch: row.batch,
           totalFees: row.totalFees,

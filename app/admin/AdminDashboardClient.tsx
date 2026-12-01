@@ -11,14 +11,24 @@ import { formatDateDDMMYYYY } from "@/lib/utils"
 
 interface Stats {
   isSuperAdmin?: boolean
+  organizationType?: "coaching" | "college" | string
+  isCollegeAdmin?: boolean
+  isDepartment?: boolean
+  totalDepartments?: number
+  activeDepartments?: number
+  maxDepartments?: number
   institute?: {
     id: string
     name: string
     code: string
+    organizationType?: string
+    departmentName?: string
+    departmentCode?: string
     status: string
     validUntil?: string | null
     maxStudents: number
     maxExams: number
+    maxDepartments?: number
     features?: any
   }
   totalExams: number
@@ -34,6 +44,8 @@ interface Exam {
   title: string
   subject: string
   class?: string
+  departmentName?: string
+  departmentCode?: string
   sections: { questions: unknown[] }[]
   duration: number
   status: string
@@ -54,6 +66,10 @@ export default function AdminDashboardClient() {
   const [copied, setCopied] = useState<string | null>(null)
   const [copiedPublic, setCopiedPublic] = useState<string | null>(null)
   const [hasExamAccess, setHasExamAccess] = useState(true)
+  const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState(true)
+  const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState(true)
+  const [accessOrgType, setAccessOrgType] = useState<"coaching" | "college">("coaching")
+  const [accessIsCollegeAdmin, setAccessIsCollegeAdmin] = useState(false)
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
@@ -63,6 +79,10 @@ export default function AdminDashboardClient() {
       .then((r) => r.json())
       .then((d) => {
         setHasExamAccess(d.hasExamAccess !== false)
+        setHasCompetitiveAccess(d.hasCompetitiveAccess !== false)
+        setHasOtherExamsAccess(d.hasOtherExamsAccess !== false)
+        setAccessOrgType(d.organizationType === "college" ? "college" : "coaching")
+        setAccessIsCollegeAdmin(Boolean(d.isCollegeAdmin))
         setIsExamQuotaReached(Boolean(d.isExamQuotaReached))
         if (d.maxExams !== undefined) setMaxExams(Number(d.maxExams))
         if (d.examCount !== undefined) setExamCount(Number(d.examCount))
@@ -173,9 +193,15 @@ export default function AdminDashboardClient() {
   const sectionCounts = {
     all: exams.length,
     exam: exams.filter((e) => getExamSectionSource(e) === "exam").length,
+    departmental: exams.filter((e) => getExamSectionSource(e) === "departmental").length,
     entrance: exams.filter((e) => getExamSectionSource(e) === "entrance").length,
     other: exams.filter((e) => getExamSectionSource(e) === "other").length,
   }
+
+  const isCollegeOrg =
+    (stats?.organizationType || accessOrgType) === "college"
+  const isCollegeAdmin = Boolean(stats?.isCollegeAdmin ?? accessIsCollegeAdmin)
+  const isDepartment = Boolean(stats?.isDepartment)
 
   const filtered = exams.filter((e) => {
     const matchSection = sectionFilter === "all" || getExamSectionSource(e) === sectionFilter
@@ -190,6 +216,7 @@ export default function AdminDashboardClient() {
   })
 
   const sectionBadgeClass = (source: ExamSectionSource) => {
+    if (source === "departmental") return "bg-emerald-50 text-emerald-700 border border-emerald-200"
     if (source === "entrance") return "bg-indigo-50 text-indigo-700 border border-indigo-200"
     if (source === "other") return "bg-purple-50 text-purple-700 border border-purple-200"
     return "bg-slate-100 text-slate-700 border border-slate-200"
@@ -227,7 +254,14 @@ export default function AdminDashboardClient() {
             </svg>
           </div>
           <div className="relative group">
-            {!effectiveQuotaReached && hasExamAccess ? (
+            {isCollegeAdmin ? (
+              <Link
+                href="/admin/departments"
+                className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:opacity-90 shadow-sm transition-all text-center whitespace-nowrap block cursor-pointer"
+              >
+                Manage Departments
+              </Link>
+            ) : !effectiveQuotaReached && hasExamAccess ? (
               <Link
                 href="/admin/exams/create"
                 className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:opacity-90 shadow-sm transition-all text-center whitespace-nowrap block cursor-pointer"
@@ -324,11 +358,26 @@ export default function AdminDashboardClient() {
               )}
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Your organization portal is authorized to conduct tests and enroll aspirants within your allocated quotas.
+              {isCollegeAdmin
+                ? "College Admin portal oversees academic departments, student enrollments, and exam results."
+                : isDepartment
+                  ? "Department coordinator portal is authorized to conduct department tests and enroll students."
+                  : "Your organization portal is authorized to conduct tests and enroll aspirants within your allocated quotas."}
             </p>
           </div>
 
           <div className="flex items-center gap-6 text-xs bg-gray-50/70 p-3 rounded-lg border border-gray-200 shrink-0 w-full sm:w-auto justify-around sm:justify-start">
+            {isCollegeAdmin && (
+              <>
+                <div>
+                  <span className="text-gray-500 text-[11px] block">Departments</span>
+                  <span className="font-bold text-[#324158] text-sm">
+                    {stats.totalDepartments ?? 0} / {stats.maxDepartments ?? stats.institute.maxDepartments ?? 10}
+                  </span>
+                </div>
+                <div className="w-px h-8 bg-gray-200" />
+              </>
+            )}
             <div>
               <span className="text-gray-500 text-[11px] block">Exams Quota</span>
               <span className="font-bold text-[#324158] text-sm">
@@ -337,7 +386,9 @@ export default function AdminDashboardClient() {
             </div>
             <div className="w-px h-8 bg-gray-200" />
             <div>
-              <span className="text-gray-500 text-[11px] block">Aspirants Quota</span>
+              <span className="text-gray-500 text-[11px] block">
+                {isCollegeOrg ? "Students Quota" : "Aspirants Quota"}
+              </span>
               <span className="font-bold text-[#324158] text-sm">
                 {stats.studentsEnrolled} / {stats.institute.maxStudents}
               </span>
@@ -348,12 +399,20 @@ export default function AdminDashboardClient() {
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
-        {[
-          { label: "Total Exams", value: stats?.totalExams ?? "—", sub: `+${stats?.examsThisMonth ?? 0} this month`, icon: FileText, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
-          { label: "Active Exams", value: stats?.activeExams ?? "—", sub: "Live now", icon: PlayCircle, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
-          { label: "Total Questions", value: stats?.totalQuestions?.toLocaleString() ?? "—", sub: "Across all exams", icon: HelpCircle, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
-          { label: "Aspirants Enrolled", value: stats?.studentsEnrolled?.toLocaleString() ?? "—", sub: `+${stats?.studentsThisMonth ?? 0} this month`, icon: UserCheck, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
-        ].map((stat) => (
+        {(isCollegeAdmin
+          ? [
+              { label: "Total Departments", value: stats?.totalDepartments ?? 0, sub: `${stats?.activeDepartments ?? 0} active`, icon: Building2, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: "Department Exams", value: stats?.totalExams ?? "—", sub: `${stats?.activeExams ?? 0} live across departments`, icon: FileText, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: "Total Questions", value: stats?.totalQuestions?.toLocaleString() ?? "—", sub: "Across all departments", icon: HelpCircle, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: "Students Enrolled", value: stats?.studentsEnrolled?.toLocaleString() ?? "—", sub: `+${stats?.studentsThisMonth ?? 0} this month`, icon: UserCheck, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+            ]
+          : [
+              { label: "Total Exams", value: stats?.totalExams ?? "—", sub: `+${stats?.examsThisMonth ?? 0} this month`, icon: FileText, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: "Active Exams", value: stats?.activeExams ?? "—", sub: "Live now", icon: PlayCircle, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: "Total Questions", value: stats?.totalQuestions?.toLocaleString() ?? "—", sub: "Across all exams", icon: HelpCircle, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+              { label: isCollegeOrg ? "Students Enrolled" : "Aspirants Enrolled", value: stats?.studentsEnrolled?.toLocaleString() ?? "—", sub: `+${stats?.studentsThisMonth ?? 0} this month`, icon: UserCheck, iconBg: "bg-[#eaf0f8] border border-[#cbd5e1]/60", iconColor: "text-[#324158]" },
+            ]
+        ).map((stat) => (
           <div key={stat.label} className="bg-white rounded-xl border border-gray-100 p-4 sm:p-5 flex justify-between items-start shadow-xs">
             <div>
               <p className="text-xs sm:text-sm text-gray-500 mb-1">{stat.label}</p>
@@ -379,8 +438,15 @@ export default function AdminDashboardClient() {
               [
                 { id: "all", label: "All", count: sectionCounts.all },
                 { id: "exam", label: "Exam Section", count: sectionCounts.exam },
-                { id: "entrance", label: "Entrance Exam", count: sectionCounts.entrance },
-                { id: "other", label: "Other Exams", count: sectionCounts.other },
+                ...(sectionCounts.departmental > 0 || isCollegeOrg
+                  ? [{ id: "departmental" as const, label: "Departmental Exams", count: sectionCounts.departmental }]
+                  : []),
+                ...(hasCompetitiveAccess && !isCollegeOrg
+                  ? [{ id: "entrance" as const, label: "Entrance Exam", count: sectionCounts.entrance }]
+                  : []),
+                ...(hasOtherExamsAccess && !isCollegeOrg
+                  ? [{ id: "other" as const, label: "Other Exams", count: sectionCounts.other }]
+                  : []),
               ] as const
             ).map((sec) => {
               const active = sectionFilter === sec.id
@@ -439,6 +505,10 @@ export default function AdminDashboardClient() {
                     <span className="text-amber-700 font-medium block mt-1">
                       Exam quota reached ({effectiveExamCount}/{effectiveMaxExams}). Contact administrator.
                     </span>
+                  ) : isCollegeAdmin ? (
+                    <Link href="/admin/departments" className="text-[#324158] hover:underline font-semibold block mt-1">
+                      Open Departments to monitor coordinator exams
+                    </Link>
                   ) : (
                     <Link href="/admin/exams/create" className="text-[#324158] hover:underline font-semibold block mt-1">
                       Create your first exam
@@ -457,6 +527,11 @@ export default function AdminDashboardClient() {
                       <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${sectionBadgeClass(getExamSectionSource(exam))}`}>
                         {getExamSectionLabel(exam)}
                       </span>
+                      {(exam.departmentCode || exam.departmentName) && (
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          {exam.departmentCode || exam.departmentName}
+                        </span>
+                      )}
                       <span className="text-[11px] font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
                         {exam.subject}
                       </span>
@@ -575,6 +650,10 @@ export default function AdminDashboardClient() {
                           <span className="text-amber-700 font-medium">
                             Exam quota reached ({effectiveExamCount}/{effectiveMaxExams}). Contact administrator.
                           </span>
+                        ) : isCollegeAdmin ? (
+                          <Link href="/admin/departments" className="text-[#324158] hover:underline font-semibold">
+                            View Departments
+                          </Link>
                         ) : (
                           <Link href="/admin/exams/create" className="text-[#324158] hover:underline font-semibold">
                             Create your first exam
@@ -593,6 +672,11 @@ export default function AdminDashboardClient() {
                       <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${sectionBadgeClass(getExamSectionSource(exam))}`}>
                         {getExamSectionLabel(exam)}
                       </span>
+                      {(exam.departmentCode || exam.departmentName) && (
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          {exam.departmentCode || exam.departmentName}
+                        </span>
+                      )}
                       {exam.class && <span className="text-xs text-gray-400">{exam.class}</span>}
                     </div>
                   </td>

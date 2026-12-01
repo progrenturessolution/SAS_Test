@@ -2,19 +2,47 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import Exam from "@/models/Exam"
+import {
+  buildScopedExamQuery,
+  isDepartmentSession,
+  normalizeOrganizationType,
+  resolveTenantFeatureAccess,
+} from "@/lib/tenantScope"
 
-const ALL_EXAM_TYPES = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "CODING", "OTHER", "OTHER_EXAMS", "ASPIRANTS"]
-const LEGACY_INSTITUTE_EXAM_TYPES = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "OTHER", "OTHER_EXAMS", "ASPIRANTS"]
+const ALL_EXAM_TYPES = [
+  "NEET",
+  "JEE_MAIN",
+  "JEE_ADVANCED",
+  "MHT_CET",
+  "CBSE_BOARD",
+  "CUSTOM",
+  "CODING",
+  "OTHER",
+  "OTHER_EXAMS",
+  "ASPIRANTS",
+]
+const LEGACY_INSTITUTE_EXAM_TYPES = [
+  "NEET",
+  "JEE_MAIN",
+  "JEE_ADVANCED",
+  "MHT_CET",
+  "CBSE_BOARD",
+  "CUSTOM",
+  "OTHER",
+  "OTHER_EXAMS",
+  "ASPIRANTS",
+]
 const ALL_CUSTOM_QUESTION_TYPES = ["mcq", "assertion", "truefalse", "descriptive", "fillblanks", "coding"]
 
 export async function GET(req: Request) {
   try {
     const session = await getSession(req)
-    const canReadAccess = session && (
-      ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
-      Boolean(session.instituteId)
-    )
+    const canReadAccess =
+      session &&
+      (["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
+        Boolean(session.instituteId))
     if (!canReadAccess) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
@@ -23,16 +51,23 @@ export async function GET(req: Request) {
       return NextResponse.json({
         instituteName: session.instituteName || session.name || "Coaching Institute",
         instituteCode: session.instituteCode || "",
+        organizationType: "coaching",
+        isDepartment: false,
+        isCollegeAdmin: false,
         validUntil: null,
         isExpired: false,
         status: "active",
+        hasDepartmentsAccess: false,
         hasCompetitiveAccess: true,
         hasExamAccess: true,
         hasOtherExamsAccess: true,
+        hasDepartmentalExamsAccess: false,
         hasAspirantsAccess: true,
+        hasResultsAccess: true,
         canEditLogo: true,
         canEditThemeColor: true,
         maxExams: 999999,
+        maxDepartments: 999999,
         examCount: 0,
         isExamQuotaReached: false,
         examTypes: ALL_EXAM_TYPES,
@@ -42,11 +77,24 @@ export async function GET(req: Request) {
     }
 
     await connectDB()
-    const institute = await Institute.findById(session.instituteId)
-      .select("name code logo themeColor limits validUntil status adminUserId")
-      .lean()
+    const institute = (await Institute.findById(session.instituteId)
+      .select("name code logo themeColor limits validUntil status adminUserId organizationType")
+      .lean()) as any
     if (!institute) {
       return NextResponse.json({ error: "Institute not found" }, { status: 404 })
+    }
+
+    const organizationType = normalizeOrganizationType(institute.organizationType)
+    const isDepartment = isDepartmentSession(session)
+
+    let departmentDoc: any = null
+    if (isDepartment && session.departmentId) {
+      departmentDoc = await Department.findById(session.departmentId)
+        .select("name code status limits")
+        .lean()
+      if (!departmentDoc || departmentDoc.status === "suspended") {
+        return NextResponse.json({ error: "Department account suspended or unavailable." }, { status: 403 })
+      }
     }
 
     const isExpired = Boolean(
@@ -54,75 +102,95 @@ export async function GET(req: Request) {
     )
 
     const rawExamTypes = Array.isArray(institute.limits?.examTypes)
-      ? institute.limits.examTypes.map((type) => String(type).trim().toUpperCase())
+      ? institute.limits.examTypes.map((type: unknown) => String(type).trim().toUpperCase())
       : LEGACY_INSTITUTE_EXAM_TYPES
 
-    const hasCompetitiveAccess = rawExamTypes.some((t) =>
-      ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
-    ) && institute.limits?.features?.neetJeeGenerator !== false
+    const resolved = resolveTenantFeatureAccess({
+      organizationType,
+      role: session.role,
+      departmentId: session.departmentId,
+      isExpired,
+      rawExamTypes,
+      features: institute.limits?.features,
+    })
 
-    // Standard Exams section is always enabled for all active organizations
-    const hasExamAccess = true
+    const canEditLogo = resolved.canEditBranding && institute.limits?.features?.customLogo !== false
+    const canEditThemeColor = resolved.canEditBranding && institute.limits?.features?.customThemeColor !== false
 
-    const hasOtherExamsAccess = rawExamTypes.some((t) => ["OTHER", "OTHER_EXAMS"].includes(t))
-
-    const hasAspirantsAccess = Boolean(
-      institute.limits?.features?.aspirantsManagement !== false &&
-      (rawExamTypes.some((t) => ["ASPIRANTS", "STUDENTS"].includes(t)) ||
-       (institute.limits?.features?.aspirantsManagement === undefined && !rawExamTypes.some((t) => ["COMPETITIVE", "OTHER"].includes(t))))
-    )
-
-    const canEditLogo = institute.limits?.features?.customLogo !== false
-    const canEditThemeColor = institute.limits?.features?.customThemeColor !== false
-
-    const maxExams = Number(institute.limits?.maxExams ?? 20)
     const mongoose = (await import("mongoose")).default
-    const instObjId = session.instituteId && mongoose.Types.ObjectId.isValid(session.instituteId)
-      ? new mongoose.Types.ObjectId(session.instituteId)
-      : null
-    const userObjId = session.id && mongoose.Types.ObjectId.isValid(session.id)
-      ? new mongoose.Types.ObjectId(session.id)
-      : null
-    const adminObjId = institute.adminUserId && mongoose.Types.ObjectId.isValid(institute.adminUserId)
-      ? new mongoose.Types.ObjectId(institute.adminUserId)
-      : null
+    const instObjId =
+      session.instituteId && mongoose.Types.ObjectId.isValid(session.instituteId)
+        ? new mongoose.Types.ObjectId(session.instituteId)
+        : null
 
-    const examConditions: any[] = [
-      { instituteId: session.instituteId },
-      { instituteId: String(session.instituteId) },
-      ...(instObjId ? [{ instituteId: instObjId }] : []),
-    ]
-    if (session.id) {
-      examConditions.push({ createdBy: session.id }, { createdBy: String(session.id) })
-      if (userObjId) examConditions.push({ createdBy: userObjId })
+    let examCount = 0
+    if (isDepartment && session.departmentId) {
+      examCount = await Exam.countDocuments(buildScopedExamQuery(session))
+    } else {
+      const userObjId =
+        session.id && mongoose.Types.ObjectId.isValid(session.id)
+          ? new mongoose.Types.ObjectId(session.id)
+          : null
+      const adminObjId =
+        institute.adminUserId && mongoose.Types.ObjectId.isValid(institute.adminUserId)
+          ? new mongoose.Types.ObjectId(institute.adminUserId)
+          : null
+
+      const examConditions: any[] = [
+        { instituteId: session.instituteId },
+        { instituteId: String(session.instituteId) },
+        ...(instObjId ? [{ instituteId: instObjId }] : []),
+      ]
+      if (session.id) {
+        examConditions.push({ createdBy: session.id }, { createdBy: String(session.id) })
+        if (userObjId) examConditions.push({ createdBy: userObjId })
+      }
+      if (institute.adminUserId) {
+        examConditions.push({ createdBy: institute.adminUserId }, { createdBy: String(institute.adminUserId) })
+        if (adminObjId) examConditions.push({ createdBy: adminObjId })
+      }
+      examCount = await Exam.countDocuments({ $or: examConditions })
     }
-    if (institute.adminUserId) {
-      examConditions.push({ createdBy: institute.adminUserId }, { createdBy: String(institute.adminUserId) })
-      if (adminObjId) examConditions.push({ createdBy: adminObjId })
-    }
-    const examCount = await Exam.countDocuments({ $or: examConditions })
-    const isExamQuotaReached = examCount >= maxExams
+
+    const collegeMaxExams = Number(institute.limits?.maxExams ?? 20)
+    const deptMaxExams = Number(departmentDoc?.limits?.maxExams || 0)
+    const effectiveMaxExams =
+      isDepartment && deptMaxExams > 0 ? Math.min(collegeMaxExams, deptMaxExams) : collegeMaxExams
+    const isExamQuotaReached = examCount >= effectiveMaxExams
 
     return NextResponse.json({
       instituteName: institute.name || session.instituteName || "Coaching Institute",
       instituteCode: institute.code || session.instituteCode || "",
+      organizationType,
+      isDepartment: resolved.isDepartment,
+      isCollegeAdmin: resolved.isCollegeAdmin,
+      departmentId: departmentDoc ? String(departmentDoc._id) : session.departmentId,
+      departmentName: departmentDoc?.name || session.departmentName,
+      departmentCode: departmentDoc?.code || session.departmentCode,
       logo: institute.logo || null,
       themeColor: institute.themeColor || "#2D3A4A",
       validUntil: institute.validUntil ? new Date(institute.validUntil).toISOString() : null,
       isExpired,
       status: institute.status || "active",
-      hasCompetitiveAccess: isExpired ? false : hasCompetitiveAccess,
-      hasExamAccess: isExpired ? false : hasExamAccess,
-      hasOtherExamsAccess: isExpired ? false : hasOtherExamsAccess,
-      hasAspirantsAccess: isExpired ? false : Boolean(hasAspirantsAccess),
-      canEditLogo: isExpired ? false : canEditLogo,
-      canEditThemeColor: isExpired ? false : canEditThemeColor,
-      maxExams,
+      hasDepartmentsAccess: resolved.hasDepartmentsAccess,
+      hasCompetitiveAccess: resolved.hasCompetitiveAccess,
+      hasExamAccess: resolved.hasExamAccess,
+      hasOtherExamsAccess: resolved.hasOtherExamsAccess,
+      hasDepartmentalExamsAccess: resolved.hasDepartmentalExamsAccess,
+      hasAspirantsAccess: resolved.hasAspirantsAccess,
+      hasResultsAccess: resolved.hasResultsAccess,
+      canEditLogo,
+      canEditThemeColor,
+      maxExams: effectiveMaxExams,
+      maxDepartments: Number(institute.limits?.maxDepartments ?? 10),
       examCount,
       isExamQuotaReached,
       examTypes: isExpired ? [] : rawExamTypes,
       features: institute.limits?.features || {},
-      customQuestionTypes: ALL_CUSTOM_QUESTION_TYPES,
+      customQuestionTypes:
+        Array.isArray(institute.limits?.customQuestionTypes) && institute.limits.customQuestionTypes.length > 0
+          ? institute.limits.customQuestionTypes
+          : ALL_CUSTOM_QUESTION_TYPES,
     })
   } catch (error) {
     console.error("Fetch institute access error:", error)

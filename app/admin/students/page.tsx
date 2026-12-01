@@ -43,6 +43,9 @@ interface Student {
   studentName: string
   email: string
   rollNumber: string
+  departmentId?: string
+  departmentName?: string
+  departmentCode?: string
   phone?: string
   batch?: string
   totalFees?: number
@@ -298,6 +301,11 @@ export default function StudentsPage() {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "deactivated">("all")
   const [feesFilter, setFeesFilter] = useState<"all" | "completed" | "pending">("all")
+  const [organizationType, setOrganizationType] = useState<"coaching" | "college">("coaching")
+  const [isCollegeAdmin, setIsCollegeAdmin] = useState(false)
+  const [departments, setDepartments] = useState<Array<{ _id: string; name: string; code: string }>>([])
+  const [departmentFilter, setDepartmentFilter] = useState("")
+  const [bulkDepartmentId, setBulkDepartmentId] = useState("")
   const [themeColor, setThemeColor] = useState<string>("#1E293B")
 
   // Modals & Popups
@@ -328,6 +336,7 @@ export default function StudentsPage() {
     name: "",
     email: "",
     rollNumber: "",
+    departmentId: "",
     password: "",
     phone: "",
     batch: "",
@@ -343,6 +352,7 @@ export default function StudentsPage() {
     name: "",
     email: "",
     rollNumber: "",
+    departmentId: "",
     password: "",
     phone: "",
     batch: "",
@@ -364,6 +374,16 @@ export default function StudentsPage() {
       .then((res) => res.json())
       .then((data) => {
         if (data.themeColor) setThemeColor(data.themeColor)
+        const orgKind = data.organizationType === "college" ? "college" : "coaching"
+        setOrganizationType(orgKind)
+        const collegeAdmin = orgKind === "college" && !data.isDepartment
+        setIsCollegeAdmin(collegeAdmin)
+        if (collegeAdmin) {
+          fetch("/api/admin/departments", { credentials: "include" })
+            .then((dr) => dr.json())
+            .then((dd) => setDepartments(Array.isArray(dd.departments) ? dd.departments : []))
+            .catch(() => {})
+        }
         if (data.hasAspirantsAccess !== undefined) {
           setHasAspirantsAccess(data.hasAspirantsAccess !== false)
         } else {
@@ -385,18 +405,21 @@ export default function StudentsPage() {
     setActiveMenuStudentId(null)
   }, [])
 
-  const loadStudents = () => {
+  const loadStudents = useCallback((deptFilterValue: string = departmentFilter) => {
     setLoading(true)
-    fetch("/api/admin/students")
+    const qs = deptFilterValue ? `?departmentId=${encodeURIComponent(deptFilterValue)}` : ""
+    fetch(`/api/admin/students${qs}`)
       .then((r) => r.json())
       .then((d) => {
         setStudents(d.students || [])
         setLoading(false)
       })
       .catch(() => setLoading(false))
-  }
+  }, [departmentFilter])
 
-  useEffect(loadStudents, [])
+  useEffect(() => {
+    loadStudents(departmentFilter)
+  }, [departmentFilter, loadStudents])
 
   // Dynamic fee calculation for Add Form: Pending = Total - Completed
   const addCalculatedPending = useMemo(() => {
@@ -421,10 +444,11 @@ export default function StudentsPage() {
       const parsedTotal = Math.max(0, Number(addForm.totalFees) || 0)
       const parsedCompleted = Math.max(0, Number(addForm.completedFees) || 0)
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: addForm.name.trim(),
         email: addForm.email.trim(),
         rollNumber: addForm.rollNumber.trim(),
+        ...(addForm.departmentId ? { departmentId: addForm.departmentId } : {}),
         password: addForm.password,
         phone: addForm.phone.trim(),
         batch: addForm.batch.trim(),
@@ -438,9 +462,9 @@ export default function StudentsPage() {
         body: JSON.stringify(payload),
       })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Failed to add aspirant")
+      if (!response.ok) throw new Error(data.error || "Failed to add student")
 
-      toast.success("Aspirant added successfully!")
+      toast.success(organizationType === "college" ? "Student added successfully!" : "Aspirant added successfully!")
 
       // Optimistically update state so fees reflect immediately
       if (data.student) {
@@ -449,6 +473,9 @@ export default function StudentsPage() {
           studentName: data.student.studentName,
           email: data.student.email,
           rollNumber: data.student.rollNumber,
+          departmentId: data.student.departmentId,
+          departmentName: data.student.departmentName,
+          departmentCode: data.student.departmentCode,
           phone: data.student.phone || "",
           batch: data.student.batch || "",
           totalFees: data.student.totalFees ?? parsedTotal,
@@ -467,6 +494,7 @@ export default function StudentsPage() {
         name: "",
         email: "",
         rollNumber: "",
+        departmentId: "",
         password: "",
         phone: "",
         batch: "",
@@ -490,6 +518,7 @@ export default function StudentsPage() {
       name: student.studentName,
       email: student.email,
       rollNumber: student.rollNumber,
+      departmentId: student.departmentId || "",
       password: "",
       phone: student.phone || "",
       batch: student.batch || "",
@@ -514,6 +543,7 @@ export default function StudentsPage() {
         name: editForm.name.trim(),
         email: editForm.email.trim(),
         rollNumber: editForm.rollNumber.trim(),
+        ...(isCollegeAdmin ? { departmentId: editForm.departmentId } : {}),
         phone: editForm.phone.trim(),
         batch: editForm.batch.trim(),
         totalFees: parsedTotal,
@@ -875,7 +905,10 @@ export default function StudentsPage() {
       const response = await fetch("/api/admin/students/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ students: validRows }),
+        body: JSON.stringify({
+          students: validRows,
+          ...(bulkDepartmentId ? { departmentId: bulkDepartmentId } : {}),
+        }),
       })
       const data = await response.json()
       if (!response.ok) {
@@ -996,9 +1029,13 @@ export default function StudentsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-gray-200 pb-5">
         {/* Left: Title & Subtitle */}
         <div className="shrink-0">
-          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Aspirants</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
+            {organizationType === "college" ? "Students" : "Aspirants"}
+          </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Registered aspirants allowed to access your coaching portal and exams.
+            {organizationType === "college"
+              ? "Enrolled college students allowed to take departmental & scheduled exams."
+              : "Registered aspirants allowed to access your coaching portal and exams."}
           </p>
         </div>
 
@@ -1048,7 +1085,7 @@ export default function StudentsPage() {
             className="w-full sm:w-auto rounded-xl px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <UserPlus size={16} />
-            <span>Add Aspirant</span>
+            <span>{organizationType === "college" ? "Add Student" : "Add Aspirant"}</span>
           </button>
         </div>
       </div>
@@ -1218,14 +1255,34 @@ export default function StudentsPage() {
             </button>
           </div>
 
+          {/* Department Filter (College Admin) */}
+          {isCollegeAdmin && departments.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200/70">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dept:</span>
+              <select
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-slate-800 outline-none py-1 cursor-pointer"
+              >
+                <option value="">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d._id} value={d._id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Reset Filters Button */}
-          {(statusFilter !== "all" || feesFilter !== "all" || search) && (
+          {(statusFilter !== "all" || feesFilter !== "all" || search || departmentFilter) && (
             <button
               type="button"
               onClick={() => {
                 setStatusFilter("all")
                 setFeesFilter("all")
                 setSearch("")
+                setDepartmentFilter("")
               }}
               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
             >
@@ -1237,7 +1294,8 @@ export default function StudentsPage() {
 
         {/* Right: Counter */}
         <div className="text-xs text-slate-500 font-medium">
-          Showing <span className="font-bold text-[#324158]">{filtered.length}</span> of {students.length} aspirants
+          Showing <span className="font-bold text-[#324158]">{filtered.length}</span> of {students.length}{" "}
+          {organizationType === "college" ? "students" : "aspirants"}
         </div>
       </div>
 
@@ -1338,11 +1396,18 @@ export default function StudentsPage() {
                             </div>
                           </td>
 
-                          {/* Roll Number & Batch */}
+                          {/* Roll Number, Batch & Department */}
                           <td className="px-6 py-4">
-                            <span className="font-mono text-xs font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg border border-gray-200">
-                              {s.rollNumber || "—"}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg border border-gray-200">
+                                {s.rollNumber || "—"}
+                              </span>
+                              {(s.departmentCode || s.departmentName) && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  {s.departmentCode || s.departmentName}
+                                </span>
+                              )}
+                            </div>
                             {s.batch && <p className="text-[11px] text-gray-400 mt-1 truncate">{s.batch}</p>}
                           </td>
 
@@ -1710,11 +1775,31 @@ export default function StudentsPage() {
                       type="text"
                       value={addForm.batch}
                       onChange={(e) => setAddForm({ ...addForm, batch: e.target.value })}
-                      placeholder="e.g. JEE Batch A - 2026"
+                      placeholder={organizationType === "college" ? "e.g. Sem IV - Division A" : "e.g. JEE Batch A - 2026"}
                       className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
                     />
                   </div>
                 </div>
+
+                {isCollegeAdmin && departments.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Assign Department (Optional)
+                    </label>
+                    <select
+                      value={addForm.departmentId}
+                      onChange={(e) => setAddForm({ ...addForm, departmentId: e.target.value })}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                    >
+                      <option value="">General / Unassigned</option>
+                      {departments.map((d) => (
+                        <option key={d._id} value={d._id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 {/* ── Fee Details Section ── */}
                 <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-3">
@@ -1919,11 +2004,29 @@ export default function StudentsPage() {
                       type="text"
                       value={editForm.batch}
                       onChange={(e) => setEditForm({ ...editForm, batch: e.target.value })}
-                      placeholder="e.g. JEE Batch A - 2026"
+                      placeholder={organizationType === "college" ? "e.g. Sem IV - Division A" : "e.g. JEE Batch A - 2026"}
                       className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
                     />
                   </div>
                 </div>
+
+                {isCollegeAdmin && departments.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Department</label>
+                    <select
+                      value={editForm.departmentId}
+                      onChange={(e) => setEditForm({ ...editForm, departmentId: e.target.value })}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                    >
+                      <option value="">Unassigned</option>
+                      {departments.map((d) => (
+                        <option key={d._id} value={d._id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 {/* ── Fee Details Section ── */}
                 <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-3">
@@ -2579,6 +2682,27 @@ export default function StudentsPage() {
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+              {isCollegeAdmin && departments.length > 0 && (
+                <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-indigo-900">Target Department for Bulk Import (Optional)</p>
+                    <p className="text-[11px] text-indigo-700">Assign all uploaded students to a specific department.</p>
+                  </div>
+                  <select
+                    value={bulkDepartmentId}
+                    onChange={(e) => setBulkDepartmentId(e.target.value)}
+                    className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-[#324158] outline-none sm:min-w-[220px]"
+                  >
+                    <option value="">General / Unassigned</option>
+                    {departments.map((d) => (
+                      <option key={d._id} value={d._id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Step 1: Template Download & Required Columns Guide */}
               <div className="p-4 rounded-2xl bg-slate-50/90 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">

@@ -49,6 +49,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     session.instituteId ||
     session.role === "institute" ||
     session.role === "coaching_institute" ||
+    session.role === "department" ||
     session.instituteName
   )
 
@@ -71,6 +72,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       instituteId={session.instituteId}
       instituteName={session.instituteName}
       instituteCode={session.instituteCode}
+      organizationType={session.organizationType}
+      departmentId={session.departmentId}
+      departmentName={session.departmentName}
+      departmentCode={session.departmentCode}
     >
       {children}
     </AdminShell>

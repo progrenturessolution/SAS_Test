@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
 import Exam from "@/models/Exam"
 import Attempt from "@/models/Attempt"
@@ -16,7 +17,7 @@ export async function GET() {
 
     await connectDB()
 
-    const [institutes, allExams, studentCounts, attemptEmailsByExam] = await Promise.all([
+    const [institutes, allExams, studentCounts, attemptEmailsByExam, deptCounts] = await Promise.all([
       Institute.find().select("-logo").sort({ createdAt: -1 }).lean(),
       Exam.find({}, "_id instituteId createdBy").lean(),
       User.aggregate<{ _id: unknown; count: number }>([
@@ -26,7 +27,16 @@ export async function GET() {
       Attempt.aggregate<{ _id: unknown; emails: string[] }>([
         { $group: { _id: "$examId", emails: { $addToSet: "$studentEmail" } } },
       ]),
+      Department.aggregate<{ _id: unknown; count: number }>([
+        { $match: { instituteId: { $ne: null } } },
+        { $group: { _id: "$instituteId", count: { $sum: 1 } } },
+      ]),
     ])
+
+    const deptCountByInst = new Map<string, number>()
+    for (const row of deptCounts) {
+      if (row._id) deptCountByInst.set(String(row._id), row.count)
+    }
 
     const studentCountByInst = new Map<string, number>()
     for (const row of studentCounts) {
@@ -74,16 +84,21 @@ export async function GET() {
       })
 
       const totalStudentsUsed = Math.max(studentUserCount, distinctAttemptEmails.size)
+      const deptCount = deptCountByInst.get(instIdStr) || 0
 
       return {
         ...inst,
+        organizationType: inst.organizationType || "coaching",
         usage: {
           examsCreated: examCount,
           studentsEnrolled: totalStudentsUsed,
+          departmentsCreated: deptCount,
           examLimit: inst.limits?.maxExams ?? 20,
           studentLimit: inst.limits?.maxStudents ?? 100,
+          departmentLimit: inst.limits?.maxDepartments ?? 10,
           isExamLimitReached: examCount >= (inst.limits?.maxExams ?? 20),
           isStudentLimitReached: totalStudentsUsed >= (inst.limits?.maxStudents ?? 100),
+          isDepartmentLimitReached: deptCount >= (inst.limits?.maxDepartments ?? 10),
         },
       }
     })
@@ -95,7 +110,7 @@ export async function GET() {
   }
 }
 
-// POST /api/admin/institutes - Register a new coaching institute
+// POST /api/admin/institutes - Register a new coaching institute or college
 export async function POST(req: Request) {
   try {
     const session = await getSession()
@@ -106,6 +121,7 @@ export async function POST(req: Request) {
     const body = await req.json()
     const {
       name,
+      organizationType = "coaching",
       code,
       email,
       password,
@@ -115,11 +131,14 @@ export async function POST(req: Request) {
       contactPerson,
       maxStudents = 100,
       maxExams = 20,
+      maxDepartments = 10,
       examTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"],
       customQuestionTypes = ["mcq", "assertion", "truefalse", "descriptive", "fillblanks", "coding"],
       features = { neetJeeGenerator: true, aiProctoring: true, pdfImport: true },
       validUntil,
     } = body
+
+    const normalizedOrgType = String(organizationType || "coaching").trim().toLowerCase() === "college" ? "college" : "coaching"
 
     if (!name || !code || !email || !password) {
       return NextResponse.json(
@@ -159,16 +178,23 @@ export async function POST(req: Request) {
     }
 
     // Determine expanded exam types; standard Exams ("EXAM", "CUSTOM") are always allowed for all organizations
-    const rawIncomingTypes = Array.isArray(examTypes) ? examTypes : ["COMPETITIVE", "OTHER", "ASPIRANTS"]
-    const hasCompetitive = rawIncomingTypes.some((t: string) =>
-      ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(String(t).toUpperCase())
-    )
-    const hasOther = rawIncomingTypes.some((t: string) =>
-      ["OTHER", "OTHER_EXAMS"].includes(String(t).toUpperCase())
-    )
-    const hasAspirants = rawIncomingTypes.some((t: string) =>
-      ["ASPIRANTS", "STUDENTS"].includes(String(t).toUpperCase())
-    ) || (features?.aspirantsManagement !== undefined ? Boolean(features.aspirantsManagement) : true)
+    const isCollege = normalizedOrgType === "college"
+    const rawIncomingTypes = Array.isArray(examTypes)
+      ? examTypes
+      : isCollege
+      ? ["CUSTOM", "ASPIRANTS"]
+      : ["COMPETITIVE", "OTHER", "ASPIRANTS"]
+    const hasCompetitive =
+      !isCollege &&
+      rawIncomingTypes.some((t: string) =>
+        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(String(t).toUpperCase())
+      )
+    const hasOther =
+      !isCollege &&
+      rawIncomingTypes.some((t: string) => ["OTHER", "OTHER_EXAMS"].includes(String(t).toUpperCase()))
+    const hasAspirants =
+      rawIncomingTypes.some((t: string) => ["ASPIRANTS", "STUDENTS"].includes(String(t).toUpperCase())) ||
+      (features?.aspirantsManagement !== undefined ? Boolean(features.aspirantsManagement) : true)
 
     const finalExamTypes: string[] = ["EXAM", "CUSTOM"]
     if (hasCompetitive) {
@@ -184,6 +210,7 @@ export async function POST(req: Request) {
     // 1. Create Institute document
     const newInstitute = await Institute.create({
       name: name.trim(),
+      organizationType: normalizedOrgType,
       code: cleanCode,
       email: cleanEmail,
       adminPassword: String(password).trim(),
@@ -194,6 +221,7 @@ export async function POST(req: Request) {
       limits: {
         maxStudents: Number(maxStudents) || 100,
         maxExams: Number(maxExams) || 20,
+        maxDepartments: isCollege ? Math.max(1, Number(maxDepartments) || 10) : 10,
         examTypes: finalExamTypes,
         customQuestionTypes: Array.isArray(customQuestionTypes) && customQuestionTypes.length > 0
           ? customQuestionTypes
@@ -202,6 +230,7 @@ export async function POST(req: Request) {
           neetJeeGenerator: hasCompetitive,
           aiProctoring: features?.aiProctoring ?? true,
           pdfImport: features?.pdfImport ?? true,
+          departmentalExams: isCollege ? features?.departmentalExams !== false : false,
           aspirantsManagement: hasAspirants,
           customLogo: features?.customLogo !== undefined ? Boolean(features.customLogo) : true,
           customThemeColor: features?.customThemeColor !== undefined ? Boolean(features.customThemeColor) : true,
@@ -227,7 +256,9 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: true,
-        message: "Coaching institute registered successfully!",
+        message: isCollege
+          ? "College registered successfully!"
+          : "Coaching institute registered successfully!",
         institute: newInstitute,
       },
       { status: 201 }

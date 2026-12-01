@@ -3,14 +3,16 @@ import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import GlobalSettings from "@/models/GlobalSettings"
 import Institute from "@/models/Institute"
+import Department from "@/models/Department"
 import User from "@/models/User"
+import { isDepartmentSession, normalizeOrganizationType } from "@/lib/tenantScope"
 
 // GET /api/admin/settings
 export async function GET(req: Request) {
   try {
     const session = await getSession(req)
     const canReadSettings = session && (
-      ["super_admin", "admin", "institute", "coaching_institute"].includes(session.role) ||
+      ["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
       Boolean(session.instituteId)
     )
     if (!canReadSettings) {
@@ -19,30 +21,59 @@ export async function GET(req: Request) {
 
     await connectDB()
 
-    // 1. If logged in as Coaching Institute, return coaching profile & branding
+    // 1. If logged in as Coaching Institute, College, or Department Coordinator, return organization profile & branding
     if (session.instituteId) {
-      const institute = await Institute.findById(session.instituteId)
-        .select("name code email phone address city contactPerson logo themeColor validUntil status limits adminPassword")
-        .lean()
+      const institute = (await Institute.findById(session.instituteId)
+        .select("name code email phone address city contactPerson logo themeColor validUntil status limits adminPassword organizationType")
+        .lean()) as any
 
       if (!institute) {
         return NextResponse.json({ error: "Institute not found" }, { status: 404 })
       }
 
-      const canEditLogo = institute.limits?.features?.customLogo !== false
-      const canEditThemeColor = institute.limits?.features?.customThemeColor !== false
+      const isDept = isDepartmentSession(session)
+      const organizationType = normalizeOrganizationType(institute.organizationType)
+      const canEditLogo = !isDept && institute.limits?.features?.customLogo !== false
+      const canEditThemeColor = !isDept && institute.limits?.features?.customThemeColor !== false
+
+      let deptDoc: any = null
+      if (isDept && session.departmentId) {
+        deptDoc = await Department.findById(session.departmentId).select("name code hodName hodEmail status").lean()
+      }
 
       return NextResponse.json({
         success: true,
         isInstitute: true,
+        isDepartment: isDept,
+        organizationType,
+        department: deptDoc
+          ? {
+              id: String(deptDoc._id),
+              name: deptDoc.name,
+              code: deptDoc.code,
+              hodName: deptDoc.hodName || session.name,
+              hodEmail: deptDoc.hodEmail || session.email,
+              status: deptDoc.status,
+            }
+          : isDept
+          ? {
+              id: session.departmentId,
+              name: session.departmentName,
+              code: session.departmentCode,
+              hodName: session.name,
+              hodEmail: session.email,
+            }
+          : null,
         permissions: {
           canEditLogo,
           canEditThemeColor,
+          canEditOrganizationProfile: !isDept,
         },
         institute: {
           id: institute._id.toString(),
           name: institute.name || "",
           code: institute.code || "",
+          organizationType,
           email: institute.email || "",
           phone: institute.phone || "",
           address: institute.address || "",
@@ -50,7 +81,7 @@ export async function GET(req: Request) {
           contactPerson: institute.contactPerson || "",
           logo: institute.logo || "",
           themeColor: institute.themeColor || "#2D3A4A",
-          adminPassword: institute.adminPassword || "",
+          adminPassword: isDept ? "" : institute.adminPassword || "",
           validUntil: institute.validUntil ? new Date(institute.validUntil).toISOString() : null,
           status: institute.status || "active",
           limits: institute.limits || null,
@@ -89,6 +120,49 @@ export async function POST(req: Request) {
 
     await connectDB()
     const body = await req.json()
+
+    if (isDepartmentSession(session)) {
+      if (body.logo !== undefined || body.themeColor !== undefined) {
+        return NextResponse.json(
+          { error: "Department coordinators cannot modify College profile or branding." },
+          { status: 403 }
+        )
+      }
+
+      if (body.newPassword && typeof body.newPassword === "string") {
+        const trimmedPass = body.newPassword.trim()
+        if (trimmedPass.length < 6) {
+          return NextResponse.json(
+            { error: "New password must be at least 6 characters long." },
+            { status: 400 }
+          )
+        }
+
+        const user = await User.findById(session.id)
+        if (!user) {
+          return NextResponse.json({ error: "Department coordinator account not found." }, { status: 404 })
+        }
+        user.password = trimmedPass
+        await user.save()
+
+        if (session.departmentId) {
+          await Department.findByIdAndUpdate(session.departmentId, {
+            $set: { hodPassword: trimmedPass },
+          })
+        }
+
+        return NextResponse.json({
+          success: true,
+          isDepartment: true,
+          message: "Department login password updated successfully!",
+        })
+      }
+
+      return NextResponse.json(
+        { error: "No editable department settings were provided." },
+        { status: 400 }
+      )
+    }
 
     // 1. Coaching Institute saves their profile, logo, and theme color
     if (session.instituteId) {
