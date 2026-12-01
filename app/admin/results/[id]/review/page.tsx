@@ -365,7 +365,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                             Q{idx + 1}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-100">
-                            {q.type}
+                            {q.questionFormat === "coding_mcq" || Boolean(q.codeSnippet) ? "coding mcq" : q.type}
                           </span>
                           <span className="text-xs text-slate-400 font-medium">
                             Max {q.marks} Mark{q.marks !== 1 ? "s" : ""}
@@ -421,6 +421,19 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                             </div>
                           )
                         })()}
+
+                        {q.codeSnippet && (
+                          <div className="overflow-hidden rounded-xl border border-slate-700 bg-[#131B2A]">
+                            {q.codeLanguage && (
+                              <div className="border-b border-slate-700/80 bg-[#0d1421] px-3.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-emerald-300">
+                                {q.codeLanguage}
+                              </div>
+                            )}
+                            <pre className="overflow-x-auto px-3.5 py-2.5 text-xs font-mono text-slate-100 leading-relaxed">
+                              {q.codeSnippet}
+                            </pre>
+                          </div>
+                        )}
 
                         {/* Aspirant's Answer */}
                         <div className="space-y-2">

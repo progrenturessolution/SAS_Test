@@ -21,7 +21,7 @@ export interface GenerationBatchRequest {
   negativeMark: number
   wordLimit?: number
   customInstructions?: string
-  existingQuestions?: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">>
+  existingQuestions?: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">>
   strictSyllabusCheck?: boolean
   allowedSubtopics?: string[]
   verifyAcademically?: boolean
@@ -123,8 +123,8 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
           })
 
     const existingStems = [
-      ...(req.existingQuestions || []).map((q) => q.questionText),
-      ...accepted.map((q) => q.questionText),
+      ...(req.existingQuestions || []).map((q) => q.codeSnippet ? `${q.questionText}\n${q.codeSnippet}` : q.questionText),
+      ...accepted.map((q) => q.codeSnippet ? `${q.questionText}\n${q.codeSnippet}` : q.questionText),
     ]
     const coveredObjectives = accepted
       .map((q) => q.learningObjective)

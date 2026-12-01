@@ -27,6 +27,7 @@ interface QuestionFingerprint {
   contentTokens: Set<string>
   formulaSignature: string
   svgFingerprint: string
+  codeFingerprint: string
   learningObjectiveNorm: string
   numericValuesSignature: string
 }
@@ -113,7 +114,7 @@ function diceWordsSimilarity(aStr: string, bStr: string): number {
   return jaccardSimilarity(aWords, bWords)
 }
 
-export function computeQuestionFingerprint(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">): QuestionFingerprint {
+export function computeQuestionFingerprint(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">): QuestionFingerprint {
   const stem = String(q.questionText || "").trim()
   const exactNorm = stem.toLowerCase().replace(/\s+/g, " ")
   const alphaNorm = normalizeAlphaText(stem)
@@ -122,6 +123,9 @@ export function computeQuestionFingerprint(q: Pick<CanonicalQuestion, "id" | "qu
   const formulaSignature = extractFormulaSignature(`${stem} ${(q.options || []).join(" ")}`)
   const svgFingerprint = q.questionImage && q.questionImage.includes("<svg")
     ? computeSvgFingerprint(q.questionImage)
+    : ""
+  const codeFingerprint = q.codeSnippet
+    ? String(q.codeSnippet).replace(/\s+/g, " ").trim().toLowerCase()
     : ""
   const learningObjectiveNorm = String(q.learningObjective || "")
     .toLowerCase()
@@ -139,6 +143,7 @@ export function computeQuestionFingerprint(q: Pick<CanonicalQuestion, "id" | "qu
     contentTokens: tokens,
     formulaSignature,
     svgFingerprint,
+    codeFingerprint,
     learningObjectiveNorm,
   }
 }
@@ -156,7 +161,7 @@ export class QuestionDeduplicator {
   private readonly semanticThreshold: number
   private readonly numericCloneThreshold: number
 
-  constructor(existingQuestions: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">> = [], opts: DeduplicatorOptions = {}) {
+  constructor(existingQuestions: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">> = [], opts: DeduplicatorOptions = {}) {
     this.maxPerObjective = opts.maxPerLearningObjective ?? 3
     this.semanticThreshold = opts.semanticThreshold ?? 0.68
     this.numericCloneThreshold = opts.numericCloneThreshold ?? 0.78
@@ -166,7 +171,7 @@ export class QuestionDeduplicator {
     }
   }
 
-  add(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">): void {
+  add(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">): void {
     const fp = computeQuestionFingerprint(q)
     this.fingerprints.push(fp)
     if (fp.learningObjectiveNorm.length >= 6) {
@@ -177,7 +182,7 @@ export class QuestionDeduplicator {
     }
   }
 
-  check(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "learningObjective">): DuplicateCheckResult {
+  check(q: Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">): DuplicateCheckResult {
     const fp = computeQuestionFingerprint(q)
 
     // Guard against over-concentration on an identical narrow micro-learning-objective
@@ -193,13 +198,27 @@ export class QuestionDeduplicator {
     }
 
     for (const existing of this.fingerprints) {
-      // Skip text/semantic collision when two questions carry distinct non-empty SVG diagrams
+      // Skip text/semantic collision when two questions carry distinct non-empty SVG diagrams or distinct code snippets
       const hasDistinctDiagrams =
         Boolean(fp.svgFingerprint) &&
         Boolean(existing.svgFingerprint) &&
         fp.svgFingerprint !== existing.svgFingerprint
-      if (hasDistinctDiagrams) {
+      const hasDistinctCode =
+        Boolean(fp.codeFingerprint) &&
+        Boolean(existing.codeFingerprint) &&
+        fp.codeFingerprint !== existing.codeFingerprint
+      if (hasDistinctDiagrams || hasDistinctCode) {
         continue
+      }
+
+      if (fp.codeFingerprint && existing.codeFingerprint && fp.codeFingerprint === existing.codeFingerprint) {
+        return {
+          isDuplicate: true,
+          reason: "exact_text",
+          matchedQuestionId: existing.id,
+          similarity: 1,
+          detail: "Duplicate code snippet in Coding MCQ",
+        }
       }
 
       // 1. Exact stem match

@@ -206,6 +206,19 @@ Format-specific schema requirements:
 - Never claim a diagram/figure is shown if you omit "questionImage".
 - Do NOT include "blanks", "modelAnswer", or "rubric".`
 
+    case "coding_mcq":
+      return `FORMAT: Coding Output-Prediction MCQ ("questionFormat": "coding_mcq")
+${baseFields}
+Format-specific schema requirements:
+- "questionFormat": "coding_mcq"
+- "codeLanguage": string naming the programming language of the snippet (e.g., "python", "cpp", "c", "java", "javascript", "sql") matching the prompt/topic
+- "codeSnippet": complete, cleanly indented multi-line source code snippet using \\n line breaks (DO NOT wrap in markdown \`\`\` fences and DO NOT put LaTeX $...$ inside codeSnippet). Write a self-contained, syntactically valid snippet whose exact output/behavior is unambiguous!
+- "questionText": concise prompt referencing the snippet (e.g., "What will be the output of the following Python code?" or "What is printed when this C++ code executes?") — put the code ONLY in "codeSnippet", NOT repeated inside "questionText".
+- "options": array of EXACTLY 4 distinct, non-empty strings representing candidate outputs, final values, or compiler/runtime errors (NO "A) " prefixes; include realistic distractors such as off-by-one, shallow-copy/reference mutation, scope shadowing, or integer-division pitfalls).
+- "correctAnswer": string matching ONE exact entry from "options" verbatim.
+- "explanation": trace execution step-by-step (variables/call stack/output) verifying why the chosen option is strictly produced.
+- CODE FORMATTING SAFETY: Inside "codeSnippet" and code-output "options", keep raw code literals as plain text (do NOT wrap variables or code outputs in $...$ LaTeX).`
+
     case "mcq_multi":
       return `FORMAT: Multiple-Correct MCQ ("questionFormat": "mcq_multi")
 ${baseFields}

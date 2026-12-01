@@ -10,7 +10,7 @@ import {
   Shield, Camera, Maximize, AlertTriangle, Sparkles, Loader2, Clock, GraduationCap,
   ArrowRight, ArrowLeft, CheckCircle2, Zap, Layers, Lock, ChevronDown, ChevronUp, Minus,
   Star, Copy, GripVertical, Bold, Italic, Underline, ListOrdered, Image as ImageIcon, BookOpen, ArrowUp, ArrowDown,
-  Calendar, Calculator
+  Calendar, Calculator, Terminal
 } from "lucide-react"
 import { getExamStartDateTime, getExamEndDateTime, formatScheduleDateTime } from "@/lib/examSchedule"
 import { ExamDateTimePicker } from "@/components/exam/ExamDateTimePicker"
@@ -19,7 +19,9 @@ import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
 import { CodingStudioModal, DEFAULT_TEMPLATES, DEFAULT_DRIVERS } from "@/components/exam/CodingStudioModal"
+import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { STUDIO_LANGUAGES, normalizeTemplateMap } from "@/lib/codingProblem"
+import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import { toast } from "sonner"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,6 +48,7 @@ interface MCQQuestion {
   negativeMark?: number
   options: string[]; correctAnswer: string | string[]; explanation: string
   questionImage?: string; optionImages?: string[]
+  codeSnippet?: string; codeLanguage?: string
 }
 interface AssertionQuestion {
   id: string; type: "assertion"
@@ -108,10 +111,16 @@ function getQuestionValidationErrors(questions: Question[]) {
     const text = String(question.questionText || "").trim()
     if (!text) errors.push(`${label} has no question text`)
 
-    const normalizedText = text.toLowerCase().replace(/[^a-z0-9]/g, "")
+    const codeText = String((question as MCQQuestion).codeSnippet || "").trim()
+    const dedupSource = codeText ? `${text}\n${codeText}` : text
+    const normalizedText = dedupSource.toLowerCase().replace(/[^a-z0-9]/g, "")
     if (normalizedText && seenTexts.has(normalizedText)) errors.push(`${label} duplicates another question`)
     if (normalizedText) seenTexts.add(normalizedText)
     if (question.answerNeedsReview) errors.push(`${label} has an unresolved answer key`)
+
+    if (question.type === "mcq" && (question as MCQQuestion).questionFormat === "coding_mcq" && !codeText) {
+      errors.push(`${label} is a Coding MCQ without a code snippet`)
+    }
 
     if (question.type === "mcq" || question.type === "assertion") {
       const options = (Array.isArray(question.options) ? question.options : []).map((option) => String(option || "").trim())
@@ -162,7 +171,7 @@ function getQuestionValidationErrors(questions: Question[]) {
 
 interface Step1Form {
   title: string; examType: string; duration: string
-  passMarks: string; totalMarks: string; instructions: string; questionsPerMin: string
+  passMarks: string; totalMarks: string; description: string; instructions: string; questionsPerMin: string
 }
 interface Step2Form {
   startDate: string; startTime: string; endDate: string; endTime: string
@@ -1949,6 +1958,12 @@ function Step1({
               />
             </div>
 
+            {/* About Exam Section */}
+            <ExamAboutField
+              value={form.description}
+              onChange={(value) => setForm((f) => ({ ...f, description: value }))}
+            />
+
             {/* Instructions Section */}
             <div className="pt-2">
               <h3 className="text-sm font-semibold text-slate-800">
@@ -2645,6 +2660,7 @@ function Step3({
   type ActiveType =
     | "mcq"
     | "mcq_multi"
+    | "coding_mcq"
     | "assertion"
     | "truefalse"
     | "fillblanks"
@@ -2657,6 +2673,8 @@ function Step3({
   const [questionText, setQuestionText] = useState("")
   const [questionImage, setQuestionImage] = useState("")
   const [showImageInput, setShowImageInput] = useState(false)
+  const [codeSnippet, setCodeSnippet] = useState("")
+  const [codeLanguage, setCodeLanguage] = useState("python")
   const [difficulty, setDifficulty] = useState<Difficulty>("medium")
   const [marks, setMarks] = useState(1)
   const [negativeMark, setNegativeMark] = useState(0)
@@ -2703,6 +2721,8 @@ function Step3({
     setQuestionText("")
     setQuestionImage("")
     setShowImageInput(false)
+    setCodeSnippet("")
+    setCodeLanguage("python")
     setDifficulty("medium")
     setMarks(1)
     setNegativeMark(0)
@@ -2807,7 +2827,13 @@ function Step3({
         return
       }
 
-      const genType = (activeType === "assertion" || activeType === "truefalse" || activeType === "fillblanks" || activeType === "descriptive")
+      const genType = (
+        activeType === "assertion" ||
+        activeType === "truefalse" ||
+        activeType === "fillblanks" ||
+        activeType === "descriptive" ||
+        activeType === "coding_mcq"
+      )
         ? activeType
         : "mcq"
 
@@ -2819,6 +2845,8 @@ function Step3({
           type: genType,
           marks,
           difficulty,
+          ...(activeType === "coding_mcq" ? { codeLanguage } : {}),
+          existingQuestions: questions,
         }),
       })
       const data = await res.json()
@@ -2826,6 +2854,8 @@ function Step3({
 
       if (data.data) {
         setQuestionText(data.data.questionText || "")
+        if (data.data.codeSnippet) setCodeSnippet(data.data.codeSnippet)
+        if (data.data.codeLanguage) setCodeLanguage(data.data.codeLanguage)
         if (data.data.options && Array.isArray(data.data.options)) {
           setOptions(data.data.options)
         }
@@ -2855,7 +2885,13 @@ function Step3({
     }
     setIsGeneratingBulk(true)
     try {
-      const genType = (activeType === "assertion" || activeType === "truefalse" || activeType === "fillblanks" || activeType === "descriptive")
+      const genType = (
+        activeType === "assertion" ||
+        activeType === "truefalse" ||
+        activeType === "fillblanks" ||
+        activeType === "descriptive" ||
+        activeType === "coding_mcq"
+      )
         ? activeType
         : "mcq"
 
@@ -2867,6 +2903,8 @@ function Step3({
           type: genType,
           marks,
           difficulty,
+          ...(activeType === "coding_mcq" ? { codeLanguage } : {}),
+          existingQuestions: questions,
         }),
       })
       const data = await res.json()
@@ -2875,7 +2913,10 @@ function Step3({
       if (Array.isArray(data.data) && data.data.length > 0) {
         const generatedQuestions: Question[] = data.data.map((item: any) => ({
           id: Math.random().toString(36).slice(2),
-          type: genType,
+          type: genType === "coding_mcq" ? "mcq" : genType,
+          ...(genType === "coding_mcq" ? { questionFormat: "coding_mcq" } : {}),
+          ...(item.codeSnippet ? { codeSnippet: item.codeSnippet } : {}),
+          ...(item.codeLanguage ? { codeLanguage: item.codeLanguage } : {}),
           questionText: item.questionText || "Question",
           difficulty,
           marks,
@@ -2957,7 +2998,12 @@ function Step3({
       return
     }
 
-    if (activeType === "mcq" || activeType === "mcq_multi") {
+    if (activeType === "coding_mcq" && !codeSnippet.trim()) {
+      toast.error("Please enter the code snippet for Coding MCQ (Predict the Output)")
+      return
+    }
+
+    if (activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq") {
       const validOptions = options.filter(o => o.trim())
       if (validOptions.length !== 4 || options.length !== 4 || new Set(validOptions.map((option) => option.toLowerCase())).size !== 4) {
         toast.error("Please provide exactly 4 distinct, non-empty options")
@@ -3019,6 +3065,22 @@ function Step3({
         type: "mcq",
         questionFormat: "mcq_single",
         questionText: finalQuestionText,
+        questionImage: questionImage.trim() || undefined,
+        difficulty,
+        marks: baseMarks,
+        negativeMark: baseNeg,
+        options: options.map(o => o.trim()),
+        correctAnswer: typeof correctAnswer === "string" ? correctAnswer : correctAnswer[0] || "",
+        explanation: explanation.trim(),
+      }
+    } else if (activeType === "coding_mcq") {
+      createdQ = {
+        id: baseId,
+        type: "mcq",
+        questionFormat: "coding_mcq",
+        questionText: finalQuestionText,
+        codeSnippet: codeSnippet.replace(/\r\n/g, "\n").trimEnd(),
+        codeLanguage: codeLanguage || "python",
         questionImage: questionImage.trim() || undefined,
         difficulty,
         marks: baseMarks,
@@ -3158,8 +3220,15 @@ function Step3({
     }
     setEditingIndex(index)
     if (q.type === "mcq") {
+      const isCodingMcq = (q as any).questionFormat === "coding_mcq" || Boolean((q as MCQQuestion).codeSnippet)
       const isMulti = (q as any).questionFormat === "mcq_multi" || Array.isArray(q.correctAnswer)
-      setActiveType(isMulti ? "mcq_multi" : "mcq")
+      setActiveType(isCodingMcq ? "coding_mcq" : isMulti ? "mcq_multi" : "mcq")
+      if (isCodingMcq) {
+        setCodeSnippet((q as MCQQuestion).codeSnippet || "")
+        setCodeLanguage((q as MCQQuestion).codeLanguage || "python")
+      } else {
+        setCodeSnippet("")
+      }
       setOptions([...((q as MCQQuestion).options || ["", "", "", ""])])
       setCorrectAnswer(q.answerNeedsReview ? "" : (q as MCQQuestion).correctAnswer || "")
     } else if (q.type === "assertion") {
@@ -3280,6 +3349,7 @@ function Step3({
   const QUESTION_TYPE_ITEMS: { id: ActiveType; label: string; icon: React.ReactNode }[] = [
     { id: "mcq", label: "MCQ - Single Correct", icon: <List size={14} /> },
     { id: "mcq_multi", label: "MCQ - Multiple Correct", icon: <CheckSquare size={14} /> },
+    { id: "coding_mcq", label: "Coding MCQ (Output)", icon: <Terminal size={14} /> },
     { id: "assertion", label: "Assertion & Reason", icon: <Layers size={14} /> },
     { id: "truefalse", label: "True / False", icon: <CheckCircle2 size={14} /> },
     { id: "fillblanks", label: "Fill in the Blanks", icon: <FileText size={14} /> },
@@ -3469,7 +3539,11 @@ function Step3({
               <input
                 value={aiSingleTopic}
                 onChange={(e) => setAiSingleTopic(e.target.value)}
-                placeholder="AI topic, e.g. JavaScript basics, Photosynthesis, Thermodynamics..."
+                placeholder={
+                  activeType === "coding_mcq"
+                    ? "AI topic, e.g. Python recursion output, C++ pointers, JavaScript closures, SQL joins..."
+                    : "AI topic, e.g. JavaScript basics, Photosynthesis, Thermodynamics..."
+                }
                 className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] transition-colors"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -3516,11 +3590,22 @@ function Step3({
                       key={item.id}
                       type="button"
                       onClick={() => {
+                        const prevType = activeType
                         setActiveType(item.id)
                         if (item.id === "truefalse") setCorrectAnswer("True")
-                        else if (item.id === "mcq") setCorrectAnswer("A")
+                        else if (item.id === "mcq" || item.id === "coding_mcq") setCorrectAnswer("A")
                         else if (item.id === "mcq_multi") setCorrectAnswer(["A"])
                         else if (item.id === "assertion") setCorrectAnswer("A")
+
+                        if (item.id === "coding_mcq" && !questionText.trim()) {
+                          setQuestionText("What will be the output of the following code?")
+                        } else if (
+                          prevType === "coding_mcq" &&
+                          item.id !== "coding_mcq" &&
+                          questionText.trim() === "What will be the output of the following code?"
+                        ) {
+                          setQuestionText("")
+                        }
                       }}
                       className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                         isSelected
@@ -3675,8 +3760,65 @@ function Step3({
                 </div>
               )}
 
-              {/* ── Type Specific: Options for MCQ / Multiple Correct / Assertion ── */}
-              {(activeType === "mcq" || activeType === "mcq_multi" || activeType === "assertion") && (
+              {/* ── Type Specific: Code Snippet for Coding MCQ (Predict Output) ── */}
+              {activeType === "coding_mcq" && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                      <Terminal size={13} className="text-slate-600" />
+                      <span>Code Snippet (Predict the Output) <span className="text-red-500">*</span></span>
+                    </label>
+                    <select
+                      value={codeLanguage}
+                      onChange={(e) => setCodeLanguage(e.target.value)}
+                      className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-[#324158] cursor-pointer"
+                    >
+                      <option value="python">Python</option>
+                      <option value="cpp">C++</option>
+                      <option value="c">C</option>
+                      <option value="java">Java</option>
+                      <option value="javascript">JavaScript</option>
+                      <option value="typescript">TypeScript</option>
+                      <option value="sql">SQL</option>
+                      <option value="pseudocode">Pseudocode</option>
+                    </select>
+                  </div>
+                  <div className="rounded-xl border border-slate-700 bg-[#131B2A] overflow-hidden shadow-xs">
+                    <div className="px-3.5 py-1.5 bg-[#0e1522] border-b border-slate-700/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
+                      <span className="uppercase tracking-wider">{codeLanguage || "code"} snippet</span>
+                      <span>Tab inserts spaces</span>
+                    </div>
+                    <textarea
+                      value={codeSnippet}
+                      onChange={(e) => setCodeSnippet(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Tab") {
+                          e.preventDefault()
+                          const el = e.currentTarget
+                          const start = el.selectionStart
+                          const end = el.selectionEnd
+                          const nextVal = codeSnippet.slice(0, start) + "  " + codeSnippet.slice(end)
+                          setCodeSnippet(nextVal)
+                          setTimeout(() => {
+                            el.selectionStart = el.selectionEnd = start + 2
+                          }, 0)
+                        }
+                      }}
+                      rows={6}
+                      spellCheck={false}
+                      placeholder={
+                        codeLanguage === "python"
+                          ? "def mystery(n):\n  if n <= 1:\n    return n\n  return mystery(n - 1) + mystery(n - 2)\n\nprint(mystery(5))"
+                          : "Write or paste the code snippet whose output students must predict..."
+                      }
+                      className="w-full p-3.5 bg-transparent text-xs font-mono text-emerald-100 placeholder:text-slate-500 focus:outline-none leading-relaxed resize-y"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* ── Type Specific: Options for MCQ / Coding MCQ / Multiple Correct / Assertion ── */}
+              {(activeType === "mcq" || activeType === "mcq_multi" || activeType === "coding_mcq" || activeType === "assertion") && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-medium text-slate-700">
@@ -3751,6 +3893,21 @@ function Step3({
                       <Plus size={12} />
                       <span>Add Option</span>
                     </button>
+                  )}
+
+                  {activeType === "coding_mcq" && (
+                    <div className="pt-2">
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Output Trace / Explanation <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <textarea
+                        value={explanation}
+                        onChange={(e) => setExplanation(e.target.value)}
+                        rows={2}
+                        placeholder="Step-by-step trace explaining why this output occurs..."
+                        className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#324158] leading-relaxed"
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -3982,9 +4139,14 @@ function Step3({
       {questions.length > 0 && (
         <div className="space-y-4">
           {questions.map((q, i) => {
-            const typeLabel = (q.type === "mcq" && (q as any).questionFormat === "mcq_multi")
-              ? "MCQ - Multiple Correct"
-              : TYPE_META[q.type]?.label || q.type.toUpperCase()
+            const isCodingMcq =
+              q.type === "mcq" &&
+              ((q as MCQQuestion).questionFormat === "coding_mcq" || Boolean((q as MCQQuestion).codeSnippet))
+            const typeLabel = isCodingMcq
+              ? "Coding MCQ (Predict Output)"
+              : (q.type === "mcq" && (q as any).questionFormat === "mcq_multi")
+                ? "MCQ - Multiple Correct"
+                : TYPE_META[q.type]?.label || q.type.toUpperCase()
 
             return (
               <div
@@ -4001,9 +4163,18 @@ function Step3({
                     </span>
 
                     {/* Question Type Badge */}
-                    <span className="px-2.5 py-0.5 rounded-md text-[11px] font-normal bg-blue-50 text-blue-800 border border-blue-200/80">
+                    <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-normal border ${
+                      isCodingMcq
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : "bg-blue-50 text-blue-800 border-blue-200/80"
+                    }`}>
                       {typeLabel}
                     </span>
+                    {isCodingMcq && (q as MCQQuestion).codeLanguage && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase bg-slate-900 text-emerald-300">
+                        {(q as MCQQuestion).codeLanguage}
+                      </span>
+                    )}
 
                     {/* Difficulty Badge */}
                     <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
@@ -4079,6 +4250,20 @@ function Step3({
                 <div className="text-xs sm:text-sm font-normal text-slate-800 leading-relaxed overflow-x-auto">
                   <MathRenderer content={q.questionText} />
                 </div>
+
+                {/* Code Snippet Block for Coding MCQ */}
+                {(q as MCQQuestion).codeSnippet && (
+                  <div className="rounded-xl border border-slate-700 bg-[#131B2A] overflow-hidden">
+                    {(q as MCQQuestion).codeLanguage && (
+                      <div className="px-3.5 py-1.5 border-b border-slate-700/80 bg-[#0e1522] text-[10px] font-mono uppercase tracking-wider text-slate-300">
+                        {(q as MCQQuestion).codeLanguage}
+                      </div>
+                    )}
+                    <pre className="px-3.5 py-3 text-xs font-mono text-emerald-100 overflow-x-auto leading-relaxed">
+                      {(q as MCQQuestion).codeSnippet}
+                    </pre>
+                  </div>
+                )}
 
                 {/* Optional Image / SVG Diagram */}
                 {q.questionImage && (
@@ -4217,6 +4402,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
   const [step1, setStep1] = useState<Step1Form>({
     title: "", examType: "CUSTOM", duration: "60",
     passMarks: "40", totalMarks: "100",
+    description: "",
     instructions: "Read all questions carefully before answering.\nDo not switch tabs or exit the exam screen during the test.\nEnsure you have completed all required questions before finishing the exam.",
     questionsPerMin: ""
   })
@@ -4273,6 +4459,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
           duration: String(exam.duration || "60"),
           passMarks: String(exam.passMarks ?? "40"),
           totalMarks: String(exam.totalMarks ?? "100"),
+          description: getCleanExamDescription(exam.description, exam.instructions) || "",
           instructions: Array.isArray(exam.instructions)
             ? exam.instructions.join("\n")
             : typeof exam.instructions === "string"
@@ -4370,6 +4557,9 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
             }
 
             const base: any = { ...q, id: q._id || q.id || Math.random().toString(36).slice(2), type: determinedType }
+            if (determinedType === "mcq" && (q.questionFormat === "coding_mcq" || Boolean(q.codeSnippet))) {
+              base.questionFormat = "coding_mcq"
+            }
             if (determinedType === "fillblanks" && (!q.blanks || q.blanks.length === 0)) {
               const answerValues = Array.isArray(q.correctAnswer)
                 ? q.correctAnswer
@@ -4600,7 +4790,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
         title: step1.title,
         examType: step1.examType || "CUSTOM",
         subject: "",
-        description: "",
+        description: step1.description.trim(),
         instructions: step1.instructions.split(/\r?\n+/).map((s) => s.trim()).filter(Boolean),
         duration: +step1.duration,
         totalMarks: +step1.totalMarks,

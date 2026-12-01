@@ -42,6 +42,8 @@ import {
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
+import { ExamAboutField } from "@/components/exam/ExamAboutField"
+import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import { toast } from "sonner"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
@@ -402,6 +404,7 @@ function OtherExamsContent() {
 
   // Step 5: Exam Details
   const [examTitle, setExamTitle] = useState("")
+  const [examAbout, setExamAbout] = useState("")
   const [passMarks, setPassMarks] = useState<number>(0)
   const [examTotalMarks, setExamTotalMarks] = useState<number>(0)
   const [questionsPerMinute, setQuestionsPerMinute] = useState("")
@@ -563,6 +566,8 @@ function OtherExamsContent() {
         } else if (typeof exam.instructions === "string") {
           setInstructionsList(exam.instructions.split("\n").filter(Boolean))
         }
+        const cleanedDesc = getCleanExamDescription(exam.description, exam.instructions)
+        setExamAbout(cleanedDesc || "")
 
         // Schedule
         if (exam.schedule?.startDate || exam.settings?.startDate) {
@@ -1257,7 +1262,7 @@ function OtherExamsContent() {
           questionsPerMin: questionsPerMinute ? Number(questionsPerMinute) : undefined,
           totalMarks: examTotalMarks || totalCalculatedMarks,
           passMarks: passMarks || Math.round((examTotalMarks || totalCalculatedMarks) * 0.4),
-          description: "",
+          description: examAbout.trim(),
           instructions: (instructionsList && instructionsList.length > 0 ? instructionsList : [
             "Read all questions carefully before answering.",
             "Do not switch tabs or exit the exam screen during the test.",
@@ -2508,10 +2513,10 @@ function OtherExamsContent() {
               <button
                 type="button"
                 onClick={() => setFormatFilter("all")}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer border ${
                   formatFilter === "all"
-                    ? "bg-[#1E293B] text-white shadow-xs"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    ? "bg-primary border-primary text-white shadow-xs"
+                    : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
                 }`}
               >
                 All ({generatedQuestions.length})
@@ -2523,10 +2528,10 @@ function OtherExamsContent() {
                     key={fmtKey}
                     type="button"
                     onClick={() => setFormatFilter(fmtKey)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer border ${
                       formatFilter === fmtKey
-                        ? "bg-[#1E293B] text-white shadow-xs"
-                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        ? "bg-primary border-primary text-white shadow-xs"
+                        : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
                     }`}
                   >
                     {fmtKey.replace("_", " ").toUpperCase()} ({count})
@@ -2958,6 +2963,9 @@ function OtherExamsContent() {
                         className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400"
                       />
                     </div>
+
+                    {/* About Exam Section */}
+                    <ExamAboutField value={examAbout} onChange={setExamAbout} />
 
                     {/* Instructions Section */}
                     <div className="pt-2">

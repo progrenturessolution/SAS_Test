@@ -16,7 +16,13 @@ import { QuestionDeduplicator } from "@/lib/ai/deduplication"
 function formatForObjectiveModal(q: CanonicalQuestion) {
   const base = toExamQuestionPayload(q)
 
-  if ((q.questionFormat === "mcq_single" || q.questionFormat === "assertion" || q.questionFormat === "diagram") && Array.isArray(q.options)) {
+  if (
+    (q.questionFormat === "mcq_single" ||
+      q.questionFormat === "coding_mcq" ||
+      q.questionFormat === "assertion" ||
+      q.questionFormat === "diagram") &&
+    Array.isArray(q.options)
+  ) {
     const idx = q.options.findIndex((o) => o.trim() === String(q.correctAnswer).trim())
     const letter = idx !== -1 ? String.fromCharCode(65 + idx) : String(q.correctAnswer)
     return {
@@ -57,10 +63,15 @@ export async function POST(req: Request) {
       difficulty = "medium",
       subject = "General",
       grade,
+      codeLanguage,
       existingQuestions = [],
     } = body
 
     const canonicalFormat = normalizeFormatInput(String(type))
+    const langInstruction =
+      canonicalFormat === "coding_mcq" && typeof codeLanguage === "string" && codeLanguage.trim()
+        ? `Target programming language for codeSnippet: ${codeLanguage.trim()}.`
+        : undefined
     const requestedTopics: Array<{ topic: string; count: number }> = Array.isArray(topics)
       ? topics
           .filter((item: any) => typeof item?.topic === "string" && item.topic.trim() && Number(item?.count) > 0)
@@ -88,6 +99,7 @@ export async function POST(req: Request) {
       ? existingQuestions.map((q: any, i: number) => ({
           id: String(q?.id || `ex_${i}`),
           questionText: typeof q === "string" ? q : String(q?.questionText || ""),
+          codeSnippet: typeof q?.codeSnippet === "string" ? q.codeSnippet : undefined,
           options: Array.isArray(q?.options) ? q.options : undefined,
         }))
       : []
@@ -95,7 +107,7 @@ export async function POST(req: Request) {
     if (!isBulk) {
       const batchRes = await generateQuestionBatch({
         examName: "Standard Assessment",
-        subject: String(subject),
+        subject: canonicalFormat === "coding_mcq" && subject === "General" ? "Computer Science" : String(subject),
         grade: grade ? String(grade) : undefined,
         chapters: [String(prompt).trim()],
         topics: [String(prompt).trim()],
@@ -105,6 +117,7 @@ export async function POST(req: Request) {
         difficulty: String(difficulty),
         marks: qMarks,
         negativeMark: qNeg,
+        customInstructions: langInstruction,
         existingQuestions: seedExisting,
         strictSyllabusCheck: false,
         maxRetriesForDeficit: 2,
@@ -135,7 +148,7 @@ export async function POST(req: Request) {
     for (const row of requestedTopics) {
       const batchRes = await generateQuestionBatch({
         examName: "Standard Assessment",
-        subject: String(subject),
+        subject: canonicalFormat === "coding_mcq" && subject === "General" ? "Computer Science" : String(subject),
         grade: grade ? String(grade) : undefined,
         chapters: [row.topic],
         topics: [row.topic],
@@ -145,9 +158,16 @@ export async function POST(req: Request) {
         difficulty: String(difficulty),
         marks: qMarks,
         negativeMark: qNeg,
+        customInstructions: langInstruction,
         existingQuestions: [
           ...seedExisting,
-          ...allAccepted.map((q) => ({ id: q.id, questionText: q.questionText, options: q.options, learningObjective: q.learningObjective })),
+          ...allAccepted.map((q) => ({
+            id: q.id,
+            questionText: q.questionText,
+            codeSnippet: q.codeSnippet,
+            options: q.options,
+            learningObjective: q.learningObjective,
+          })),
         ],
         strictSyllabusCheck: false,
         maxRetriesForDeficit: 1,

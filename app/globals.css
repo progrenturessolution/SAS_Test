@@ -364,12 +364,14 @@ html.lenis, html.lenis body {
     min-height: auto !important;
   }
 
-  /* When PrintableExamPaper is open, hide every root child outside its portal so studio steps, sidebars, and background question lists never print */
-  body.printing-exam-paper > *:not(#printable-exam-portal-root) {
+  /* When PrintableExamPaper or PrintableResultsReport is open, hide every root child outside its portal so studio steps, sidebars, and background lists never print */
+  body.printing-exam-paper > *:not(#printable-exam-portal-root),
+  body.printing-results-report > *:not(#printable-results-portal-root) {
     display: none !important;
   }
 
-  body.printing-exam-paper #printable-exam-portal-root {
+  body.printing-exam-paper #printable-exam-portal-root,
+  body.printing-results-report #printable-results-portal-root {
     position: static !important;
     inset: auto !important;
     display: block !important;
@@ -381,6 +383,15 @@ html.lenis, html.lenis body {
     padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr.print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   /* Screen-only UI elements to hide on paper */

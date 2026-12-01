@@ -64,6 +64,8 @@ import {
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
+import { ExamAboutField } from "@/components/exam/ExamAboutField"
+import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import { toast } from "sonner"
 
 export interface GeneratedCompetitiveQuestion {
@@ -289,6 +291,7 @@ function AIGeneratorContent() {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set())
   const [expandedSolutions, setExpandedSolutions] = useState<Set<string>>(new Set())
   const [examTitle, setExamTitle] = useState("")
+  const [examAbout, setExamAbout] = useState("")
   const [creatingExam, setCreatingExam] = useState(false)
   const [editingQuestion, setEditingQuestion] = useState<GeneratedCompetitiveQuestion | null>(null)
   const [formatFilter, setFormatFilter] = useState<string>("all")
@@ -364,6 +367,8 @@ function AIGeneratorContent() {
         } else if (typeof exam.instructions === "string") {
           setInstructions(exam.instructions.split("\n").filter(Boolean))
         }
+        const cleanedDesc = getCleanExamDescription(exam.description, exam.instructions)
+        setExamAbout(cleanedDesc || "")
 
         // Schedule
         if (exam.schedule?.startDate || exam.settings?.startDate) {
@@ -2488,7 +2493,7 @@ function AIGeneratorContent() {
           totalMarks: examTotalMarks || totalMarks,
           passMarks: passMarks || Math.floor((examTotalMarks || totalMarks) * 0.4),
           questionsPerMin: questionsPerMinute ? Number(questionsPerMinute) : undefined,
-          description: "",
+          description: examAbout.trim(),
           instructions: finalInstructions.flatMap((line) => String(line || "").split(/\r?\n+/)).map((s) => s.trim()).filter(Boolean),
           sections,
           proctoring: {
@@ -4313,10 +4318,10 @@ function AIGeneratorContent() {
                       <button
                         type="button"
                         onClick={() => setSubjectFilter("all")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap border ${
                           subjectFilter === "all"
-                            ? "bg-[#26354B] text-white shadow-xs"
-                            : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                            ? "bg-primary border-primary text-white shadow-xs"
+                            : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
                         }`}
                       >
                         All Subjects ({generatedQuestions.length})
@@ -4326,10 +4331,10 @@ function AIGeneratorContent() {
                           key={subName}
                           type="button"
                           onClick={() => setSubjectFilter(subName)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer whitespace-nowrap border ${
                             subjectFilter === subName
-                              ? "bg-[#26354B] text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                              ? "bg-primary border-primary text-white shadow-xs"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
                           }`}
                         >
                           {subName} ({cnt})
@@ -4341,108 +4346,34 @@ function AIGeneratorContent() {
                   {/* Format Filter Tabs */}
                   {generatedQuestions.length > 0 && (
                     <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                      <button
-                        type="button"
-                        onClick={() => setFormatFilter("all")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                          formatFilter === "all"
-                            ? "bg-[#1E293B] text-white shadow-xs"
-                            : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        All Formats ({formatCounts.all})
-                      </button>
-                      {formatCounts.mcq > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("mcq")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "mcq"
-                              ? "bg-blue-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          MCQ ({formatCounts.mcq})
-                        </button>
-                      )}
-                      {formatCounts.mcq_multi > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("mcq_multi")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "mcq_multi"
-                              ? "bg-indigo-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          Multi-Correct ({formatCounts.mcq_multi})
-                        </button>
-                      )}
-                      {formatCounts.diagram > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("diagram")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "diagram"
-                              ? "bg-teal-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          Diagram ({formatCounts.diagram})
-                        </button>
-                      )}
-                      {formatCounts.assertion > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("assertion")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "assertion"
-                              ? "bg-amber-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          Assertion &amp; Reason ({formatCounts.assertion})
-                        </button>
-                      )}
-                      {formatCounts.fib > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("fib")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "fib"
-                              ? "bg-purple-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          Fill in the Blanks ({formatCounts.fib})
-                        </button>
-                      )}
-                      {formatCounts.true_false > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("true_false")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "true_false"
-                              ? "bg-cyan-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          True / False ({formatCounts.true_false})
-                        </button>
-                      )}
-                      {formatCounts.descriptive > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setFormatFilter("descriptive")}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap ${
-                            formatFilter === "descriptive"
-                              ? "bg-emerald-600 text-white shadow-xs"
-                              : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          Descriptive ({formatCounts.descriptive})
-                        </button>
-                      )}
+                      {[
+                        { id: "all", label: "All Formats", count: formatCounts.all, alwaysShow: true },
+                        { id: "mcq", label: "MCQ", count: formatCounts.mcq },
+                        { id: "mcq_multi", label: "Multi-Correct", count: formatCounts.mcq_multi },
+                        { id: "diagram", label: "Diagram", count: formatCounts.diagram },
+                        { id: "assertion", label: "Assertion & Reason", count: formatCounts.assertion },
+                        { id: "fib", label: "Fill in the Blanks", count: formatCounts.fib },
+                        { id: "true_false", label: "True / False", count: formatCounts.true_false },
+                        { id: "descriptive", label: "Descriptive", count: formatCounts.descriptive },
+                      ]
+                        .filter((item) => item.alwaysShow || item.count > 0)
+                        .map((item) => {
+                          const isActive = formatFilter === item.id
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setFormatFilter(item.id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all shrink-0 cursor-pointer whitespace-nowrap border ${
+                                isActive
+                                  ? "bg-primary border-primary text-white shadow-xs"
+                                  : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
+                              }`}
+                            >
+                              {item.label} ({item.count})
+                            </button>
+                          )
+                        })}
                     </div>
                   )}
 
@@ -4854,14 +4785,17 @@ function AIGeneratorContent() {
                       <label className="block text-[11px] font-medium text-slate-500 mb-1.5">
                           Questions Per Minute <span className="text-slate-400 font-normal">(Optional)</span>
                         </label>
-                        <input
-                          type="text"
-                          value={questionsPerMinute}
-                          onChange={(e) => setQuestionsPerMinute(e.target.value)}
-                          placeholder="e.g., 1.5"
+                      <input
+                        type="text"
+                        value={questionsPerMinute}
+                        onChange={(e) => setQuestionsPerMinute(e.target.value)}
+                        placeholder="e.g., 1.5"
                         className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400"
                       />
                     </div>
+
+                    {/* About Exam Section */}
+                    <ExamAboutField value={examAbout} onChange={setExamAbout} />
 
                     {/* Instructions Section */}
                     <div className="pt-2">

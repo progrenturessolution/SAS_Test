@@ -82,6 +82,12 @@ import {
   normalizeTemplateMap,
   parseLeetCodeProblemBlocks,
 } from "../lib/codingProblem"
+import {
+  buildResultPdfDocumentTitle,
+  computeResultExportSummary,
+  filterResultsByQuery,
+  sortResultsForExport,
+} from "../lib/resultExportHelpers"
 
 // ─── 1. JSON Parsing & LaTeX Backslash Preservation ───────────────────────────
 
@@ -1013,9 +1019,10 @@ test("attemptHelpers prevent answer wipes, resolve _id/id answers, and preserve 
   assert.ok(splitInstructions.some((i) => i.startsWith("Face Detection:")))
   assert.ok(splitInstructions.some((i) => i.startsWith("Tab-Switch Prevention:")))
   assert.equal(getCleanExamDescription(legacyParagraph, splitInstructions), null)
+  assert.equal(getCleanExamDescription("   \n  ", splitInstructions), null)
   assert.equal(
-    getCleanExamDescription("Full syllabus mock exam based on MHT-CET 2026 pattern.", splitInstructions),
-    "Full syllabus mock exam based on MHT-CET 2026 pattern."
+    getCleanExamDescription("  Full syllabus mock exam based on MHT-CET 2026 pattern.\nIncludes solutions.  ", splitInstructions),
+    "Full syllabus mock exam based on MHT-CET 2026 pattern.\nIncludes solutions."
   )
 })
 
@@ -1533,4 +1540,212 @@ test("codingProblem normalizes C++/Python language keys, strips markdown ## clut
   assert.ok(blocks.some((b) => b.type === "paragraph"))
   assert.ok(blocks.some((b) => b.type === "example"))
   assert.ok(blocks.some((b) => b.type === "bullets"))
+})
+
+// ─── 17. Coding MCQ (Predict the Output) Pipeline & Evaluation ────────────────
+
+test("coding_mcq normalizes, validates codeSnippet/options, avoids false dedup across snippets, and grades deterministically", async () => {
+  assert.equal(normalizeFormatInput("coding_mcq"), "coding_mcq")
+  assert.equal(normalizeFormatInput("predict_output"), "coding_mcq")
+  assert.equal(normalizeFormatInput("mcq", { codeSnippet: "print(2 ** 3)" }), "coding_mcq")
+
+  // Missing codeSnippet should fail strict validation
+  const missingCodeRes = validateAndCanonicalizeQuestion({
+    questionFormat: "coding_mcq",
+    questionText: "What will be the output of this snippet?",
+    options: ["4", "6", "8", "16"],
+    correctAnswer: "8",
+    explanation: "2 raised to the power 3 evaluates to 8.",
+  })
+  assert.equal(missingCodeRes.valid, false)
+  assert.ok(missingCodeRes.errors.some((e) => e.toLowerCase().includes("codesnippet")))
+
+  // Valid Coding MCQ including literal $ in JS/Bash output option passes without false LaTeX errors
+  const validCodeRes = validateAndCanonicalizeQuestion({
+    questionFormat: "coding_mcq",
+    codeLanguage: "javascript",
+    codeSnippet: "```javascript\nconst price = 25;\nconsole.log(`$${price}`);\n```",
+    questionText: "What will be printed to the console?",
+    options: ["$25", "${price}", "25$", "ReferenceError"],
+    correctAnswer: "$25",
+    marks: 2,
+    negativeMark: 0.5,
+    explanation: "Template literal interpolates price=25 after the literal $ sign, printing $25.",
+  })
+  assert.equal(validCodeRes.valid, true)
+  assert.equal(validCodeRes.question?.type, "mcq")
+  assert.equal(validCodeRes.question?.questionFormat, "coding_mcq")
+  assert.equal(validCodeRes.question?.codeLanguage, "javascript")
+  assert.equal(validCodeRes.question?.codeSnippet, "const price = 25;\nconsole.log(`$${price}`);")
+
+  const payload = toExamQuestionPayload(validCodeRes.question!)
+  assert.equal(payload.type, "mcq")
+  assert.equal(payload.questionFormat, "coding_mcq")
+  assert.equal(payload.codeLanguage, "javascript")
+  assert.equal(payload.codeSnippet, "const price = 25;\nconsole.log(`$${price}`);")
+
+  // Same stem "What will be the output of the following Python code?" with different snippets MUST NOT collide
+  const dedup = new QuestionDeduplicator([
+    {
+      id: "c1",
+      questionText: "What will be the output of the following Python code?",
+      codeSnippet: "x = [1, 2]\nprint(x * 2)",
+      options: ["[1, 2, 1, 2]", "[2, 4]", "TypeError", "[1, 2, 2]"],
+    },
+  ])
+  const distinctCheck = dedup.check({
+    id: "c2",
+    questionText: "What will be the output of the following Python code?",
+    codeSnippet: "def f(a=[]):\n  a.append(1)\n  return a\nprint(f(), f())",
+    options: ["[1] [1]", "[1] [1, 1]", "[1, 1] [1, 1]", "Error"],
+  })
+  assert.equal(distinctCheck.isDuplicate, false)
+
+  const sameCodeCheck = dedup.check({
+    id: "c3",
+    questionText: "Predict the output:",
+    codeSnippet: "x = [1, 2]\n  print(x * 2)",
+    options: ["[1, 2, 1, 2]", "[2, 4]", "TypeError", "[1, 2, 2]"],
+  })
+  assert.equal(sameCodeCheck.isDuplicate, true)
+
+  // Evaluation check (correct + negative marking)
+  const correctEval = evaluateObjectiveAnswer(payload as any, "A")
+  assert.equal(correctEval.isCorrect, true)
+  assert.equal(correctEval.earnedMarks, 2)
+
+  const wrongEval = evaluateObjectiveAnswer(payload as any, "B", { negativeMarking: true })
+  assert.equal(wrongEval.isCorrect, false)
+  assert.equal(wrongEval.earnedMarks, -0.5)
+
+  // Orchestrator batch generation preserves coding_mcq metadata cleanly
+  const mockTransport: GeminiTransportFn = async () => ({
+    status: 200,
+    bodyText: JSON.stringify({
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: {
+            parts: [
+              {
+                text: JSON.stringify([
+                  {
+                    questionFormat: "coding_mcq",
+                    codeLanguage: "python",
+                    codeSnippet: "nums = [10, 20, 30]\nprint(nums[-2])",
+                    questionText: "What will be the output of the following Python code?",
+                    chapter: "Python Indexing",
+                    topic: "Negative Indexing",
+                    learningObjective: "Trace negative list indexing in Python",
+                    difficulty: "easy",
+                    marks: 1,
+                    negativeMark: 0,
+                    options: ["10", "20", "30", "IndexError"],
+                    correctAnswer: "20",
+                    explanation: "nums[-1] is 30 and nums[-2] accesses the second-to-last element, which is 20.",
+                  },
+                ]),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  })
+
+  const batch = await generateQuestionBatch({
+    examName: "CS Coding Quiz",
+    subject: "Computer Science",
+    chapters: ["Python Indexing"],
+    format: "coding_mcq",
+    count: 1,
+    difficulty: "easy",
+    marks: 1,
+    negativeMark: 0,
+    transportOverride: mockTransport,
+  })
+  assert.equal(batch.questions.length, 1)
+  assert.equal(batch.questions[0].questionFormat, "coding_mcq")
+  assert.equal(batch.questions[0].codeLanguage, "python")
+  assert.equal(batch.questions[0].codeSnippet, "nums = [10, 20, 30]\nprint(nums[-2])")
+})
+
+test("resultExportHelpers filters, sorts by rank/name/date, computes summary metrics, and sanitizes PDF titles", () => {
+  const sampleRows = [
+    {
+      _id: "r1",
+      examId: "e1",
+      examTitle: "Physics Unit Test",
+      examSubject: "Physics",
+      studentName: "Rohan Verma",
+      studentEmail: "rohan@example.com",
+      rollNumber: "102",
+      score: 36,
+      maxScore: 40,
+      percentage: 90,
+      passed: true,
+      isGraded: true,
+      submittedAt: "2026-12-01T10:00:00.000Z",
+    },
+    {
+      _id: "r2",
+      examId: "e1",
+      examTitle: "Physics Unit Test",
+      examSubject: "Physics",
+      studentName: "Aarav Sharma",
+      studentEmail: "aarav@example.com",
+      rollNumber: "101",
+      score: 12,
+      maxScore: 40,
+      percentage: 30,
+      passed: false,
+      isGraded: false,
+      submittedAt: "2026-12-01T11:00:00.000Z",
+    },
+    {
+      _id: "r3",
+      examId: "e2",
+      examTitle: "Chemistry Quiz",
+      examSubject: "Chemistry",
+      studentName: "Meera Nair",
+      studentEmail: "meera@example.com",
+      rollNumber: "103",
+      score: 32,
+      maxScore: 40,
+      percentage: 80,
+      passed: true,
+      isGraded: true,
+      submittedAt: "2026-12-01T09:00:00.000Z",
+    },
+  ]
+
+  const physicsOnly = filterResultsByQuery(sampleRows, "physics")
+  assert.equal(physicsOnly.length, 2)
+
+  const byScore = sortResultsForExport(sampleRows, "score_desc")
+  assert.deepEqual(byScore.map((r) => r._id), ["r1", "r3", "r2"])
+
+  const byName = sortResultsForExport(sampleRows, "name_asc")
+  assert.deepEqual(byName.map((r) => r._id), ["r2", "r3", "r1"])
+
+  const byLatest = sortResultsForExport(sampleRows, "latest")
+  assert.deepEqual(byLatest.map((r) => r._id), ["r2", "r1", "r3"])
+
+  const summary = computeResultExportSummary(sampleRows)
+  assert.deepEqual(summary, {
+    totalStudents: 3,
+    passedCount: 2,
+    failedCount: 1,
+    gradedCount: 2,
+    pendingCount: 1,
+    passRate: 67,
+    averagePercentage: 67,
+    highestPercentage: 90,
+    lowestPercentage: 30,
+  })
+
+  assert.equal(
+    buildResultPdfDocumentTitle("Apex Academy", "NEET Mock: Phase 1/2"),
+    "Apex Academy - NEET Mock- Phase 1-2 - Results"
+  )
 })

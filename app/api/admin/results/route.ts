@@ -23,8 +23,10 @@ export async function GET(req: Request) {
     const examId = searchParams.get("examId")
     const departmentId = searchParams.get("departmentId")
     const candidateType = searchParams.get("candidateType")
-    const page = parseInt(searchParams.get("page") || "1", 10)
-    const limit = parseInt(searchParams.get("limit") || "50", 10)
+    const fetchAll = searchParams.get("all") === "1" || searchParams.get("limit") === "all"
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1)
+    const rawLimit = parseInt(searchParams.get("limit") || "50", 10)
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50
     const skip = (page - 1) * limit
 
     let query: any = { status: { $ne: "in-progress" } }
@@ -60,12 +62,13 @@ export async function GET(req: Request) {
       query.examId = { $in: deptExams.map((e) => e._id) }
     }
 
+    const attemptCursor = Attempt.find(query).sort({ submittedAt: -1 })
+    if (!fetchAll) {
+      attemptCursor.skip(skip).limit(limit)
+    }
+
     const [attempts, total] = await Promise.all([
-      Attempt.find(query)
-        .sort({ submittedAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
+      attemptCursor.lean(),
       Attempt.countDocuments(query),
     ])
 
@@ -112,7 +115,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       results: enriched,
-      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+      pagination: {
+        page: fetchAll ? 1 : page,
+        limit: fetchAll ? enriched.length : limit,
+        total,
+        pages: fetchAll ? 1 : Math.ceil(total / limit),
+      },
     })
   } catch (error) {
     console.error("Results error:", error)

@@ -3,10 +3,13 @@
 import { useEffect, useState, useMemo, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, ShieldAlert, ExternalLink, User } from "lucide-react"
+import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, ShieldAlert, ExternalLink, User, FileDown, Loader2 } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { Toaster } from "@/components/ui/toaster"
 import { ResultActionMenu } from "@/components/ResultActionMenu"
+import { PrintableResultsReport } from "@/components/admin/PrintableResultsReport"
+import { filterResultsByQuery } from "@/lib/resultExportHelpers"
+import { toast } from "sonner"
 
 interface Result {
   _id: string
@@ -47,6 +50,15 @@ function ResultsPageInner() {
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
   const [profileResult, setProfileResult] = useState<Result | null>(null)
+  const [organizationName, setOrganizationName] = useState("Organization")
+  const [organizationCode, setOrganizationCode] = useState("")
+  const [organizationLogo, setOrganizationLogo] = useState<string | null>(null)
+  const [themeColor, setThemeColor] = useState("#324158")
+  const [departmentLabel, setDepartmentLabel] = useState("")
+  const [totalResultsCount, setTotalResultsCount] = useState(0)
+  const [extractingPdf, setExtractingPdf] = useState(false)
+  const [pdfModalOpen, setPdfModalOpen] = useState(false)
+  const [exportResults, setExportResults] = useState<Result[]>([])
 
   useEffect(() => {
     setDepartmentFilter(departmentIdParam)
@@ -63,12 +75,20 @@ function ResultsPageInner() {
 
   useEffect(() => {
     fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
+        if (!d) return
         const orgKind = d.organizationType === "college" ? "college" : "coaching"
         setOrganizationType(orgKind)
         const collegeAdmin = orgKind === "college" && !d.isDepartment
         setIsCollegeAdmin(collegeAdmin)
+        if (d.instituteName) setOrganizationName(d.instituteName)
+        if (d.instituteCode) setOrganizationCode(d.instituteCode)
+        if (d.logo) setOrganizationLogo(d.logo)
+        if (d.themeColor) setThemeColor(d.themeColor)
+        if (d.isDepartment && d.departmentName) {
+          setDepartmentLabel(d.departmentCode ? `${d.departmentName} (${d.departmentCode})` : d.departmentName)
+        }
         if (collegeAdmin) {
           fetch("/api/admin/departments", { credentials: "include" })
             .then((dr) => dr.json())
@@ -96,7 +116,12 @@ function ResultsPageInner() {
     setLoading(true)
     fetch(url)
       .then((r) => r.json())
-      .then((d) => { setResults(d.results || []); setLoading(false) })
+      .then((d) => {
+        const list = d.results || []
+        setResults(list)
+        setTotalResultsCount(Number(d.pagination?.total ?? list.length))
+        setLoading(false)
+      })
   }, [examId, departmentFilter, candidateTypeFilter])
 
   const buildResultsUrl = (nextExamId: string | null, nextDeptId: string) => {
@@ -116,19 +141,66 @@ function ResultsPageInner() {
     router.push(buildResultsUrl(null, deptId))
   }
 
-  const filteredResults = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return results
-    return results.filter(
-      (r) =>
-        r.studentName?.toLowerCase().includes(q) ||
-        r.rollNumber?.toLowerCase().includes(q) ||
-        r.studentEmail?.toLowerCase().includes(q) ||
-        r.studentPhone?.toLowerCase().includes(q) ||
-        r.examTitle?.toLowerCase().includes(q) ||
-        r.examSubject?.toLowerCase().includes(q)
-    )
-  }, [results, search])
+  const filteredResults = useMemo(
+    () => filterResultsByQuery(results, search),
+    [results, search]
+  )
+
+  const handleOpenExtractPdf = async () => {
+    setExtractingPdf(true)
+    try {
+      let sourceRows = results
+      if (totalResultsCount > results.length || results.length >= 50) {
+        const params = new URLSearchParams()
+        if (examId) params.append("examId", examId)
+        if (departmentFilter) params.append("departmentId", departmentFilter)
+        if (candidateTypeFilter !== "all") params.append("candidateType", candidateTypeFilter)
+        params.append("all", "1")
+        const res = await fetch(`/api/admin/results?${params.toString()}`, { credentials: "include" })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || "Failed to load complete results for PDF export")
+        if (Array.isArray(data.results)) {
+          sourceRows = data.results
+        }
+      }
+
+      const matchingRows = filterResultsByQuery(sourceRows, search)
+      if (matchingRows.length === 0) {
+        toast.info("No student results available to extract for the current filters.")
+        return
+      }
+      setExportResults(matchingRows)
+      setPdfModalOpen(true)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to extract results")
+    } finally {
+      setExtractingPdf(false)
+    }
+  }
+
+  const selectedExamTitle = examId
+    ? exams.find((e) => e._id === examId)?.title || results[0]?.examTitle
+    : undefined
+
+  const activeDepartmentName = departmentFilter
+    ? (() => {
+        const matched = departments.find((d) => d._id === departmentFilter)
+        return matched ? `${matched.name} (${matched.code})` : departmentLabel
+      })()
+    : departmentLabel
+
+  const baseCandidateScope =
+    candidateTypeFilter === "public"
+      ? "External / Public Candidates"
+      : candidateTypeFilter === "institute"
+      ? organizationType === "college"
+        ? "Enrolled Students"
+        : "Enrolled Aspirants (Institute)"
+      : "All Candidates"
+
+  const candidateScopeLabel = activeDepartmentName
+    ? `${baseCandidateScope} • ${activeDepartmentName}`
+    : baseCandidateScope
 
   const avg = filteredResults.length
     ? Math.round(filteredResults.reduce((s, r) => s + (r.percentage || 0), 0) / filteredResults.length)
@@ -149,22 +221,37 @@ function ResultsPageInner() {
           </p>
         </div>
 
-        {examId && (
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <button
-            onClick={copyShareLink}
-            className={`self-start sm:self-auto flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-xs cursor-pointer ${
-              copied
-                ? "bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs"
-                : "bg-[#1E293B] hover:bg-[#0F172A] text-white hover:shadow-md"
-            }`}
+            type="button"
+            onClick={handleOpenExtractPdf}
+            disabled={loading || extractingPdf}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:opacity-90 text-white text-xs sm:text-sm font-semibold transition-all shadow-xs cursor-pointer disabled:opacity-50"
           >
-            {copied ? (
-              <><Check size={14} className="stroke-[2.5]" /> Link Copied!</>
+            {extractingPdf ? (
+              <><Loader2 size={14} className="animate-spin" /> Extracting...</>
             ) : (
-              <><Share2 size={14} /> Share Results Link</>
+              <><FileDown size={14} /> Extract Result (PDF)</>
             )}
           </button>
-        )}
+
+          {examId && (
+            <button
+              onClick={copyShareLink}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-xs cursor-pointer ${
+                copied
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs"
+                  : "bg-[#1E293B] hover:bg-[#0F172A] text-white hover:shadow-md"
+              }`}
+            >
+              {copied ? (
+                <><Check size={14} className="stroke-[2.5]" /> Link Copied!</>
+              ) : (
+                <><Share2 size={14} /> Share Results Link</>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Dedicated Filter & Search Bar - Side by Side Dropdowns */}
@@ -363,13 +450,14 @@ function ResultsPageInner() {
                           ? `No candidates match "${search}". Try adjusting your search query.`
                           : "No candidate attempts found for the selected filter combination."}
                       </p>
-                      {(search || examId || candidateTypeFilter !== "all") && (
+                      {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
                         <button
                           type="button"
                           onClick={() => {
                             setSearch("")
                             setCandidateTypeFilter("all")
-                            if (examId) router.push("/admin/results")
+                            setDepartmentFilter("")
+                            if (examId || departmentFilter) router.push("/admin/results")
                           }}
                           className="mt-1 text-xs text-primary font-semibold hover:underline cursor-pointer"
                         >
@@ -631,6 +719,19 @@ function ResultsPageInner() {
           </div>
         </div>
       )}
+
+      <PrintableResultsReport
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        results={exportResults}
+        organizationName={organizationName}
+        organizationCode={organizationCode}
+        organizationLogo={organizationLogo}
+        themeColor={themeColor}
+        examTitle={selectedExamTitle}
+        candidateScopeLabel={candidateScopeLabel}
+        searchFilter={search}
+      />
 
       <Toaster />
     </div>

@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react"
 import { toast } from "sonner"
+import { ExamAboutField } from "@/components/exam/ExamAboutField"
 
 interface GeneratedQuestion {
   id?: string
@@ -65,6 +66,7 @@ export default function DepartmentalExamsStudioPage() {
   const [passingPercentage, setPassingPercentage] = useState(40)
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium")
   const [topicsInput, setTopicsInput] = useState("")
+  const [aboutExam, setAboutExam] = useState("")
   const [customInstructions, setCustomInstructions] = useState("")
 
   // Syllabus PDF state
@@ -283,6 +285,7 @@ export default function DepartmentalExamsStudioPage() {
           duration: Number(duration) || 60,
           passingPercentage: Number(passingPercentage) || 40,
           totalMarks: totalQuestionMarks,
+          description: aboutExam.trim(),
           status,
           sections: [
             {
@@ -545,6 +548,8 @@ export default function DepartmentalExamsStudioPage() {
               </div>
             )}
           </div>
+
+          <ExamAboutField value={aboutExam} onChange={setAboutExam} />
 
           <div className="text-xs">
             <label className="block font-semibold text-gray-700 mb-1">

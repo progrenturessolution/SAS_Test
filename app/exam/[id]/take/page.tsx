@@ -207,6 +207,7 @@ interface Question {
   questionText: string
   questionImage?: string
   codeSnippet?: string
+  codeLanguage?: string
   options?: string[]
   optionImages?: string[]
   marks: number
@@ -1969,6 +1970,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       <span>{activeTab?.title || activeTabMeta.label}</span>
                       <span className="opacity-70 font-semibold">({currentQ + 1} of {filteredQuestions.length})</span>
                     </span>
+                    {(question.questionFormat === "coding_mcq" || Boolean(question.codeSnippet)) && (
+                      <span className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase tracking-wider rounded-full">
+                        Coding MCQ • Predict Output
+                      </span>
+                    )}
                     <span className="px-2 py-1 bg-gray-100 text-gray-600 text-[10px] font-semibold rounded-full">
                       {question.marks} mark{question.marks > 1 ? "s" : ""}
                     </span>
@@ -2041,10 +2047,15 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                     )}
                     {question.codeSnippet && (
                       <div className="bg-[#1e2a38] border border-gray-300 rounded-xl overflow-hidden">
-                        <div className="px-4 py-2 border-b border-gray-600 bg-[#151d2a]">
-                          <p className="text-xs font-semibold text-gray-300 uppercase tracking-wider">Code Reference</p>
+                        <div className="px-4 py-2 border-b border-gray-600 bg-[#151d2a] flex items-center justify-between">
+                          <p className="text-xs font-semibold text-gray-300 uppercase tracking-wider">
+                            {question.codeLanguage ? `${question.codeLanguage} Code Snippet` : "Code Snippet"}
+                          </p>
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                            Predict Output
+                          </span>
                         </div>
-                        <pre className="px-4 py-3 text-xs text-gray-200 font-mono overflow-x-auto">{question.codeSnippet}</pre>
+                        <pre className="px-4 py-3 text-xs text-gray-100 font-mono overflow-x-auto leading-relaxed">{question.codeSnippet}</pre>
                       </div>
                     )}
                   </div>

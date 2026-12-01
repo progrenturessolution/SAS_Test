@@ -69,6 +69,7 @@ export function isObjectiveFormat(format: CanonicalFormat): boolean {
   return (
     format === "mcq_single" ||
     format === "mcq_multi" ||
+    format === "coding_mcq" ||
     format === "assertion" ||
     format === "true_false" ||
     format === "fib" ||
