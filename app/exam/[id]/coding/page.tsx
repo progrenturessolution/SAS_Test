@@ -10,6 +10,8 @@ import { useProctoring } from "@/hooks/use-proctoring"
 import { useAntiScreenshot } from "@/hooks/use-anti-screenshot"
 import { CodingPageSkeleton } from "@/components/SkeletonLoaders"
 import { ExamSubmitModal } from "@/components/exam/ExamSubmitModal"
+import { CodingProblemView } from "@/components/exam/CodingProblemView"
+import { getTemplateForLanguage, NEUTRAL_STARTER_TEMPLATES, normalizeCodingLangKey } from "@/lib/codingProblem"
 
 interface TestCase { input: string; expectedOutput: string; hidden?: boolean }
 interface CodingQuestion {
@@ -18,6 +20,8 @@ interface CodingQuestion {
   marks: number
   difficulty?: string
   codeTemplate?: string
+  codeTemplates?: Record<string, string>
+  languages?: string[]
   testCases?: TestCase[]
   constraints?: string[]
   timeLimit?: number
@@ -32,14 +36,7 @@ interface ExamData {
   proctoring: { enabled: boolean; tabSwitch: boolean; fullscreenExit: boolean; faceDetection: boolean; maxWarnings: number }
 }
 
-const LANGUAGES = ["Python 3", "Java", "C++", "JavaScript"]
-
-const DEFAULT_CODE: Record<string, string> = {
-  "Python 3": `class Solution:\n    def solve(self):\n        # Write your solution here\n        pass`,
-  Java: `class Solution {\n    public int[] solve() {\n        // Write your solution here\n        return new int[]{};\n    }\n}`,
-  "C++": `#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    vector<int> solve() {\n        // Write your solution here\n        return {};\n    }\n};`,
-  JavaScript: `/**\n * @param {number[]} nums\n * @param {number} target\n * @return {number[]}\n */\nvar solve = function(nums, target) {\n    // Write your solution here\n};`,
-}
+const DEFAULT_LANGUAGES = ["Python", "Java", "C++", "JavaScript"]
 
 export default function CodingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -50,7 +47,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
   const [exam, setExam] = useState<ExamData | null>(null)
   const [timeLeft, setTimeLeft] = useState(0)
   const [currentQ, setCurrentQ] = useState(0)
-  const [lang, setLang] = useState("Python 3")
+  const [lang, setLang] = useState("Python")
   const [codes, setCodes] = useState<Record<string, string>>({})
   const [activeCase, setActiveCase] = useState(0)
   const [testResults, setTestResults] = useState<Record<number, { output: string; passed: boolean } | null>>({})
@@ -65,12 +62,15 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     fetch(`/api/exams/${id}`).then((r) => r.json()).then((d) => {
       setExam(d.exam)
       setTimeLeft(d.exam.duration * 60)
-      // Seed default code for each question
       const section = d.exam.sections?.find((s: { type: string }) => s.type === "coding")
       if (section) {
         const initCodes: Record<string, string> = {}
+        const firstQuestion = section.questions[0] as CodingQuestion | undefined
+        const firstDefaultLang = firstQuestion?.languages?.[0] || "Python"
+        setLang(firstDefaultLang)
         section.questions.forEach((q: CodingQuestion) => {
-          initCodes[q._id] = q.codeTemplate || DEFAULT_CODE["Python"]
+          const initialQ = q.languages?.[0] || firstDefaultLang
+          initCodes[q._id] = getTemplateForLanguage(q.codeTemplates, q.codeTemplate, initialQ, NEUTRAL_STARTER_TEMPLATES)
         })
         setCodes(initCodes)
       }
@@ -178,7 +178,10 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
 
   const questions = section.questions
   const question = questions[currentQ]
-  const currentCode = codes[question?._id] ?? DEFAULT_CODE[lang]
+  const availableLangs = question?.languages && question.languages.length > 0 ? question.languages : DEFAULT_LANGUAGES
+  const currentCode =
+    codes[question?._id] ??
+    getTemplateForLanguage(question?.codeTemplates, question?.codeTemplate, lang, NEUTRAL_STARTER_TEMPLATES)
   const testCases = question?.testCases ?? []
 
   const sectionTabs = exam.sections.map((s, i) => {
@@ -260,45 +263,13 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
         <div className="px-4 py-4">
           {/* Problem Tab */}
           {activeTab === "problem" && question && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-[#324158] mb-3">Problem Description</h2>
-                <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{question.questionText}</p>
-              </div>
-
-              {testCases.filter((tc) => !tc.hidden).length > 0 && (
-                <div>
-                  <h3 className="text-sm font-bold text-[#324158] mb-3">Examples</h3>
-                  <div className="space-y-3">
-                    {testCases.filter((tc) => !tc.hidden).map((tc, i) => (
-                      <div key={i} className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                        <p className="text-xs font-bold text-gray-600 mb-2">Example {i + 1}</p>
-                        <div className="font-mono text-xs text-gray-700 space-y-1">
-                          <p><span className="font-semibold">Input:</span> {tc.input}</p>
-                          <p><span className="font-semibold">Output:</span> {tc.expectedOutput}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {question.constraints && question.constraints.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-bold text-[#324158] mb-3">Constraints</h3>
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    {question.constraints.map((c, i) => (
-                      <p key={i} className="text-xs text-amber-700 font-medium">• {c}</p>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex gap-4 text-xs text-gray-500">
-                {question.timeLimit && <span>⏱️ Time Limit: {question.timeLimit}s</span>}
-                {question.memoryLimit && <span>💾 Memory: {question.memoryLimit} MB</span>}
-              </div>
-            </div>
+            <CodingProblemView
+              questionText={question.questionText}
+              constraints={question.constraints}
+              testCases={testCases}
+              timeLimit={question.timeLimit}
+              memoryLimit={question.memoryLimit}
+            />
           )}
 
           {/* Code Tab */}
@@ -307,19 +278,40 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
               {/* Language Selector */}
               <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
                 <span className="text-sm font-bold text-gray-600">Language:</span>
-                <div className="flex gap-2">
-                  {LANGUAGES.map((l) => (
-                    <button
-                      key={l}
-                      onClick={() => setLang(l)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors ${l === lang
-                          ? "bg-[#2D3A4A] text-white"
-                          : "border border-gray-200 text-gray-600 hover:bg-gray-50"
-                        }`}
-                    >
-                      {l}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {availableLangs.map((l) => {
+                    const isActive = normalizeCodingLangKey(l) === normalizeCodingLangKey(lang)
+                    return (
+                      <button
+                        key={l}
+                        onClick={() => {
+                          const prevDefault = getTemplateForLanguage(
+                            question?.codeTemplates,
+                            question?.codeTemplate,
+                            lang,
+                            NEUTRAL_STARTER_TEMPLATES
+                          )
+                          const nextDefault = getTemplateForLanguage(
+                            question?.codeTemplates,
+                            question?.codeTemplate,
+                            l,
+                            NEUTRAL_STARTER_TEMPLATES
+                          )
+                          const existing = codes[question._id]
+                          setLang(l)
+                          if (!existing || existing.trim() === "" || existing === prevDefault) {
+                            setCodes((p) => ({ ...p, [question._id]: nextDefault }))
+                          }
+                        }}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors ${isActive
+                            ? "bg-[#2D3A4A] text-white"
+                            : "border border-gray-200 text-gray-600 hover:bg-gray-50"
+                          }`}
+                      >
+                        {l}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
 

@@ -943,6 +943,7 @@ function AIGeneratorContent() {
     return availableChapters.filter(
       (ch) =>
         ch.name.toLowerCase().includes(q) ||
+        ch.part?.toLowerCase().includes(q) ||
         ch.subtopics?.some((sub) => sub.toLowerCase().includes(q))
     )
   }, [availableChapters, chapterSearch])
@@ -1538,7 +1539,10 @@ function AIGeneratorContent() {
     if (!chapterSearch.trim()) return class11Chapters
     const q = chapterSearch.toLowerCase().trim()
     return class11Chapters.filter(
-      (ch) => ch.name.toLowerCase().includes(q) || ch.subtopics?.some((s) => s.toLowerCase().includes(q))
+      (ch) =>
+        ch.name.toLowerCase().includes(q) ||
+        ch.part?.toLowerCase().includes(q) ||
+        ch.subtopics?.some((s) => s.toLowerCase().includes(q))
     )
   }, [class11Chapters, chapterSearch])
 
@@ -1546,7 +1550,10 @@ function AIGeneratorContent() {
     if (!chapterSearch.trim()) return class12Chapters
     const q = chapterSearch.toLowerCase().trim()
     return class12Chapters.filter(
-      (ch) => ch.name.toLowerCase().includes(q) || ch.subtopics?.some((s) => s.toLowerCase().includes(q))
+      (ch) =>
+        ch.name.toLowerCase().includes(q) ||
+        ch.part?.toLowerCase().includes(q) ||
+        ch.subtopics?.some((s) => s.toLowerCase().includes(q))
     )
   }, [class12Chapters, chapterSearch])
 
@@ -2972,86 +2979,82 @@ function AIGeneratorContent() {
               </div>
 
               {/* ─── Top Mode Toggle Cards ─── */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => handleModeSwitch("manual")}
-                  className={`w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center gap-3.5 cursor-pointer ${
-                    generationMode === "manual"
-                      ? "bg-[#26354B] border-[#26354B] text-white shadow-sm"
-                      : "bg-white border-slate-200/90 text-slate-800 hover:border-slate-300 shadow-2xs"
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      generationMode === "manual"
-                        ? "bg-white text-[#26354B]"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    <Check className="w-4 h-4 stroke-[2.75]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold leading-snug">Create with Questions</div>
-                    <div
-                      className={`text-xs mt-0.5 leading-snug ${
-                        generationMode === "manual" ? "text-slate-200" : "text-slate-500"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      id: "manual",
+                      title: "Create with Questions",
+                      subtitle: "Pick chapters, types & marks manually.",
+                      icon: <Edit3 className="w-3.5 h-3.5" />,
+                      disabled: false,
+                    },
+                    {
+                      id: "auto",
+                      title: "Auto Generate Test",
+                      subtitle:
+                        isGenerating && generationMode === "auto"
+                          ? "Generating questions..."
+                          : "Auto-pick syllabus & generate exam.",
+                      icon:
+                        isGenerating && generationMode === "auto" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        ),
+                      disabled: isGenerating,
+                    },
+                  ] as const
+                ).map((modeCard) => {
+                  const isActive = generationMode === modeCard.id
+                  return (
+                    <button
+                      key={modeCard.id}
+                      type="button"
+                      disabled={modeCard.disabled}
+                      onClick={() => handleModeSwitch(modeCard.id)}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-75 disabled:cursor-wait ${
+                        isActive
+                          ? "bg-white border-[#26354B] ring-1 ring-[#26354B] shadow-2xs"
+                          : "bg-slate-50/70 border-slate-200/90 hover:bg-white hover:border-slate-300"
                       }`}
                     >
-                      Configure subjects, question types and marks manually.
-                    </div>
-                  </div>
-                </button>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                            isActive
+                              ? "bg-[#26354B] text-white"
+                              : "bg-white border border-slate-200/80 text-slate-500"
+                          }`}
+                        >
+                          {modeCard.icon}
+                        </div>
+                        <div className="min-w-0">
+                          <div
+                            className={`text-xs sm:text-[13px] font-semibold leading-tight ${
+                              isActive ? "text-slate-900" : "text-slate-700"
+                            }`}
+                          >
+                            {modeCard.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-snug mt-0.5 truncate">
+                            {modeCard.subtitle}
+                          </div>
+                        </div>
+                      </div>
 
-                <button
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() => handleModeSwitch("auto")}
-                  className={`w-full text-left px-4 py-3.5 rounded-2xl border transition-all flex items-center gap-3.5 cursor-pointer disabled:opacity-75 disabled:cursor-wait ${
-                    generationMode === "auto"
-                      ? "bg-[#26354B] border-[#26354B] text-white shadow-sm"
-                      : "bg-white border-slate-200/90 text-slate-800 hover:border-slate-300 hover:shadow-xs shadow-2xs"
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      generationMode === "auto"
-                        ? "bg-white text-[#26354B]"
-                        : "bg-indigo-50 text-indigo-600"
-                    }`}
-                  >
-                    {isGenerating && generationMode === "auto" ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold leading-snug">Auto Generate Test</span>
                       <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                          generationMode === "auto"
-                            ? "bg-white/15 text-white"
-                            : "bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          isActive
+                            ? "bg-[#26354B] text-white"
+                            : "border border-slate-300 bg-white"
                         }`}
                       >
-                        {isGenerating && generationMode === "auto"
-                          ? "Generating..."
-                          : generationMode === "auto"
-                          ? "Review & Confirm"
-                          : "Preview & Generate"}
+                        {isActive && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                       </span>
-                    </div>
-                    <div
-                      className={`text-xs mt-0.5 leading-snug ${
-                        generationMode === "auto" ? "text-slate-200" : "text-slate-500"
-                      }`}
-                    >
-                      Auto-select syllabus chapters &amp; confirm exam details before generating for {selectedSubjects.join(", ")}.
-                    </div>
-                  </div>
-                </button>
+                    </button>
+                  )
+                })}
               </div>
 
               {generationMode === "auto" && (
@@ -3826,6 +3829,11 @@ function AIGeneratorContent() {
                                 <span className="font-medium text-slate-800">
                                   <span className="text-slate-400 mr-1.5">{idx + 1}.</span>
                                   {ch.name}
+                                  {ch.part && (
+                                    <span className="ml-1.5 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      {ch.part}
+                                    </span>
+                                  )}
                                 </span>
                               </label>
                             )
@@ -3892,6 +3900,11 @@ function AIGeneratorContent() {
                                 <span className="font-medium text-slate-800">
                                   <span className="text-slate-400 mr-1.5">{idx + 1}.</span>
                                   {ch.name}
+                                  {ch.part && (
+                                    <span className="ml-1.5 inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      {ch.part}
+                                    </span>
+                                  )}
                                 </span>
                               </label>
                             )

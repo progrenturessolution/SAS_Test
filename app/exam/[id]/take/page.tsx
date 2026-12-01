@@ -40,6 +40,8 @@ import { ProcrentureLogo } from "@/components/exam/BrandLogo"
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
 import { Code, Shield, AlertCircle, FileText, Clock, CheckCircle2, Monitor, Wifi, Camera, Info, Play, ChevronLeft, ChevronRight, Sparkles, LayoutGrid, Layers, ArrowRight, HelpCircle, BookOpen, Calculator, CheckSquare, Check, X } from "lucide-react"
 import { ScientificCalculator } from "@/components/exam/ScientificCalculator"
+import { CodingProblemView } from "@/components/exam/CodingProblemView"
+import { getTemplateForLanguage, normalizeCodingLangKey } from "@/lib/codingProblem"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
 import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
@@ -450,7 +452,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   }, [timeLeft])
 
   const runCode = async (qId: string, code: string) => {
-    const lang = codeLanguage[qId] || "python"
+    const lang = normalizeCodingLangKey(codeLanguage[qId] || "python")
     setCodeRunning((p) => ({ ...p, [qId]: true }))
     setCodeOutput((p) => ({ ...p, [qId]: null }))
     try {
@@ -1101,18 +1103,25 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     if (!code.trim()) return
     const key = questionId
     setTestCaseRunning(p => ({ ...p, [key]: true }))
+    const defaultLangKey = normalizeCodingLangKey(question.languages?.[0] || "python")
+    const normalizedLang = normalizeCodingLangKey(codeLanguage[key] || defaultLangKey)
+    const driverEntry =
+      question.driverCode?.[normalizedLang] ??
+      question.driverCode?.[codeLanguage[key] || ""] ??
+      Object.entries(question.driverCode || {}).find(([dk]) => normalizeCodingLangKey(dk) === normalizedLang)?.[1] ??
+      ""
     try {
       const res = await fetch("/api/code/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           code,
-          language: codeLanguage[key] || "python",
+          language: normalizedLang,
           testCases: testCases || [],
           timeLimit: question.timeLimit || 5,
           memoryLimit: question.memoryLimit || 128,
           visibleOnly,
-          driverCode: question.driverCode?.[codeLanguage[key] || "python"] || "",
+          driverCode: driverEntry,
         }),
       })
       const data = await res.json()
@@ -2197,8 +2206,13 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
           {/* Coding — LeetCode-style layout */}
           {question.type === "coding" && (() => {
             const qId = question._id;
-            const lang = codeLanguage[qId] || "python";
-            const code = (getAnswer(qId)?.answer as string) || (question.codeTemplates && question.codeTemplates[lang]) || question.codeTemplate || "";
+            const availableLangs = question.languages && question.languages.length > 0
+              ? question.languages
+              : ["Python"];
+            const defaultLangKey = normalizeCodingLangKey(availableLangs[0]);
+            const lang = normalizeCodingLangKey(codeLanguage[qId] || defaultLangKey);
+            const starterForLang = getTemplateForLanguage(question.codeTemplates, question.codeTemplate, lang);
+            const code = (getAnswer(qId)?.answer as string) || starterForLang;
             const visibleCases = (question.testCases || []).filter(tc => !tc.hidden);
             const results = testCaseResults[qId] || [];
             const visibleResults = results.filter(r => !r.hidden);
@@ -2246,42 +2260,15 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                     </div>
                     <span className="text-xs font-bold text-gray-400">{question.marks} pts</span>
                   </div>
-                  <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-                    <p className="text-sm text-[#324158] leading-relaxed whitespace-pre-wrap">{question.questionText}</p>
-                    {question.constraints && question.constraints.length > 0 && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-                        <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wider mb-1.5">Constraints</p>
-                        <ul className="space-y-0.5">
-                          {question.constraints.map((c, ci) => (
-                            <li key={ci} className="text-xs text-amber-800 font-mono">{c}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {visibleCases.length > 0 && (
-                      <div className="space-y-2">
-                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Examples</p>
-                        {visibleCases.map((tc, ti) => (
-                          <div key={ti} className="bg-gray-50 border border-gray-200 rounded-xl p-3">
-                            <p className="text-[10px] font-bold text-gray-400 mb-1">Example {ti + 1}</p>
-                            <div className="space-y-1">
-                              <div>
-                                <span className="text-[10px] font-bold text-gray-500 uppercase">Input: </span>
-                                <code className="text-xs text-gray-700 font-mono">{tc.input || "(none)"}</code>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-bold text-gray-500 uppercase">Output: </span>
-                                <code className="text-xs text-gray-700 font-mono">{tc.expectedOutput}</code>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 text-xs text-gray-400">
-                      <span>⏱ {question.timeLimit || 5}s</span>
-                      <span>💾 {question.memoryLimit || 128}MB</span>
-                    </div>
+                  <div className="flex-1 overflow-y-auto px-5 py-4">
+                    <CodingProblemView
+                      questionText={question.questionText}
+                      constraints={question.constraints}
+                      testCases={question.testCases}
+                      questionImage={question.questionImage}
+                      timeLimit={question.timeLimit || 5}
+                      memoryLimit={question.memoryLimit || 128}
+                    />
                   </div>
                 </div>
 
@@ -2290,38 +2277,30 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                   {/* Language selector + action buttons */}
                   <div className="bg-[#1e2a38] rounded-t-2xl px-4 py-2.5 flex items-center gap-3">
                     <div className="relative">
-                      {(() => {
-                        const availableLangs = question.languages && question.languages.length > 0 
-                          ? question.languages 
-                          : ["Python"];
-                        
-                        return (
-                          <div className="flex items-center gap-2">
-                             <select
-                              value={lang}
-                              onChange={(e) => {
-                                const newLang = e.target.value;
-                                const currentAns = getAnswer(qId)?.answer;
-                                const oldTemplate = (question.codeTemplates && question.codeTemplates[lang]) || question.codeTemplate || "";
-                                const newTemplate = (question.codeTemplates && question.codeTemplates[newLang]) || "";
-                                
-                                setCodeLanguage(p => ({ ...p, [qId]: newLang }));
-                                if (!currentAns || currentAns === oldTemplate) {
-                                  setAnswer(qId, newTemplate, "coding");
-                                }
-                              }}
-                              className="bg-[#2d3a4a] text-xs font-bold text-white px-3 py-1.5 rounded-lg border border-gray-700 focus:outline-none hover:bg-[#3a4a5a] cursor-pointer appearance-none pr-8 min-w-30"
-                            >
-                              {availableLangs.map(l => (
-                                <option key={l.toLowerCase()} value={l.toLowerCase()}>{l}</option>
-                              ))}
-                            </select>
-                            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
-                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M19 9l-7 7-7-7" /></svg>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                      <div className="flex items-center gap-2">
+                         <select
+                          value={lang}
+                          onChange={(e) => {
+                            const newLang = normalizeCodingLangKey(e.target.value);
+                            const currentAns = getAnswer(qId)?.answer as string | undefined;
+                            const newTemplate = getTemplateForLanguage(question.codeTemplates, question.codeTemplate, newLang);
+
+                            setCodeLanguage(p => ({ ...p, [qId]: newLang }));
+                            if (!currentAns || !currentAns.trim() || currentAns === starterForLang) {
+                              setAnswer(qId, newTemplate, "coding");
+                            }
+                          }}
+                          className="bg-[#2d3a4a] text-xs font-bold text-white px-3 py-1.5 rounded-lg border border-gray-700 focus:outline-none hover:bg-[#3a4a5a] cursor-pointer appearance-none pr-8 min-w-30"
+                        >
+                          {availableLangs.map(l => {
+                            const key = normalizeCodingLangKey(l);
+                            return <option key={key} value={key}>{l}</option>;
+                          })}
+                        </select>
+                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400">
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M19 9l-7 7-7-7" /></svg>
+                        </div>
+                      </div>
                     </div>
                     <span className="text-[10px] text-gray-500 ml-auto flex items-center gap-1.5">
                       <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />

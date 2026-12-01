@@ -15,6 +15,12 @@ function assembleFullCode(code: string, driverCode: string, language: string): s
   if ((lang === "java" || lang === "cpp" || lang === "c") && /\bmain\s*\(/.test(code)) {
     return code
   }
+  if (lang === "go" && /\bfunc\s+main\s*\(/.test(code)) {
+    return code
+  }
+  if (lang === "rust" && /\bfn\s+main\s*\(/.test(code)) {
+    return code
+  }
   if (lang === "python" && (/if\s+__name__\s*==\s*['"]__main__['"]/.test(code) || /def\s+main\s*\(/.test(code))) {
     return code
   }
@@ -80,6 +86,25 @@ public class Main {
                 double[] arr = new double[parts.length];
                 for (int j = 0; j < parts.length; j++) arr[j] = Double.parseDouble(parts[j]);
                 invokeArgs[i] = arr;
+            } else if (pt == char[].class) {
+                val = val.replace("[", "").replace("]", "").replace(String.valueOf('\"'), "").replace(",", "").replace(" ", "").trim();
+                invokeArgs[i] = val.toCharArray();
+            } else if (pt == int[][].class) {
+                String trimmed = val.trim();
+                if (trimmed.equals("[]") || trimmed.length() <= 2) {
+                    invokeArgs[i] = new int[0][0];
+                } else {
+                    String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+                    String[] rowStrs = inner.split("\\],\\s*\\[");
+                    int[][] mat = new int[rowStrs.length][];
+                    for (int r = 0; r < rowStrs.length; r++) {
+                        String rowClean = rowStrs[r].replace("[", "").replace("]", "").replace(",", " ").trim();
+                        String[] nums = rowClean.isEmpty() ? new String[0] : rowClean.split("\\\\s+");
+                        mat[r] = new int[nums.length];
+                        for (int c = 0; c < nums.length; c++) mat[r][c] = Integer.parseInt(nums[c]);
+                    }
+                    invokeArgs[i] = mat;
+                }
             } else if (pt == String[].class) {
                 val = val.replace("[", "").replace("]", "").replace(String.valueOf('\"'), "").trim();
                 String[] parts = val.isEmpty() ? new String[0] : val.split("[,\\\\s]+");
@@ -109,6 +134,10 @@ public class Main {
             System.out.println(Arrays.toString((double[]) result));
         } else if (result instanceof boolean[]) {
             System.out.println(Arrays.toString((boolean[]) result));
+        } else if (result instanceof char[]) {
+            System.out.println(Arrays.toString((char[]) result));
+        } else if (result instanceof int[][]) {
+            System.out.println(Arrays.deepToString((int[][]) result));
         } else if (result instanceof Object[]) {
             System.out.println(Arrays.toString((Object[]) result));
         } else {
@@ -198,6 +227,33 @@ rl.on('close', () => {
       return ""
     })
     return `${Array.from(includes).join("\n")}\n\n${cleanCode}\n\n${cleanDriver}`.trim()
+  }
+
+  if (lang === "go") {
+    const pkgRe = /^\s*package\s+\w+\s*$/gm
+    const singleImpRe = /^\s*import\s+("[^"]+")\s*$/gm
+    const blockImpRe = /^\s*import\s*\(([\s\S]*?)\)\s*$/gm
+    const imports = new Set<string>()
+    const extractImports = (src: string) =>
+      src
+        .replace(pkgRe, "")
+        .replace(blockImpRe, (_, inner: string) => {
+          inner
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .forEach((imp) => imports.add(imp))
+          return ""
+        })
+        .replace(singleImpRe, (_, imp: string) => {
+          imports.add(imp.trim())
+          return ""
+        })
+        .trim()
+    const cleanCode = extractImports(code)
+    const cleanDriver = extractImports(driverCode)
+    const importHeader = imports.size > 0 ? `import (\n\t${Array.from(imports).join("\n\t")}\n)\n\n` : ""
+    return `package main\n\n${importHeader}${cleanCode}\n\n${cleanDriver}`.trim()
   }
 
   return `${code}\n\n${driverCode}`

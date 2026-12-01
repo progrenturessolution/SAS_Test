@@ -74,6 +74,14 @@ import {
   setSupportSocketServer,
 } from "../lib/supportSocketServer"
 import { classifyCaptureShortcut, wipeClipboardOnCapture } from "../lib/antiScreenshot"
+import { CHAPTERS_DATABASE, getChapters } from "../lib/curriculumData"
+import {
+  cleanCodingProblemText,
+  getTemplateForLanguage,
+  normalizeCodingLangKey,
+  normalizeTemplateMap,
+  parseLeetCodeProblemBlocks,
+} from "../lib/codingProblem"
 
 // ─── 1. JSON Parsing & LaTeX Backslash Preservation ───────────────────────────
 
@@ -1067,12 +1075,12 @@ test("entranceAutoGenerator plans multi-subject auto tests, resolves chapters, r
     exam: "NEET",
     grade: "12",
     subjects: ["Physics", "Biology"],
-    existingSelectedChapters: ["Electrostatic Potential and Capacitance"],
+    existingSelectedChapters: ["Electrostatics (Class 12)"],
   })
   assert.ok(autoChapters.perSubjectChapters.Physics.length === 1)
-  assert.equal(autoChapters.perSubjectChapters.Physics[0], "Electrostatic Potential and Capacitance")
-  assert.ok(autoChapters.perSubjectChapters.Biology.length >= 4)
-  assert.ok(autoChapters.selectedChapters.includes("Electrostatic Potential and Capacitance"))
+  assert.equal(autoChapters.perSubjectChapters.Physics[0], "Electrostatics (Class 12)")
+  assert.equal(autoChapters.perSubjectChapters.Biology.length, 15)
+  assert.ok(autoChapters.selectedChapters.includes("Electrostatics (Class 12)"))
 
   // Chapter rotation produces distinct slices across batches
   const chList = ["Ch1", "Ch2", "Ch3", "Ch4", "Ch5", "Ch6", "Ch7", "Ch8"]
@@ -1437,4 +1445,92 @@ test("antiScreenshot classifies OS capture, print, save, and devtools shortcuts 
   assert.equal(wiped, true)
   assert.ok(written.toLowerCase().includes("disabled"))
   assert.equal(await wipeClipboardOnCapture(null), false)
+})
+
+// ─── 15. Class 11 & 12 Entrance Curriculum Index Integrity ────────────────────
+
+test("curriculumData contains all 126 Class 11 & 12 chapters with unique IDs/names and exact exam mappings", () => {
+  assert.equal(CHAPTERS_DATABASE.length, 126)
+
+  const uniqueIds = new Set(CHAPTERS_DATABASE.map((c) => c.id))
+  const uniqueNames = new Set(CHAPTERS_DATABASE.map((c) => c.name))
+  assert.equal(uniqueIds.size, 126, "Every chapter ID must be unique")
+  assert.equal(uniqueNames.size, 126, "Every chapter name must be unique for unambiguous selection")
+
+  // Class 11 exact counts (18 + 14 + 16 + 16 = 64)
+  const math11 = getChapters("MHT_CET", "11", "Mathematics")
+  assert.equal(math11.length, 18)
+  assert.equal(math11.filter((c) => c.part === "Part 1").length, 9)
+  assert.equal(math11.filter((c) => c.part === "Part 2").length, 9)
+  assert.equal(getChapters("MHT_CET", "11", "Physics").length, 14)
+  assert.equal(getChapters("MHT_CET", "11", "Chemistry").length, 16)
+  assert.equal(getChapters("MHT_CET", "11", "Biology").length, 16)
+
+  // Class 12 exact counts (15 + 16 + 16 + 15 = 62)
+  const math12 = getChapters("MHT_CET", "12", "Mathematics")
+  assert.equal(math12.length, 15)
+  assert.equal(math12.filter((c) => c.part === "M1").length, 7)
+  assert.equal(math12.filter((c) => c.part === "M2").length, 8)
+  assert.equal(getChapters("MHT_CET", "12", "Physics").length, 16)
+  assert.equal(getChapters("MHT_CET", "12", "Chemistry").length, 16)
+  assert.equal(getChapters("MHT_CET", "12", "Biology").length, 15)
+
+  // Cross-exam availability checks
+  assert.equal(getChapters("NEET", "both", "Physics").length, 30)
+  assert.equal(getChapters("NEET", "both", "Chemistry").length, 32)
+  assert.equal(getChapters("NEET", "both", "Biology").length, 31)
+  assert.equal(getChapters("NEET", "both", "Mathematics").length, 0)
+  assert.equal(getChapters("JEE_MAIN", "both", "Mathematics").length, 33)
+  assert.equal(getChapters("JEE_MAIN", "both", "Biology").length, 0)
+  assert.equal(getChapters("CBSE_BOARD", "both").length, 126)
+})
+
+// ─── 16. Coding Studio Starter Normalization & LeetCode Formatting ────────────
+
+test("codingProblem normalizes C++/Python language keys, strips markdown ## clutter, and parses LeetCode blocks", () => {
+  assert.equal(normalizeCodingLangKey("C++"), "cpp")
+  assert.equal(normalizeCodingLangKey("Python 3"), "python")
+  assert.equal(normalizeCodingLangKey("JavaScript"), "javascript")
+
+  const map = normalizeTemplateMap({
+    Python: "class Solution:\n    def solve(self, s):\n        pass",
+    "C++": "class Solution { public: bool solve(string s) { return true; } };",
+  })
+  assert.ok(map.python)
+  assert.ok(map.cpp)
+  assert.ok(getTemplateForLanguage(map, undefined, "C++").includes("bool solve(string s)"))
+  assert.ok(getTemplateForLanguage(map, undefined, "Python 3").includes("def solve(self, s)"))
+
+  const messyMarkdown = [
+    "## Problem Statement",
+    "",
+    "### Valid Palindrome",
+    "",
+    "Given a string `s`, return **true** if it is a palindrome.",
+    "",
+    "### Examples",
+    "**Example 1:**",
+    "Input: \"racecar\"",
+    "Output: true",
+    "",
+    "### Constraints:",
+    "- `1 <= s.length <= 10^5`",
+  ].join("\n")
+
+  const cleaned = cleanCodingProblemText(messyMarkdown, {
+    stripTrailingExamples: true,
+    stripTrailingConstraints: true,
+    title: "Valid Palindrome",
+  })
+  assert.equal(cleaned.includes("##"), false)
+  assert.equal(cleaned.includes("###"), false)
+  assert.ok(cleaned.startsWith("Valid Palindrome"))
+  assert.ok(cleaned.includes("Given a string `s`, return **true** if it is a palindrome."))
+  assert.equal(cleaned.includes("Constraints"), false)
+
+  const blocks = parseLeetCodeProblemBlocks(messyMarkdown)
+  assert.equal(blocks[0]?.type, "title")
+  assert.ok(blocks.some((b) => b.type === "paragraph"))
+  assert.ok(blocks.some((b) => b.type === "example"))
+  assert.ok(blocks.some((b) => b.type === "bullets"))
 })

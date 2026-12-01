@@ -19,6 +19,7 @@ import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
 import { CodingStudioModal, DEFAULT_TEMPLATES, DEFAULT_DRIVERS } from "@/components/exam/CodingStudioModal"
+import { STUDIO_LANGUAGES, normalizeTemplateMap } from "@/lib/codingProblem"
 import { toast } from "sonner"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -2766,18 +2767,23 @@ function Step3({
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
+            mode: "full",
             prompt: aiSingleTopic.trim(),
-            languages: ["Python", "Java", "C++", "JavaScript"],
+            languages: [...STUDIO_LANGUAGES],
           }),
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || "Failed to generate coding question")
         const data = json.data
         if (data) {
-          const generatedTemplates: Record<string, string> = { ...DEFAULT_TEMPLATES }
-          Object.entries(data.codeTemplates || {}).forEach(([k, v]) => {
-            generatedTemplates[k.toLowerCase() === "c++" ? "cpp" : k.toLowerCase()] = String(v || "")
-          })
+          const generatedTemplates: Record<string, string> = {
+            ...DEFAULT_TEMPLATES,
+            ...normalizeTemplateMap(data.codeTemplates),
+          }
+          const generatedDrivers: Record<string, string> = {
+            ...DEFAULT_DRIVERS,
+            ...normalizeTemplateMap(data.driverCode),
+          }
           setCodingDraft({
             id: Math.random().toString(36).slice(2),
             type: "coding",
@@ -2787,7 +2793,7 @@ function Step3({
             negativeMark: Math.max(0, Number(negativeMark) || 0),
             codeTemplate: generatedTemplates.python || DEFAULT_TEMPLATES.python,
             codeTemplates: generatedTemplates,
-            driverCode: { ...DEFAULT_DRIVERS },
+            driverCode: generatedDrivers,
             testCases: Array.isArray(data.testCases) && data.testCases.length > 0
               ? data.testCases
               : [{ input: "", expectedOutput: "", hidden: false }],
@@ -4386,11 +4392,20 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
               base.answerNeedsReview = !answerValues.some((answer: unknown) => String(answer || "").trim())
             }
             if (determinedType === "coding") {
+              const normalizedLoadedTemplates = normalizeTemplateMap(q.codeTemplates)
+              const normalizedLoadedDrivers = normalizeTemplateMap(q.driverCode)
               return {
                 ...base,
                 languages: q.languages?.length ? q.languages : ["Python", "JavaScript"],
-                codeTemplates: q.codeTemplates || { python: q.codeTemplate || DEFAULT_TEMPLATES.python, javascript: DEFAULT_TEMPLATES.javascript },
-                driverCode: q.driverCode || DEFAULT_DRIVERS
+                codeTemplates: {
+                  ...DEFAULT_TEMPLATES,
+                  ...(q.codeTemplate ? { python: q.codeTemplate } : {}),
+                  ...normalizedLoadedTemplates,
+                },
+                driverCode: {
+                  ...DEFAULT_DRIVERS,
+                  ...normalizedLoadedDrivers,
+                },
               }
             }
             return base

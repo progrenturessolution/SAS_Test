@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 import { useState, useMemo, useRef, KeyboardEvent } from "react"
 import {
@@ -132,6 +132,7 @@ export function CompetitiveExamAIGenerator({
     return availableChapters.filter(
       (ch) =>
         ch.name.toLowerCase().includes(q) ||
+        ch.part?.toLowerCase().includes(q) ||
         ch.subtopics?.some((sub) => sub.toLowerCase().includes(q))
     )
   }, [availableChapters, chapterSearch])
@@ -706,7 +707,7 @@ export function CompetitiveExamAIGenerator({
                             <span>{isSelected ? "✓" : "+"}</span>
                             <span>{String(filteredChapters.indexOf(ch) + 1).padStart(2, "0")}. {ch.name}</span>
                             <span className={`text-[9px] px-1 rounded ${isSelected ? "bg-white/20 text-white" : "bg-gray-200 text-gray-600"}`}>
-                              {ch.grade}th
+                              {ch.part ? `${ch.grade}th · ${ch.part}` : `${ch.grade}th`}
                             </span>
                           </button>
                         )

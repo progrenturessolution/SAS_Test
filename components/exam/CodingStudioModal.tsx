@@ -20,6 +20,16 @@ import {
   Trash2,
   X,
 } from "lucide-react"
+import { CodingProblemView } from "@/components/exam/CodingProblemView"
+import {
+  NEUTRAL_DRIVER_TEMPLATES,
+  NEUTRAL_STARTER_TEMPLATES,
+  STUDIO_LANGUAGES,
+  cleanCodingProblemText,
+  cleanConstraintItem,
+  normalizeCodingLangKey,
+  normalizeTemplateMap,
+} from "@/lib/codingProblem"
 
 export type CodingDifficulty = "easy" | "medium" | "hard"
 
@@ -39,31 +49,11 @@ export interface StudioCodingQuestion {
   questionImage?: string
 }
 
-export const DEFAULT_TEMPLATES: Record<string, string> = {
-  python: "class Solution:\n    def solve(self, nums, target):\n        # Write your code here\n        pass\n",
-  javascript: "class Solution {\n    solve(nums, target) {\n        // Write your code here\n    }\n}\n",
-  java: "public class Solution {\n    public int[] solve(int[] nums, int target) {\n        // Write your code here\n        return new int[]{0, 1};\n    }\n}",
-  cpp: "#include <iostream>\n#include <vector>\n\nclass Solution {\npublic:\n    std::vector<int> solve(std::vector<int>& nums, int target) {\n        // Write your code here\n        return {0, 1};\n    }\n};",
-  go: "package main\n\ntype Solution struct{}\n\nfunc (s *Solution) Solve(nums []int, target int) []int {\n    // Write your code here\n    return []int{0, 1}\n}",
-  rust: "struct Solution;\n\nimpl Solution {\n    pub fn solve(nums: Vec<i32>, target: i32) -> Vec<i32> {\n        // Write your code here\n        vec![0, 1]\n    }\n}",
-}
+export const DEFAULT_TEMPLATES: Record<string, string> = NEUTRAL_STARTER_TEMPLATES
 
-export const DEFAULT_DRIVERS: Record<string, string> = {
-  python:
-    "if __name__ == '__main__':\n    import sys, json, inspect\n    sol = Solution()\n    for line in sys.stdin:\n        if not line.strip(): continue\n        try:\n            data = json.loads(line)\n            if isinstance(data, dict):\n                sig = inspect.signature(sol.solve)\n                params = list(sig.parameters.keys())\n                if len(params) == 1 and params[0] not in data:\n                    result = sol.solve(data)\n                else:\n                    filtered_data = {k: v for k, v in data.items() if k in params}\n                    result = sol.solve(**filtered_data)\n            elif isinstance(data, list):\n                result = sol.solve(*data)\n            else:\n                result = sol.solve(data)\n            print(json.dumps(result))\n        except Exception as e: sys.stderr.write(str(e))",
-  javascript:
-    "const readline = require('readline');\nconst rl = readline.createInterface({ input: process.stdin });\nconst sol = new Solution();\nfunction getParamNames(func) {\n    const str = func.toString();\n    const result = str.slice(str.indexOf('(') + 1, str.indexOf(')')).match(/([^\\s,]+)/g);\n    return result === null ? [] : result;\n}\nrl.on('line', (line) => {\n    if (!line.trim()) return;\n    try {\n        const data = JSON.parse(line);\n        let result;\n        if (typeof data === 'object' && !Array.isArray(data)) {\n            const params = getParamNames(sol.solve);\n            if (params.length === 1 && !(params[0] in data)) {\n                result = sol.solve(data);\n            } else {\n                const args = params.map(p => data[p]);\n                result = sol.solve(...args);\n            }\n        } else if (Array.isArray(data)) {\n            result = sol.solve(...data);\n        } else {\n            result = sol.solve(data);\n        }\n        console.log(JSON.stringify(result));\n    }\n    catch (e) { console.error(e); }\n});",
-  java:
-    "import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        Solution sol = new Solution();\n        while (sc.hasNextLine()) {\n            String line = sc.nextLine();\n            if (line.trim().isEmpty()) continue;\n            System.out.println(sol.solve(line));\n        }\n    }\n}",
-  cpp:
-    "#include <iostream>\n#include <string>\nint main() {\n    std::string line;\n    Solution sol;\n    while (std::getline(std::cin, line)) {\n        if (line.empty()) continue;\n        std::cout << sol.solve(line) << std::endl;\n    }\n    return 0;\n}",
-  go:
-    "func main() {\n    var input string\n    sol := Solution{}\n    for {\n        _, err := fmt.Scanln(&input)\n        if err != nil { break }\n        fmt.Println(sol.Solve(input))\n    }\n}",
-  rust:
-    "fn main() {\n    use std::io::{self, BufRead};\n    let stdin = io::stdin();\n    for line in stdin.lock().lines() {\n        let s = line.unwrap();\n        if s.trim().is_empty() { continue; }\n        println!(\"{}\", Solution::solve(s));\n    }\n}",
-}
+export const DEFAULT_DRIVERS: Record<string, string> = NEUTRAL_DRIVER_TEMPLATES
 
-const ALL_LANGUAGES = ["Python", "Java", "C++", "JavaScript", "Go", "Rust"] as const
+const ALL_LANGUAGES = STUDIO_LANGUAGES
 
 const MONACO_LANG_MAP: Record<string, string> = {
   python: "python",
@@ -75,10 +65,7 @@ const MONACO_LANG_MAP: Record<string, string> = {
   rust: "rust",
 }
 
-const normalizeLangKey = (lang: string) => {
-  const lower = lang.trim().toLowerCase()
-  return lower === "c++" ? "cpp" : lower
-}
+const normalizeLangKey = normalizeCodingLangKey
 
 interface TestRunItem {
   caseIndex: number
@@ -171,6 +158,7 @@ export function CodingStudioModal({
   const [error, setError] = useState("")
   const [aiPrompt, setAiPrompt] = useState("")
   const [isAiGenerating, setIsAiGenerating] = useState(false)
+  const [isSyncingStarter, setIsSyncingStarter] = useState(false)
   const [aiError, setAiError] = useState("")
 
   const [isTesting, setIsTesting] = useState(false)
@@ -206,8 +194,9 @@ export function CodingStudioModal({
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
+          mode: "full",
           prompt: aiPrompt,
-          languages: q.languages.length > 0 ? q.languages : ["Python", "Java", "C++", "JavaScript"],
+          languages: [...ALL_LANGUAGES],
         }),
       })
       const json = await res.json()
@@ -215,21 +204,26 @@ export function CodingStudioModal({
         throw new Error(json.error || "Failed to generate coding problem")
       }
       const data = json.data || {}
-      const normalizedIncomingTemplates: Record<string, string> = {}
-      Object.entries(data.codeTemplates || {}).forEach(([k, v]) => {
-        normalizedIncomingTemplates[normalizeLangKey(k)] = String(v || "")
-      })
+      const normalizedIncomingTemplates = normalizeTemplateMap(data.codeTemplates)
+      const normalizedIncomingDrivers = normalizeTemplateMap(data.driverCode)
 
       setQ((prev) => {
         const langs = prev.languages.length > 0 ? prev.languages : ["Python", "Java", "C++", "JavaScript"]
+        const cleanedConstraints = Array.isArray(data.constraints)
+          ? data.constraints.map(cleanConstraintItem).filter(Boolean)
+          : prev.constraints
         return {
           ...prev,
           questionText: data.questionText || prev.questionText,
           difficulty: (data.difficulty as CodingDifficulty) || prev.difficulty,
-          constraints: Array.isArray(data.constraints) ? data.constraints : prev.constraints,
+          constraints: cleanedConstraints,
           codeTemplates: {
             ...prev.codeTemplates,
             ...normalizedIncomingTemplates,
+          },
+          driverCode: {
+            ...prev.driverCode,
+            ...normalizedIncomingDrivers,
           },
           testCases:
             Array.isArray(data.testCases) && data.testCases.length > 0
@@ -243,10 +237,12 @@ export function CodingStudioModal({
         }
       })
 
-      const firstGeneratedLang = Object.keys(normalizedIncomingTemplates)[0]
-      if (firstGeneratedLang) {
-        setActiveLang(firstGeneratedLang)
-      }
+      setActiveLang((prevActive) => {
+        const enabledKeys = q.languages.map(normalizeLangKey)
+        if (enabledKeys.includes(prevActive)) return prevActive
+        return enabledKeys[0] || Object.keys(normalizedIncomingTemplates)[0] || "python"
+      })
+      setLeftTab("preview")
       setActiveCaseIdx(0)
       setTestResults(null)
       setTestSummary(null)
@@ -254,6 +250,57 @@ export function CodingStudioModal({
       setAiError(err instanceof Error ? err.message : "Failed to generate")
     } finally {
       setIsAiGenerating(false)
+    }
+  }
+
+  const handleSyncStarterFromProblem = async () => {
+    if (!q.questionText.trim()) {
+      setError("Write or generate a Problem Statement first so AI can match starter code to it.")
+      setLeftTab("description")
+      setMobilePane("problem")
+      return
+    }
+    setIsSyncingStarter(true)
+    setAiError("")
+    setError("")
+    try {
+      const res = await fetch("/api/admin/generate-coding-question", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          mode: "templates_only",
+          prompt: q.questionText,
+          testCases: q.testCases,
+          constraints: q.constraints,
+          languages: [...ALL_LANGUAGES],
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        throw new Error(json.error || "Failed to generate starter code")
+      }
+      const data = json.data || {}
+      const incomingTemplates = normalizeTemplateMap(data.codeTemplates)
+      const incomingDrivers = normalizeTemplateMap(data.driverCode)
+
+      setQ((prev) => ({
+        ...prev,
+        codeTemplates: {
+          ...prev.codeTemplates,
+          ...incomingTemplates,
+        },
+        driverCode: {
+          ...prev.driverCode,
+          ...incomingDrivers,
+        },
+      }))
+      setTestResults(null)
+      setTestSummary(null)
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : "Failed to generate starter code")
+    } finally {
+      setIsSyncingStarter(false)
     }
   }
 
@@ -371,7 +418,6 @@ export function CodingStudioModal({
 
   const safeCaseIdx = Math.min(activeCaseIdx, Math.max(0, q.testCases.length - 1))
   const currentCase = q.testCases[safeCaseIdx] || { input: "", expectedOutput: "", hidden: false }
-  const visiblePreviewCases = q.testCases.filter((tc) => !tc.hidden)
   const monacoLanguage = MONACO_LANG_MAP[activeLang] || "python"
   const activeEditorValue =
     editorMode === "template" ? q.codeTemplates[activeLang] || "" : q.driverCode[activeLang] || ""
@@ -560,13 +606,32 @@ export function CodingStudioModal({
                 <>
                   {/* Problem Statement */}
                   <div>
-                    <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center justify-between mb-1.5 gap-2">
                       <label className="text-xs font-bold text-[#324158]">
                         Problem Statement <span className="text-rose-500">*</span>
                       </label>
-                      <span className="text-[11px] text-slate-400 font-medium">
-                        Supports plain text & specs
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {/^#{1,6}\s/m.test(q.questionText) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQ((prev) => ({
+                                ...prev,
+                                questionText: cleanCodingProblemText(prev.questionText, {
+                                  stripTrailingExamples: prev.testCases.some((tc) => tc.input.trim() || tc.expectedOutput.trim()),
+                                  stripTrailingConstraints: prev.constraints.length > 0,
+                                }),
+                              }))
+                            }
+                            className="px-2 py-0.5 rounded-md border border-[#cbd5e1] bg-[#F5F6FA] hover:bg-[#eaf0f8] text-[10px] font-bold text-[#324158] transition-colors cursor-pointer"
+                          >
+                            Clean ## Formatting
+                          </button>
+                        )}
+                        <span className="text-[11px] text-slate-400 font-medium">
+                          Renders in LeetCode format
+                        </span>
+                      </div>
                     </div>
                     <textarea
                       value={q.questionText}
@@ -744,7 +809,7 @@ export function CodingStudioModal({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-[#cbd5e1]">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-[#324158]">Problem Statement</span>
+                      <span className="text-sm font-bold text-[#324158]">Problem Preview</span>
                       <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${DIFFICULTY_STYLES[q.difficulty].badge}`}>
                         {DIFFICULTY_STYLES[q.difficulty].label}
                       </span>
@@ -752,57 +817,12 @@ export function CodingStudioModal({
                     <span className="text-xs font-bold text-slate-500">{q.marks} pts</span>
                   </div>
 
-                  <p className="text-sm text-[#324158] leading-relaxed whitespace-pre-wrap">
-                    {q.questionText.trim() || "Your problem statement will appear here for candidates."}
-                  </p>
-
-                  {q.questionImage?.trim() && (
-                    <div className="rounded-xl border border-[#cbd5e1] bg-[#F5F6FA] p-2">
-                      <img
-                        src={q.questionImage}
-                        alt="Problem diagram"
-                        className="max-h-48 w-auto mx-auto rounded-lg object-contain"
-                      />
-                    </div>
-                  )}
-
-                  {visiblePreviewCases.length > 0 && (
-                    <div className="space-y-2.5">
-                      <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                        Examples ({visiblePreviewCases.length} visible)
-                      </p>
-                      {visiblePreviewCases.map((tc, idx) => (
-                        <div key={idx} className="bg-[#F5F6FA] border border-[#cbd5e1] rounded-xl p-3 space-y-1.5">
-                          <p className="text-[11px] font-bold text-[#324158]">Example {idx + 1}:</p>
-                          <div className="font-mono text-xs text-[#324158] space-y-1">
-                            <div>
-                              <span className="font-bold text-slate-500">Input: </span>
-                              <span>{tc.input || "(empty)"}</span>
-                            </div>
-                            <div>
-                              <span className="font-bold text-slate-500">Output: </span>
-                              <span>{tc.expectedOutput || "(empty)"}</span>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {q.constraints.length > 0 && (
-                    <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3">
-                      <p className="text-[11px] font-bold text-amber-700 uppercase tracking-wider mb-1.5">
-                        Constraints
-                      </p>
-                      <ul className="space-y-1">
-                        {q.constraints.map((c, idx) => (
-                          <li key={idx} className="font-mono text-xs text-amber-900">
-                            • {c}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <CodingProblemView
+                    questionText={q.questionText}
+                    constraints={q.constraints}
+                    testCases={q.testCases}
+                    questionImage={q.questionImage}
+                  />
                 </div>
               )}
 
@@ -899,6 +919,17 @@ export function CodingStudioModal({
                       })}
                     </div>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={handleSyncStarterFromProblem}
+                    disabled={isSyncingStarter || isAiGenerating || !q.questionText.trim()}
+                    title="Generate starter code and drivers for all languages matching the current Problem Statement"
+                    className="h-7 px-2.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[#324158] text-[11px] font-bold flex items-center gap-1 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                  >
+                    {isSyncingStarter ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} className="text-indigo-600" />}
+                    <span className="hidden sm:inline">{isSyncingStarter ? "Syncing..." : "AI Starter"}</span>
+                  </button>
 
                   <button
                     type="button"
