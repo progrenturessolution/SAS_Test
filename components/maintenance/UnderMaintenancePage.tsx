@@ -1,122 +1,109 @@
-import { Clock, Mail, MessageSquare, ShieldCheck, Wrench } from "lucide-react"
+import { Mail, MessageSquare, Settings } from "lucide-react"
 
 export function UnderMaintenancePage() {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#f8fafc] text-[#324158] flex flex-col justify-between px-4 py-8 sm:px-8 sm:py-10">
-      {/* Subtle architectural background accents */}
+    <main className="relative min-h-screen overflow-hidden bg-gradient-to-b from-[#0c1524] via-[#132034] to-[#0c1524] text-white flex flex-col justify-between px-4 py-7 sm:px-8 sm:py-10">
+      {/* Subtle architectural background glow & hairline grid */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:28px_28px] opacity-40"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.035)_1px,transparent_1px)] bg-[size:48px_48px]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-32 left-1/2 h-80 w-[42rem] -translate-x-1/2 rounded-full bg-[#324158]/5 blur-3xl"
+        className="pointer-events-none absolute -top-28 left-1/2 h-96 w-[44rem] -translate-x-1/2 rounded-full bg-indigo-500/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-32 left-1/2 h-80 w-[38rem] -translate-x-1/2 rounded-full bg-sky-400/10 blur-3xl"
       />
 
-      {/* Minimal Brand Header */}
+      {/* Brand Header */}
       <header className="relative z-10 mx-auto flex w-full max-w-4xl items-center justify-between">
         <div className="flex items-center gap-2.5">
           <svg
-            className="h-9 w-9 shrink-0 drop-shadow-xs"
+            className="h-9 w-9 shrink-0 drop-shadow-sm"
             viewBox="0 0 44 44"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
           >
             <path
               d="M0 12C0 5.37258 5.37258 0 12 0H32C38.6274 0 44 5.37258 44 12V32C44 38.6274 38.6274 44 32 44H3C1.34315 44 0 42.6569 0 41V12Z"
-              fill="#324158"
+              fill="white"
             />
-            <path d="M15.5 13.5H28.5V17.5H24V28.5H20V17.5H15.5V13.5Z" fill="white" />
+            <path d="M15.5 13.5H28.5V17.5H24V28.5H20V17.5H15.5V13.5Z" fill="#0c1524" />
           </svg>
           <span className="flex flex-col leading-none">
-            <span className="text-[15px] font-bold tracking-[0.12em] text-[#324158]">
+            <span className="text-[15px] font-bold tracking-[0.14em] text-white">
               TESTRO
             </span>
-            <span className="mt-1 text-[8px] font-semibold tracking-[0.24em] text-[#64748b]">
+            <span className="mt-1 text-[8px] font-semibold tracking-[0.26em] text-slate-400">
               LAB
             </span>
           </span>
         </div>
 
-        <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50/90 px-3 py-1 text-xs font-medium text-amber-800 shadow-2xs">
-          <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-          Scheduled Maintenance
+        <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/25 bg-amber-400/10 px-3.5 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm">
+          <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+          Maintenance Mode
         </span>
       </header>
 
-      {/* Center Maintenance Card */}
-      <section className="relative z-10 mx-auto my-8 w-full max-w-2xl">
-        <div className="rounded-3xl border border-slate-200/90 bg-white p-7 sm:p-11 shadow-[0_20px_60px_-20px_rgba(50,65,88,0.12)]">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-[#324158]/5 text-[#324158]">
-            <Wrench className="h-6 w-6" />
+      {/* Elevated Center Card */}
+      <section className="relative z-10 mx-auto my-8 w-full max-w-lg">
+        <div className="rounded-[28px] border border-white/15 bg-white p-8 sm:p-11 text-center shadow-[0_32px_90px_-20px_rgba(0,0,0,0.65)]">
+          {/* Clean Animated Visual Emblem */}
+          <div className="relative mx-auto flex h-20 w-20 items-center justify-center">
+            <div className="absolute inset-0 rounded-full border border-dashed border-slate-300 animate-[spin_18s_linear_infinite]" />
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#324158] text-white shadow-lg shadow-[#324158]/25">
+              <Settings className="h-7 w-7 animate-[spin_9s_linear_infinite]" />
+            </div>
+            <span className="absolute right-1.5 top-1.5 flex h-3.5 w-3.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-white bg-amber-500" />
+            </span>
           </div>
 
-          <div className="mt-6 text-center space-y-3">
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#1e293b]">
-              We&apos;re Upgrading Our Platform
+          {/* Simple Crisp Message */}
+          <div className="mt-6 space-y-3">
+            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[#0f172a]">
+              We&apos;ll Be Back Soon
             </h1>
-            <p className="mx-auto max-w-lg text-sm sm:text-[15px] leading-relaxed text-slate-600">
-              Testro Lab is currently undergoing scheduled maintenance to roll out performance enhancements and new assessment features. We&apos;ll be back online shortly.
+            <p className="mx-auto max-w-sm text-sm sm:text-[15px] leading-relaxed text-slate-600">
+              Our platform is currently under scheduled maintenance for updates. We&apos;ll be back online shortly.
             </p>
           </div>
 
-          {/* Reassurance Grid */}
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left">
-              <Wrench className="h-4 w-4 text-[#324158] mb-2" />
-              <p className="text-xs font-semibold text-[#1e293b]">System Updates</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                Deploying stability &amp; speed improvements across modules.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 mb-2" />
-              <p className="text-xs font-semibold text-[#1e293b]">All Data Safe</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                Existing exams, questions, and results remain completely secure.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left">
-              <Clock className="h-4 w-4 text-indigo-600 mb-2" />
-              <p className="text-xs font-semibold text-[#1e293b]">Back Online Soon</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                Normal access will resume automatically once updates complete.
-              </p>
-            </div>
+          {/* Minimal Subtle Progress Bar */}
+          <div className="mx-auto mt-7 h-1.5 w-36 overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#324158] via-indigo-500 to-[#324158] animate-pulse" />
           </div>
 
-          {/* Support Contact Bar */}
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/60 px-4 py-3.5 text-xs">
-            <span className="font-medium text-slate-600">
-              Need urgent assistance during maintenance?
-            </span>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <a
-                href="mailto:hello@progrentures.com"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-[#324158] hover:bg-slate-100 transition-colors"
-              >
-                <Mail className="h-3.5 w-3.5 text-slate-500" />
-                <span>hello@progrentures.com</span>
-              </a>
-              <a
-                href="https://wa.me/919309470958"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#324158] px-3 py-1.5 font-medium text-white hover:bg-[#243246] transition-colors"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span>Support Desk</span>
-              </a>
-            </div>
+          {/* Compact Support Footer */}
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5 border-t border-slate-100 pt-6 text-xs">
+            <a
+              href="mailto:hello@progrentures.com"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 font-medium text-[#324158] hover:bg-slate-100 transition-colors"
+            >
+              <Mail className="h-3.5 w-3.5 text-slate-500" />
+              <span>hello@progrentures.com</span>
+            </a>
+            <a
+              href="https://wa.me/919309470958"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#324158] px-3.5 py-2 font-medium text-white shadow-xs hover:bg-[#243246] transition-colors"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span>Contact Support</span>
+            </a>
           </div>
         </div>
       </section>
 
-      {/* Clean Footer */}
-      <footer className="relative z-10 mx-auto w-full max-w-4xl text-center text-[11px] text-slate-500">
+      {/* Clean Copyright Footer */}
+      <footer className="relative z-10 mx-auto w-full max-w-4xl text-center text-[11px] text-slate-400">
         © 2026 Progrentures Solution Pvt. Ltd. All rights reserved.
       </footer>
     </main>
   )
 }
-

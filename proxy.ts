@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { jwtVerify } from "jose"
+import { evaluateMaintenanceRequest } from "@/lib/maintenance"
 
 const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "progrentures-auth-secret-change-in-production"
@@ -10,6 +11,20 @@ const PUBLIC_ADMIN_PATHS = ["/admin/login", "/admin/register"]
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
+
+  // Full-site lockdown when maintenance mode is active: block all APIs (503) and redirect every page URL to /
+  const maintenanceDecision = evaluateMaintenanceRequest(pathname)
+  if (maintenanceDecision === "block_api") {
+    return NextResponse.json(
+      { error: "Platform is currently under scheduled maintenance. Please try again shortly." },
+      { status: 503, headers: { "Retry-After": "3600", "Cache-Control": "no-store" } }
+    )
+  }
+  if (maintenanceDecision === "redirect_home") {
+    const res = NextResponse.redirect(new URL("/", req.nextUrl.origin))
+    res.headers.set("Cache-Control", "no-store")
+    return res
+  }
 
   if (!pathname.startsWith("/admin")) return NextResponse.next()
 
@@ -98,5 +113,7 @@ export async function proxy(req: NextRequest) {
 export default proxy
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|css|js|map)$).*)",
+  ],
 }
