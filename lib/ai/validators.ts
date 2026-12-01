@@ -1,5 +1,6 @@
 import {
   STANDARD_ASSERTION_OPTIONS,
+  cleanCodeSnippet,
   cleanOptionList,
   countBlankMarkers,
   normalizeCompareText,
@@ -166,23 +167,34 @@ export function validateAndCanonicalizeQuestion(
   let modelAnswer: string | undefined
   let rubric: string[] | undefined
   let wordLimit: number | undefined
+  let codeSnippet: string | undefined
+  let codeLanguage: string | undefined
 
-  if (format === "mcq_single") {
+  if (format === "mcq_single" || format === "coding_mcq") {
     const opts = cleanOptionList(raw.options)
     if (opts.length !== 4 || opts.some((o) => !o)) {
-      errors.push("Single-correct MCQ must contain exactly 4 non-empty options")
+      errors.push(`${format === "coding_mcq" ? "Coding MCQ" : "Single-correct MCQ"} must contain exactly 4 non-empty options`)
     } else {
       const distinct = new Set(opts.map((o) => normalizeCompareText(o)))
       if (distinct.size !== 4) {
-        errors.push("Single-correct MCQ contains duplicate options")
+        errors.push(`${format === "coding_mcq" ? "Coding MCQ" : "Single-correct MCQ"} contains duplicate options`)
       } else {
         cleanOptions = opts
         const ans = resolveSingleOptionAnswer(raw.correctAnswer, opts)
         if (!ans) {
-          errors.push("Single-correct MCQ correctAnswer does not match any of the 4 options")
+          errors.push(`${format === "coding_mcq" ? "Coding MCQ" : "Single-correct MCQ"} correctAnswer does not match any of the 4 options`)
         } else {
           resolvedCorrectAnswer = ans
         }
+      }
+    }
+    if (format === "coding_mcq") {
+      const parsedCode = cleanCodeSnippet(raw.codeSnippet)
+      if (!parsedCode.codeSnippet || parsedCode.codeSnippet.length < 5) {
+        errors.push("Coding MCQ must provide a non-empty codeSnippet")
+      } else {
+        codeSnippet = parsedCode.codeSnippet
+        codeLanguage = String(raw.codeLanguage || parsedCode.codeLanguage || "").trim() || undefined
       }
     }
   } else if (format === "mcq_multi") {
@@ -406,6 +418,8 @@ export function validateAndCanonicalizeQuestion(
     rubric,
     wordLimit,
     questionImage: sanitizedImage,
+    codeSnippet,
+    codeLanguage,
     explanation: explanation || (format === "descriptive" && rubric ? rubric.join(" | ") : ""),
     learningObjective: raw.learningObjective ? String(raw.learningObjective).trim() : undefined,
     pyqReference: raw.pyqReference ? String(raw.pyqReference).trim() : undefined,

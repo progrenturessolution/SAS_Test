@@ -18,6 +18,8 @@ export interface GeneratedCompetitiveQuestion {
   questionFormat?: string
   questionText: string
   questionImage?: string
+  codeSnippet?: string
+  codeLanguage?: string
   difficulty: "easy" | "medium" | "hard"
   marks: number
   negativeMark: number
@@ -593,12 +595,14 @@ export function PrintableExamPaper({
             const isDescriptive = qFormat === "descriptive"
             const parsedAR = parseAssertionReason(q.questionText)
             const isAR = qFormat === "assertion" || Boolean(parsedAR)
+            const isCodingMcq = qFormat === "coding_mcq" || Boolean(q.codeSnippet)
             const isDiagram = qFormat === "diagram" || Boolean(q.questionImage)
             const displayOptions = isTF ? ["True", "False"] : q.options || []
 
             const formatBadge =
               isTF ? "True / False" :
               isAR ? "Assertion & Reason" :
+              isCodingMcq ? (q.codeLanguage ? `Coding MCQ (${q.codeLanguage.toUpperCase()})` : "Coding MCQ") :
               isMulti ? "Multiple Correct MCQ" :
               isDescriptive ? "Descriptive" :
               isDiagram ? "Diagram / Visual" :
@@ -664,6 +668,12 @@ export function PrintableExamPaper({
                       className="w-full print:my-1 print:p-2 print:border print:border-slate-300 print:shadow-none"
                     />
                   </div>
+                )}
+
+                {q.codeSnippet && (
+                  <pre className="my-2 overflow-x-auto rounded-lg border border-slate-300 bg-slate-900 px-3.5 py-2.5 text-[11px] font-mono text-slate-100 leading-relaxed print:bg-slate-50 print:text-slate-900">
+                    {q.codeSnippet}
+                  </pre>
                 )}
 
                 {/* Options / Answer Space / Teacher Solutions */}

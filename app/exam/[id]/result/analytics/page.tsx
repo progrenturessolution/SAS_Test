@@ -40,6 +40,7 @@ interface QuestionData {
   questionText: string
   questionImage?: string
   codeSnippet?: string
+  codeLanguage?: string
   options?: string[]
   optionImages?: string[]
   correctAnswer?: string | string[]
@@ -806,7 +807,15 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
         <div class="question-card no-break">
           <div class="question-header">
             <strong>Q${i + 1}</strong>
-            <span class="type-badge">${q.question.type === 'truefalse' ? 'True/False' : q.question.type === 'fillblanks' ? 'Fill Blanks' : q.question.type.toUpperCase()}</span>
+            <span class="type-badge">${
+              q.question.questionFormat === "coding_mcq" || q.question.codeSnippet
+                ? "CODING MCQ"
+                : q.question.type === "truefalse"
+                  ? "True/False"
+                  : q.question.type === "fillblanks"
+                    ? "Fill Blanks"
+                    : q.question.type.toUpperCase()
+            }</span>
             <span class="status" style="color:${statusColor}">${status}</span>
             ${showResults ? `<span class="marks">${q.marksEarned}/${q.question.marks} marks</span>` : ""}
           </div>
@@ -1305,9 +1314,16 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
                   )}
 
                   {qa.question.codeSnippet && (
-                    <pre className="overflow-x-auto rounded-xl border border-slate-700 bg-[#131B2A] px-3.5 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs text-slate-200">
-                      {qa.question.codeSnippet}
-                    </pre>
+                    <div className="overflow-hidden rounded-xl border border-slate-700 bg-[#131B2A]">
+                      {qa.question.codeLanguage && (
+                        <div className="border-b border-slate-700/80 bg-[#0d1421] px-3.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-emerald-300">
+                          {qa.question.codeLanguage}
+                        </div>
+                      )}
+                      <pre className="overflow-x-auto px-3.5 py-2.5 sm:px-4 sm:py-3 text-[11px] sm:text-xs text-slate-100 font-mono leading-relaxed">
+                        {qa.question.codeSnippet}
+                      </pre>
+                    </div>
                   )}
 
                   {/* Options (for MCQ / Multiple Correct / Diagram / Assertion / Choice-based FIB) */}

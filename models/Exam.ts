@@ -37,6 +37,7 @@ export interface IQuestion {
   questionImage?: string
   optionImages?: string[]
   codeSnippet?: string
+  codeLanguage?: string
 }
 
 export interface IExam extends Document {
@@ -149,6 +150,7 @@ const QuestionSchema = new Schema<IQuestion>({
   questionImage: String,
   optionImages: [String],
   codeSnippet: String,
+  codeLanguage: String,
 })
 
 const ExamSchema = new Schema<IExam>(

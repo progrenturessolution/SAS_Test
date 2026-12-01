@@ -3,6 +3,7 @@ import { z } from "zod"
 export const CANONICAL_FORMATS = [
   "mcq_single",
   "mcq_multi",
+  "coding_mcq",
   "assertion",
   "true_false",
   "fib",
@@ -65,6 +66,8 @@ export interface CanonicalQuestion {
   rubric?: string[]
   wordLimit?: number
   questionImage?: string
+  codeSnippet?: string
+  codeLanguage?: string
   explanation: string
   learningObjective?: string
   pyqReference?: string
@@ -108,6 +111,8 @@ export const CanonicalQuestionZodSchema = z.object({
   rubric: z.array(z.string().trim().min(1)).optional(),
   wordLimit: z.number().int().positive().optional(),
   questionImage: z.string().trim().optional(),
+  codeSnippet: z.string().trim().optional(),
+  codeLanguage: z.string().trim().optional(),
   explanation: z.string(),
   learningObjective: z.string().trim().optional(),
   pyqReference: z.string().trim().optional(),
@@ -121,6 +126,17 @@ export const STANDARD_ASSERTION_OPTIONS = [
   "Assertion (A) is false, but Reason (R) is true.",
 ] as const
 
+export function cleanCodeSnippet(rawCode: unknown): { codeSnippet: string; codeLanguage?: string } {
+  let code = String(rawCode ?? "").replace(/\r\n/g, "\n").trim()
+  let detectedLang: string | undefined
+  const fenceMatch = code.match(/^```([a-zA-Z0-9_+#-]*)\n([\s\S]*?)\n?```$/)
+  if (fenceMatch) {
+    detectedLang = fenceMatch[1]?.trim().toLowerCase() || undefined
+    code = fenceMatch[2].trimEnd()
+  }
+  return { codeSnippet: code, codeLanguage: detectedLang }
+}
+
 export function normalizeFormatInput(
   rawFormat?: string | null,
   rawQuestion?: Record<string, unknown>
@@ -132,6 +148,15 @@ export function normalizeFormatInput(
 
   if (f === "mcq_multi" || f === "mcq_multiple" || f === "multiple_correct" || f === "multi_correct") {
     return "mcq_multi"
+  }
+  if (
+    f === "coding_mcq" ||
+    f === "code_mcq" ||
+    f === "predict_output" ||
+    f === "predict_the_output" ||
+    f === "output_prediction"
+  ) {
+    return "coding_mcq"
   }
   if (f === "assertion" || f === "assertion_reason") {
     return "assertion"
@@ -167,6 +192,9 @@ export function normalizeFormatInput(
       .replace(/[\s-]+/g, "_")
     if (qFormat && qFormat !== f) {
       return normalizeFormatInput(qFormat, { ...rawQuestion, questionFormat: undefined })
+    }
+    if (typeof rawQuestion.codeSnippet === "string" && rawQuestion.codeSnippet.trim().length > 0 && f !== "coding") {
+      return "coding_mcq"
     }
     if (Array.isArray(rawQuestion.correctAnswer) && rawQuestion.correctAnswer.length >= 2) {
       return "mcq_multi"
@@ -205,6 +233,7 @@ export function normalizeFormatInput(
 export function formatToDbType(format: CanonicalFormat): CanonicalDbType {
   switch (format) {
     case "mcq_single":
+    case "coding_mcq":
       return "mcq"
     case "mcq_multi":
       return "mcq_multi"
@@ -526,11 +555,15 @@ export function normalizeStoredQuestion(raw: any, fallbackIndex = 0): CanonicalQ
     }
   }
 
-  // mcq_single or diagram
+  // mcq_single, coding_mcq, or diagram
   const cleanOpts = cleanOptionList(raw?.options)
   const resolved = resolveSingleOptionAnswer(raw?.correctAnswer, cleanOpts)
+  const snippetMeta = format === "coding_mcq" || raw?.codeSnippet ? cleanCodeSnippet(raw?.codeSnippet) : undefined
+  const codeLang = String(raw?.codeLanguage || snippetMeta?.codeLanguage || "").trim() || undefined
   return {
     ...base,
+    ...(snippetMeta?.codeSnippet ? { codeSnippet: snippetMeta.codeSnippet } : {}),
+    ...(codeLang ? { codeLanguage: codeLang } : {}),
     options: cleanOpts,
     correctAnswer: resolved || String(raw?.correctAnswer || "").trim(),
   }
@@ -557,6 +590,8 @@ export function toExamQuestionPayload(q: CanonicalQuestion): Record<string, unkn
   if (q.topic) payload.topic = q.topic
   if (q.classLevel) payload.classLevel = q.classLevel
   if (q.questionImage) payload.questionImage = q.questionImage
+  if (q.codeSnippet) payload.codeSnippet = q.codeSnippet
+  if (q.codeLanguage) payload.codeLanguage = q.codeLanguage
   if (q.learningObjective) payload.learningObjective = q.learningObjective
   if (q.pyqReference) payload.pyqReference = q.pyqReference
   if (q.conceptTags?.length) payload.conceptTags = q.conceptTags
@@ -586,6 +621,7 @@ export function toExamQuestionPayload(q: CanonicalQuestion): Record<string, unkn
   } else if (
     q.questionFormat === "mcq_single" ||
     q.questionFormat === "mcq_multi" ||
+    q.questionFormat === "coding_mcq" ||
     q.questionFormat === "diagram"
   ) {
     payload.options = Array.isArray(q.options) ? q.options : []

@@ -97,7 +97,10 @@ export function checkExplanationOptionConsistency(q: CanonicalQuestion): Academi
     !q.explanation ||
     !Array.isArray(q.options) ||
     q.options.length !== 4 ||
-    (q.questionFormat !== "mcq_single" && q.questionFormat !== "diagram" && q.questionFormat !== "assertion")
+    (q.questionFormat !== "mcq_single" &&
+      q.questionFormat !== "coding_mcq" &&
+      q.questionFormat !== "diagram" &&
+      q.questionFormat !== "assertion")
   ) {
     return issues
   }
@@ -288,9 +291,21 @@ export function runDeterministicAcademicChecks(q: CanonicalQuestion): AcademicVa
     ...(q.options || []),
     ...(q.blanks?.map((b) => b.answer) || []),
   ]
-  for (const field of fieldsToInspect) {
-    issues.push(...checkMathNotation(field))
-    issues.push(...checkChemistryEquationSyntax(field))
+  if (q.questionFormat !== "coding_mcq") {
+    for (const field of fieldsToInspect) {
+      issues.push(...checkMathNotation(field))
+      issues.push(...checkChemistryEquationSyntax(field))
+    }
+  } else {
+    for (const field of fieldsToInspect) {
+      if (CORRUPT_CONTROL_CHAR_RE.test(field)) {
+        issues.push({
+          severity: "error",
+          code: "LATEX_CONTROL_CHAR_CORRUPTION",
+          message: "Text contains invalid ASCII control characters",
+        })
+      }
+    }
   }
 
   // 2. Ambiguous / placeholder phrasing checks
