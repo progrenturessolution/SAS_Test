@@ -5,6 +5,7 @@ import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import { isDepartmentSession } from "@/lib/tenantScope"
 
 interface RawBulkStudentRow {
@@ -47,10 +48,14 @@ export async function POST(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
     return NextResponse.json({ error: "Only an organization or department coordinator can add students." }, { status: 403 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "aspirants")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
 
   try {

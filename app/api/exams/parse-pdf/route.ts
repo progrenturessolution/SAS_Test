@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 
 // Regex patterns to detect question types and extract content
 const MCQ_OPTION_RE = /^(?:\(|\[)?([A-Ea-e])(?:\)|\]|\.)\s*(.+)$/
@@ -118,11 +119,15 @@ async function extractTextFromPDF(buffer: Buffer): Promise<string> {
 export async function POST(req: Request) {
   const session = await getSession(req)
   const canImportQuestions = session && (
-    ["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
+    ["admin", "institute", "super_admin", "coaching_institute", "team_member"].includes(session.role) ||
     Boolean(session.instituteId)
   )
   if (!canImportQuestions) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "any_exam")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
   if (session.instituteId) {
     const Institute = (await import("@/models/Institute")).default

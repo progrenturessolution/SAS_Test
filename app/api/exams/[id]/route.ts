@@ -8,7 +8,13 @@ import Department from "@/models/Department"
 import GlobalSettings from "@/models/GlobalSettings"
 import mongoose from "mongoose"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
-import { isDepartmentSession } from "@/lib/tenantScope"
+import { resolveExamMarksMetadata } from "@/lib/examEditHelper"
+import { assertTeamCanAccessExamType } from "@/lib/teamAuth"
+import {
+  extractEntranceSubjectsFromExamPayload,
+  isDepartmentSession,
+  isTeamMemberSession,
+} from "@/lib/tenantScope"
 
 const isValidObjectId = (id: string) => mongoose.isValidObjectId(id) && /^[0-9a-fA-F]{24}$/.test(id)
 
@@ -100,9 +106,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         session &&
           (session.role === "super_admin" ||
             session.role === "admin" ||
-            (session.instituteId &&
-              (String(exam.instituteId || "") === String(session.instituteId) ||
-                String(exam.createdBy) === String(session.id))))
+            (isTeamMemberSession(session)
+              ? String(exam.instituteId || "") === String(session.instituteId) &&
+                String(exam.createdBy) === String(session.id)
+              : session.instituteId &&
+                (String(exam.instituteId || "") === String(session.instituteId) ||
+                  String(exam.createdBy) === String(session.id))))
       )
       if (!canReadGeneratorSetup) {
         delete exam.settings.competitiveGenerator
@@ -153,7 +162,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession(req)
   const canManageExams = session && (
-    ["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
+    ["admin", "institute", "super_admin", "coaching_institute", "department", "team_member"].includes(session.role) ||
     Boolean(session.instituteId)
   )
   if (!canManageExams) {
@@ -172,6 +181,35 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         String((existingExam as any).departmentId || "") !== String(session.departmentId)
       ) {
         return NextResponse.json({ error: "You can only manage exams created by your department." }, { status: 403 })
+      }
+    } else if (isTeamMemberSession(session)) {
+      if (
+        String(existingExam.instituteId || "") !== String(session.instituteId) ||
+        String(existingExam.createdBy || "") !== String(session.id)
+      ) {
+        return NextResponse.json({ error: "You can only edit or publish exams created by you." }, { status: 403 })
+      }
+      const existingCheck = await assertTeamCanAccessExamType(
+        session,
+        (existingExam as any).examType,
+        extractEntranceSubjectsFromExamPayload(existingExam as any)
+      )
+      if (!existingCheck.ok) {
+        return NextResponse.json({ error: existingCheck.error }, { status: existingCheck.status })
+      }
+      if (body.examType !== undefined || body.subject !== undefined || body.sections !== undefined || body.settings !== undefined) {
+        const nextCheck = await assertTeamCanAccessExamType(
+          session,
+          body.examType ?? (existingExam as any).examType,
+          extractEntranceSubjectsFromExamPayload({
+            subject: body.subject ?? (existingExam as any).subject,
+            sections: body.sections ?? (existingExam as any).sections,
+            settings: body.settings ?? (existingExam as any).settings,
+          })
+        )
+        if (!nextCheck.ok) {
+          return NextResponse.json({ error: nextCheck.error }, { status: nextCheck.status })
+        }
       }
     } else if (
       session.role !== "super_admin" &&
@@ -196,7 +234,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       const examType = String(body.examType).trim().toUpperCase()
 
       const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
-      const isStandardExam = ["CUSTOM", "EXAM"].includes(examType)
+      const isStandardExam = ["CUSTOM", "EXAM", "DEPARTMENTAL"].includes(examType) || examType.startsWith("DEPARTMENTAL_")
       const isOtherExam = ["OTHER", "OTHER_EXAMS"].includes(examType)
 
       const hasCompAccess = allowedExamTypes.some((t) =>
@@ -225,6 +263,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     // Properly handle nested settings update with Date conversion
     const updateData = { ...body }
     delete updateData.createdBy
+    delete updateData.createdByName
+    delete updateData.createdByRole
     delete updateData.instituteId
     delete updateData.departmentId
     if (updateData.settings) {
@@ -254,6 +294,24 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       }))
     }
 
+    if (
+      updateData.totalMarks !== undefined ||
+      updateData.passMarks !== undefined ||
+      updateData.passingPercentage !== undefined ||
+      Array.isArray(updateData.sections)
+    ) {
+      const resolvedMarks = resolveExamMarksMetadata({
+        totalMarks: updateData.totalMarks ?? existingExam.totalMarks,
+        passMarks: updateData.passMarks,
+        passingPercentage: updateData.passingPercentage,
+        sections: Array.isArray(updateData.sections) ? updateData.sections : (existingExam as any).sections,
+      })
+      updateData.totalMarks = resolvedMarks.totalMarks
+      if (updateData.passMarks !== undefined || updateData.passingPercentage !== undefined) {
+        updateData.passMarks = resolvedMarks.passMarks
+      }
+    }
+
     const exam = await Exam.findByIdAndUpdate(id, updateData, { returnDocument: "after", runValidators: true })
     if (!exam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
     return NextResponse.json({ exam })
@@ -267,7 +325,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession(req)
   const canManageExams = session && (
-    ["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
+    ["admin", "institute", "super_admin", "coaching_institute", "department", "team_member"].includes(session.role) ||
     Boolean(session.instituteId)
   )
   if (!canManageExams) {
@@ -285,6 +343,17 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         String((existingExam as any).departmentId || "") !== String(session.departmentId)
       ) {
         return NextResponse.json({ error: "You can only delete exams created by your department." }, { status: 403 })
+      }
+    } else if (isTeamMemberSession(session)) {
+      if (
+        String(existingExam.instituteId || "") !== String(session.instituteId) ||
+        String(existingExam.createdBy || "") !== String(session.id)
+      ) {
+        return NextResponse.json({ error: "You can only delete exams created by you." }, { status: 403 })
+      }
+      const deleteCheck = await assertTeamCanAccessExamType(session, (existingExam as any).examType)
+      if (!deleteCheck.ok) {
+        return NextResponse.json({ error: deleteCheck.error }, { status: deleteCheck.status })
       }
     } else if (
       session.role !== "super_admin" &&

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useRef, KeyboardEvent } from "react"
+import { useState, useMemo, useRef, useEffect, KeyboardEvent } from "react"
 import {
   BookOpen,
   GraduationCap,
@@ -70,6 +70,21 @@ export function CompetitiveExamAIGenerator({
   const [selectedExam, setSelectedExam] = useState<ExamTarget>("NEET")
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel | "both">("12")
   const [selectedSubject, setSelectedSubject] = useState<CompetitiveSubject>("Physics")
+  const [allowedCompetitiveSubjects, setAllowedCompetitiveSubjects] = useState<CompetitiveSubject[]>([])
+
+  useEffect(() => {
+    if (!isOpen) return
+    fetch("/api/admin/institute-access", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || !Array.isArray(data.allowedCompetitiveSubjects)) return
+        const valid = data.allowedCompetitiveSubjects.filter((s: unknown): s is CompetitiveSubject =>
+          ["Physics", "Chemistry", "Mathematics", "Biology"].includes(String(s))
+        )
+        setAllowedCompetitiveSubjects(valid)
+      })
+      .catch(() => {})
+  }, [isOpen])
 
   // Custom Chapters & Topics
   const [selectedChapters, setSelectedChapters] = useState<string[]>([])
@@ -110,15 +125,40 @@ export function CompetitiveExamAIGenerator({
   // Inline edit state
   const [editingQuestion, setEditingQuestion] = useState<GeneratedCompetitiveQuestion | null>(null)
 
+  const availableExamTargets = useMemo(() => {
+    if (allowedCompetitiveSubjects.length === 0) return EXAM_TARGETS
+    const allowedSet = new Set(allowedCompetitiveSubjects)
+    const filtered = EXAM_TARGETS.filter((e) => e.subjects.some((s) => allowedSet.has(s)))
+    return filtered.length > 0 ? filtered : EXAM_TARGETS
+  }, [allowedCompetitiveSubjects])
+
   // Current Exam Metadata
   const currentExamMeta = useMemo(() => {
-    return EXAM_TARGETS.find((e) => e.id === selectedExam) || EXAM_TARGETS[0]
-  }, [selectedExam])
+    return availableExamTargets.find((e) => e.id === selectedExam) || availableExamTargets[0] || EXAM_TARGETS[0]
+  }, [availableExamTargets, selectedExam])
 
   // Available subjects for this exam
   const availableSubjects = useMemo(() => {
-    return currentExamMeta.subjects
-  }, [currentExamMeta])
+    if (allowedCompetitiveSubjects.length === 0) return currentExamMeta.subjects
+    const allowedSet = new Set(allowedCompetitiveSubjects)
+    return currentExamMeta.subjects.filter((s) => allowedSet.has(s))
+  }, [currentExamMeta, allowedCompetitiveSubjects])
+
+  useEffect(() => {
+    if (allowedCompetitiveSubjects.length === 0) return
+    const target = availableExamTargets.find((e) => e.id === selectedExam) || availableExamTargets[0]
+    if (target && target.id !== selectedExam) {
+      setSelectedExam(target.id)
+      const firstSub = target.subjects.find((s) => allowedCompetitiveSubjects.includes(s))
+      if (firstSub) setSelectedSubject(firstSub)
+      return
+    }
+    if (!availableSubjects.includes(selectedSubject) && availableSubjects.length > 0) {
+      setSelectedSubject(availableSubjects[0])
+      setSelectedChapters([])
+      setChapterSearch("")
+    }
+  }, [allowedCompetitiveSubjects, availableExamTargets, availableSubjects, selectedExam, selectedSubject])
 
   // Official curriculum chapters from database
   const availableChapters = useMemo(() => {
@@ -158,8 +198,14 @@ export function CompetitiveExamAIGenerator({
   const handleExamChange = (exam: ExamTarget) => {
     setSelectedExam(exam)
     const targetMeta = EXAM_TARGETS.find((e) => e.id === exam)
-    if (targetMeta && !targetMeta.subjects.includes(selectedSubject)) {
-      setSelectedSubject(targetMeta.subjects[0])
+    if (targetMeta) {
+      const permitted =
+        allowedCompetitiveSubjects.length > 0
+          ? targetMeta.subjects.filter((s) => allowedCompetitiveSubjects.includes(s))
+          : targetMeta.subjects
+      if (permitted.length > 0 && !permitted.includes(selectedSubject)) {
+        setSelectedSubject(permitted[0])
+      }
     }
     setSelectedChapters([])
     setChapterSearch("")
@@ -526,7 +572,7 @@ export function CompetitiveExamAIGenerator({
                   1. Select Target Competitive Exam
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {EXAM_TARGETS.map((exam) => {
+                  {availableExamTargets.map((exam) => {
                     const isSelected = selectedExam === exam.id
                     return (
                       <button

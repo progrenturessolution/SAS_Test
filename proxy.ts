@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { jwtVerify } from "jose"
-import { evaluateMaintenanceRequest } from "@/lib/maintenance"
 
 const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "progrentures-auth-secret-change-in-production"
@@ -11,20 +10,6 @@ const PUBLIC_ADMIN_PATHS = ["/admin/login", "/admin/register"]
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
-
-  // Full-site lockdown when maintenance mode is active: block all APIs (503) and redirect every page URL to /
-  const maintenanceDecision = evaluateMaintenanceRequest(pathname)
-  if (maintenanceDecision === "block_api") {
-    return NextResponse.json(
-      { error: "Platform is currently under scheduled maintenance. Please try again shortly." },
-      { status: 503, headers: { "Retry-After": "3600", "Cache-Control": "no-store" } }
-    )
-  }
-  if (maintenanceDecision === "redirect_home") {
-    const res = NextResponse.redirect(new URL("/", req.nextUrl.origin))
-    res.headers.set("Cache-Control", "no-store")
-    return res
-  }
 
   if (!pathname.startsWith("/admin")) return NextResponse.next()
 
@@ -54,9 +39,10 @@ export async function proxy(req: NextRequest) {
     const instituteId = typeof payload.instituteId === "string" ? payload.instituteId : ""
     const organizationType = payload.organizationType === "college" ? "college" : "coaching"
     const isDepartment = role === "department"
+    const isTeamMember = role === "team_member"
     const isSuperAdmin = !instituteId && (role === "super_admin" || role === "admin")
     const isInstitute = Boolean(
-      instituteId || role === "institute" || role === "coaching_institute" || isDepartment
+      instituteId || role === "institute" || role === "coaching_institute" || isDepartment || isTeamMember
     )
 
     if (!isSuperAdmin && !isInstitute) {
@@ -72,8 +58,16 @@ export async function proxy(req: NextRequest) {
       return NextResponse.redirect(loginUrl)
     }
 
-    // Department coordinators cannot access College-wide /admin/departments management
-    if (pathname.startsWith("/admin/departments") && (isDepartment || (!isSuperAdmin && organizationType !== "college"))) {
+    // Department coordinators cannot access College-wide /admin/departments or /admin/queries (Contact Support).
+    // Team Members belong strictly to coaching organizations and cannot manage departments, teams, settings, or support.
+    if (
+      (pathname.startsWith("/admin/departments") &&
+        (isDepartment || isTeamMember || (!isSuperAdmin && organizationType !== "college"))) ||
+      (pathname.startsWith("/admin/team") &&
+        (isDepartment || isTeamMember || (!isSuperAdmin && organizationType === "college"))) ||
+      (pathname.startsWith("/admin/queries") && (isDepartment || isTeamMember)) ||
+      (pathname.startsWith("/admin/settings") && isTeamMember)
+    ) {
       return NextResponse.redirect(new URL("/admin", req.nextUrl.origin))
     }
 
@@ -113,7 +107,5 @@ export async function proxy(req: NextRequest) {
 export default proxy
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|css|js|map)$).*)",
-  ],
+  matcher: ["/admin/:path*"],
 }

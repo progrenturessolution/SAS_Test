@@ -1,6 +1,8 @@
 import { SignJWT, jwtVerify } from "jose"
 import { cookies } from "next/headers"
 
+import type { TeamPermissions } from "@/lib/tenantScope"
+
 const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "progrentures-auth-secret-change-in-production"
 )
@@ -11,7 +13,7 @@ export interface AdminSession {
   id: string
   name: string
   email: string
-  role: "super_admin" | "admin" | "institute" | "department" | "student" | string
+  role: "super_admin" | "admin" | "institute" | "department" | "team_member" | "student" | string
   instituteId?: string
   instituteName?: string
   instituteCode?: string
@@ -19,6 +21,7 @@ export interface AdminSession {
   departmentId?: string
   departmentName?: string
   departmentCode?: string
+  teamPermissions?: TeamPermissions
 }
 
 export async function createSession(payload: AdminSession): Promise<string> {

@@ -4,7 +4,8 @@ import Attempt from "@/models/Attempt"
 import Exam from "@/models/Exam"
 import { getSession } from "@/lib/auth"
 import { evaluateObjectiveAnswer } from "@/lib/ai/questionEvaluation"
-import { isDepartmentSession } from "@/lib/tenantScope"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
+import { isDepartmentSession, isTeamMemberSession } from "@/lib/tenantScope"
 
 function normalizeOptionToken(val: string): string {
   return val
@@ -115,10 +116,14 @@ export async function GET(
     const session = await getSession(req)
     const canReview =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+      (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canReview) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    const teamCheck = await assertTeamFeaturePermission(session, "results")
+    if (!teamCheck.ok) {
+      return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
     }
 
     const { id } = await params
@@ -136,6 +141,9 @@ export async function GET(
       }
       if (isDepartmentSession(session) && exam?.departmentId?.toString?.() !== session.departmentId) {
         return NextResponse.json({ error: "Result does not belong to your department." }, { status: 403 })
+      }
+      if (isTeamMemberSession(session) && String(exam?.createdBy || "") !== String(session.id)) {
+        return NextResponse.json({ error: "Result does not belong to an exam you created." }, { status: 403 })
       }
     }
     
@@ -196,10 +204,14 @@ export async function PATCH(
     const session = await getSession(req)
     const canGrade =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+      (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canGrade) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    const teamCheck = await assertTeamFeaturePermission(session, "results")
+    if (!teamCheck.ok) {
+      return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
     }
 
     const { id } = await params
@@ -222,6 +234,9 @@ export async function PATCH(
       }
       if (isDepartmentSession(session) && examDoc?.departmentId?.toString?.() !== session.departmentId) {
         return NextResponse.json({ error: "Result does not belong to your department." }, { status: 403 })
+      }
+      if (isTeamMemberSession(session) && String(examDoc?.createdBy || "") !== String(session.id)) {
+        return NextResponse.json({ error: "Result does not belong to an exam you created." }, { status: 403 })
       }
     }
 

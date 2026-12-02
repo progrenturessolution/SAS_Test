@@ -10,6 +10,7 @@ import {
   shouldSendFollowUpAutoReply,
 } from "@/lib/supportAutoReply"
 import { emitSupportQueryUpdated } from "@/lib/supportSocketServer"
+import { isDepartmentSession, isTeamMemberSession } from "@/lib/tenantScope"
 
 // PATCH /api/admin/queries/[id] - Reply or mark as read
 export async function PATCH(
@@ -20,6 +21,12 @@ export async function PATCH(
     const session = await getSession(req)
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (session.role === "department" || isDepartmentSession(session) || isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Access restricted: Only the Organization Admin has access to Contact Support." },
+        { status: 403 }
+      )
     }
 
     const { id } = await context.params

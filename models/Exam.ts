@@ -106,6 +106,8 @@ export interface IExam extends Document {
     }
   }
   createdBy: string
+  createdByName?: string
+  createdByRole?: string
   instituteId?: mongoose.Types.ObjectId | string
   departmentId?: mongoose.Types.ObjectId | string
   sharedWith?: string[]
@@ -207,6 +209,8 @@ const ExamSchema = new Schema<IExam>(
       competitiveGenerator: { type: Schema.Types.Mixed },
     },
     createdBy: { type: String, required: true, index: true },
+    createdByName: { type: String, trim: true },
+    createdByRole: { type: String, trim: true },
     instituteId: { type: Schema.Types.ObjectId, ref: "Institute", index: true },
     departmentId: { type: Schema.Types.ObjectId, ref: "Department", index: true },
     sharedWith: [{ type: String }],

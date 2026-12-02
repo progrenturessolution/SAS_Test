@@ -5,7 +5,7 @@ import GlobalSettings from "@/models/GlobalSettings"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
-import { isDepartmentSession, normalizeOrganizationType } from "@/lib/tenantScope"
+import { isDepartmentSession, isTeamMemberSession, normalizeOrganizationType } from "@/lib/tenantScope"
 
 // GET /api/admin/settings
 export async function GET(req: Request) {
@@ -17,6 +17,12 @@ export async function GET(req: Request) {
     )
     if (!canReadSettings) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Only the Organization Admin can access organization settings." },
+        { status: 403 }
+      )
     }
 
     await connectDB()
@@ -116,6 +122,12 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Only the Organization Admin can modify organization settings." },
+        { status: 403 }
+      )
     }
 
     await connectDB()

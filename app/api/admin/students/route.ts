@@ -7,6 +7,7 @@ import Attempt from "@/models/Attempt"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import {
   buildScopedStudentQuery,
   isDepartmentSession,
@@ -18,10 +19,14 @@ export async function POST(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
     return NextResponse.json({ error: "Only an authorized administrator can add students." }, { status: 403 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "aspirants")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
 
   try {
@@ -212,10 +217,14 @@ export async function GET(req: Request) {
   const session = await getSession(req)
   const canViewStudents =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canViewStudents) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "aspirants")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error, students: [] }, { status: teamCheck.status })
   }
   try {
     await connectDB()
@@ -317,10 +326,14 @@ export async function PUT(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
     return NextResponse.json({ error: "Only an authorized administrator can edit students." }, { status: 403 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "aspirants")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
 
   try {
@@ -503,10 +516,14 @@ export async function DELETE(req: Request) {
   const session = await getSession(req)
   const canManage =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canManage) {
     return NextResponse.json({ error: "Only an authorized administrator can remove students." }, { status: 403 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "aspirants")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
 
   try {

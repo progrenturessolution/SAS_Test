@@ -38,7 +38,9 @@ function resolveSocketIdentity(payload) {
   const isSuperAdmin = !instituteId && (role === "super_admin" || role === "admin")
   const isInstitute = Boolean(
     instituteId &&
-      (role === "institute" || role === "coaching_institute" || role === "department" || role === "admin" || Boolean(instituteName))
+      role !== "department" &&
+      role !== "team_member" &&
+      (role === "institute" || role === "coaching_institute" || role === "admin" || Boolean(instituteName))
   )
 
   if (!isSuperAdmin && !isInstitute) return null

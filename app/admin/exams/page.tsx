@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
-import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Plus, Share2, GraduationCap, Lock, Layers, Search, X, FileText } from "lucide-react"
+import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Plus, Share2, GraduationCap, Lock, Layers, Search, X, FileText, UserCheck } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { ExamActionMenu } from "@/components/ExamActionMenu"
 import { toast } from "sonner"
@@ -13,6 +13,9 @@ interface Exam {
   title: string
   subject: string
   class?: string
+  createdBy?: string
+  createdByName?: string
+  createdByRole?: string
   sections: { questions: unknown[] }[]
   duration: number
   status: string
@@ -32,7 +35,9 @@ export default function ExamsListPage() {
   const [copiedPublic, setCopiedPublic] = useState<string | null>(null)
   const [filter, setFilter] = useState("all")
   const [sectionFilter, setSectionFilter] = useState<"all" | ExamSectionSource>("all")
+  const [creatorFilter, setCreatorFilter] = useState("all")
   const [search, setSearch] = useState("")
+  const [isTeamMember, setIsTeamMember] = useState(false)
   const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState(true)
   const [hasExamAccess, setHasExamAccess] = useState(true)
   const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState(true)
@@ -48,6 +53,7 @@ export default function ExamsListPage() {
     fetch("/api/admin/institute-access", { credentials: "include" })
       .then((r) => r.json())
       .then((d) => {
+        setIsTeamMember(Boolean(d.isTeamMember))
         setHasCompetitiveAccess(d.hasCompetitiveAccess !== false)
         setHasExamAccess(d.hasExamAccess !== false)
         setHasOtherExamsAccess(d.hasOtherExamsAccess !== false)
@@ -149,6 +155,16 @@ export default function ExamsListPage() {
     return counts
   }, [exams])
 
+  const teamCreators = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const e of exams) {
+      if (e.createdBy && e.createdByRole === "team_member" && e.createdByName) {
+        map.set(String(e.createdBy), e.createdByName)
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
+  }, [exams])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return exams.filter((e) => {
@@ -157,12 +173,17 @@ export default function ExamsListPage() {
       const source = getExamSectionSource(e)
       const matchSection = sectionFilter === "all" || source === sectionFilter
       if (!matchSection) return false
+      if (creatorFilter === "owner" && e.createdByRole === "team_member") return false
+      if (creatorFilter !== "all" && creatorFilter !== "owner" && String(e.createdBy || "") !== creatorFilter) {
+        return false
+      }
       if (!q) return true
 
       const titleMatch = e.title?.toLowerCase().includes(q)
       const subjectMatch = e.subject?.toLowerCase().includes(q)
       const classMatch = e.class?.toLowerCase().includes(q)
       const examTypeMatch = e.examType?.toLowerCase().includes(q)
+      const creatorMatch = e.createdByName?.toLowerCase().includes(q)
       const sectionLabelMatch = getExamSectionLabel(e).toLowerCase().includes(q)
       const statusMatch = e.status?.toLowerCase().includes(q)
       const createdMatch = e.createdAt
@@ -172,9 +193,18 @@ export default function ExamsListPage() {
             .includes(q)
         : false
 
-      return Boolean(titleMatch || subjectMatch || classMatch || examTypeMatch || sectionLabelMatch || statusMatch || createdMatch)
+      return Boolean(
+        titleMatch ||
+          subjectMatch ||
+          classMatch ||
+          examTypeMatch ||
+          creatorMatch ||
+          sectionLabelMatch ||
+          statusMatch ||
+          createdMatch
+      )
     })
-  }, [exams, filter, sectionFilter, search])
+  }, [exams, filter, sectionFilter, creatorFilter, search])
 
   const sectionBadgeClass = (source: ExamSectionSource) => {
     if (source === "departmental") return "bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -210,6 +240,20 @@ export default function ExamsListPage() {
               >
                 <Plus size={16} /> Create Exam
               </Link>
+            ) : !quotaReached && isTeamMember && hasCompetitiveAccess ? (
+              <Link
+                href="/admin/ai-generator"
+                className="flex items-center gap-2 px-3.5 py-2 bg-[#324158] hover:bg-[#253244] text-white rounded-lg text-sm font-medium shadow-sm transition-colors cursor-pointer"
+              >
+                <Plus size={16} /> Create Entrance Exam
+              </Link>
+            ) : !quotaReached && isTeamMember && hasOtherExamsAccess ? (
+              <Link
+                href="/admin/other-exams"
+                className="flex items-center gap-2 px-3.5 py-2 bg-[#324158] hover:bg-[#253244] text-white rounded-lg text-sm font-medium shadow-sm transition-colors cursor-pointer"
+              >
+                <Plus size={16} /> Create Other Exam
+              </Link>
             ) : (
               <button
                 type="button"
@@ -226,7 +270,7 @@ export default function ExamsListPage() {
                 <span>Create Exam</span>
               </button>
             )}
-            {(quotaReached || !hasExamAccess) && (
+            {(quotaReached || (!hasExamAccess && !(isTeamMember && (hasCompetitiveAccess || hasOtherExamsAccess)))) && (
               <div className="pointer-events-none absolute right-0 top-full mt-2 z-50 hidden group-hover:flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#1E293B] px-3 py-1.5 text-xs text-white shadow-xl border border-gray-700 animate-in fade-in duration-150">
                 <Lock size={12} className="text-amber-400 shrink-0" />
                 <span>
@@ -295,13 +339,14 @@ export default function ExamsListPage() {
                 {f}
               </button>
             ))}
-            {(search || filter !== "all" || sectionFilter !== "all") && (
+            {(search || filter !== "all" || sectionFilter !== "all" || creatorFilter !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch("")
                   setFilter("all")
                   setSectionFilter("all")
+                  setCreatorFilter("all")
                 }}
                 className="px-2.5 py-1.5 rounded-full text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
                 title="Reset all filters and search"
@@ -319,48 +364,71 @@ export default function ExamsListPage() {
         </div>
 
         {/* Section / Source Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mr-1">
-            Created In:
-          </span>
-          {(
-            [
-              { id: "all", label: "All Sections", count: sectionCounts.all },
-              { id: "exam", label: "Exam Section", count: sectionCounts.exam },
-              ...(sectionCounts.departmental > 0
-                ? [{ id: "departmental" as const, label: "Departmental Exams", count: sectionCounts.departmental }]
-                : []),
-              ...(hasCompetitiveAccess
-                ? [{ id: "entrance" as const, label: "Entrance Exam", count: sectionCounts.entrance }]
-                : []),
-              ...(hasOtherExamsAccess
-                ? [{ id: "other" as const, label: "Other Exams", count: sectionCounts.other }]
-                : []),
-            ] as const
-          ).map((sec) => {
-            const active = sectionFilter === sec.id
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                onClick={() => setSectionFilter(sec.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
-                  active
-                    ? "bg-[#324158] text-white border-[#324158] shadow-xs"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                <span>{sec.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mr-1">
+              Created In:
+            </span>
+            {(
+              [
+                { id: "all", label: "All Sections", count: sectionCounts.all },
+                ...(hasExamAccess || sectionCounts.exam > 0
+                  ? [{ id: "exam" as const, label: "Exam Section", count: sectionCounts.exam }]
+                  : []),
+                ...(sectionCounts.departmental > 0
+                  ? [{ id: "departmental" as const, label: "Departmental Exams", count: sectionCounts.departmental }]
+                  : []),
+                ...(hasCompetitiveAccess
+                  ? [{ id: "entrance" as const, label: "Entrance Exam", count: sectionCounts.entrance }]
+                  : []),
+                ...(hasOtherExamsAccess
+                  ? [{ id: "other" as const, label: "Other Exams", count: sectionCounts.other }]
+                  : []),
+              ] as const
+            ).map((sec) => {
+              const active = sectionFilter === sec.id
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => setSectionFilter(sec.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
+                    active
+                      ? "bg-[#324158] text-white border-[#324158] shadow-xs"
+                      : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                   }`}
                 >
-                  {sec.count}
-                </span>
-              </button>
-            )
-          })}
+                  <span>{sec.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {sec.count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {!isTeamMember && teamCreators.length > 0 && (
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
+              <UserCheck size={14} className="text-amber-600 shrink-0" />
+              <select
+                value={creatorFilter}
+                onChange={(e) => setCreatorFilter(e.target.value)}
+                className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer pr-1"
+              >
+                <option value="all">All Creators</option>
+                <option value="owner">Organization Admin</option>
+                {teamCreators.map((creator) => (
+                  <option key={creator.id} value={creator.id}>
+                    By {creator.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
@@ -388,13 +456,14 @@ export default function ExamsListPage() {
                       ? `No exams with status "${filter}".`
                       : "Create your first examination to get started."}
                   </p>
-                  {(search || filter !== "all" || sectionFilter !== "all") && (
+                  {(search || filter !== "all" || sectionFilter !== "all" || creatorFilter !== "all") && (
                     <button
                       type="button"
                       onClick={() => {
                         setSearch("")
                         setFilter("all")
                         setSectionFilter("all")
+                        setCreatorFilter("all")
                       }}
                       className="mt-1 text-xs text-primary font-semibold hover:underline cursor-pointer"
                     >
@@ -412,6 +481,12 @@ export default function ExamsListPage() {
                           <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${sectionBadgeClass(getExamSectionSource(exam))}`}>
                             {getExamSectionLabel(exam)}
                           </span>
+                          {exam.createdByRole === "team_member" && exam.createdByName && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                              <UserCheck size={10} className="text-amber-600 shrink-0" />
+                              By {exam.createdByName}
+                            </span>
+                          )}
                           <span className="text-[11px] font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
                             {exam.subject}
                           </span>
@@ -532,13 +607,14 @@ export default function ExamsListPage() {
                               ? `No exams with status "${filter}".`
                               : "Create your first examination to get started."}
                           </p>
-                          {(search || filter !== "all" || sectionFilter !== "all") && (
+                          {(search || filter !== "all" || sectionFilter !== "all" || creatorFilter !== "all") && (
                             <button
                               type="button"
                               onClick={() => {
                                 setSearch("")
                                 setFilter("all")
                                 setSectionFilter("all")
+                                setCreatorFilter("all")
                               }}
                               className="mt-1 text-xs text-primary font-semibold hover:underline cursor-pointer"
                             >
@@ -557,6 +633,12 @@ export default function ExamsListPage() {
                           <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold ${sectionBadgeClass(getExamSectionSource(exam))}`}>
                             {getExamSectionLabel(exam)}
                           </span>
+                          {exam.createdByRole === "team_member" && exam.createdByName && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                              <UserCheck size={10} className="text-amber-600 shrink-0" />
+                              By {exam.createdByName}
+                            </span>
+                          )}
                           {exam.class && <span className="text-xs text-gray-400">{exam.class}</span>}
                         </div>
                       </td>

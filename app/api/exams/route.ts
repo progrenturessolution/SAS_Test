@@ -1,15 +1,21 @@
 import { NextResponse } from "next/server"
+import mongoose from "mongoose"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Exam from "@/models/Exam"
 import Department from "@/models/Department"
+import User from "@/models/User"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
+import { resolveExamMarksMetadata } from "@/lib/examEditHelper"
+import { assertTeamCanAccessExamType, resolveTeamMemberActor } from "@/lib/teamAuth"
 import { formatDateDDMMYYYY } from "@/lib/utils"
 import {
   buildScopedExamQuery,
   canManageExamsSession,
+  extractEntranceSubjectsFromExamPayload,
   isDepartmentSession,
   isOrganizationAdminSession,
+  isTeamMemberSession,
   normalizeOrganizationType,
 } from "@/lib/tenantScope"
 
@@ -18,36 +24,59 @@ export async function GET(req: Request) {
   try {
     await connectDB()
     const session = await getSession(req)
+    if (isTeamMemberSession(session)) {
+      const actor = await resolveTeamMemberActor(session)
+      if (!actor.ok) {
+        return NextResponse.json({ error: actor.error }, { status: actor.status })
+      }
+    }
+
     const { searchParams } = new URL(req.url)
     const status = searchParams.get("status")
     const departmentFilter = searchParams.get("departmentId")
+    const creatorFilter = searchParams.get("createdBy")
 
     let query: any = status ? { status } : {}
     if (session && (isOrganizationAdminSession(session) || session.role === "super_admin" || session.role === "admin")) {
-      const scoped = buildScopedExamQuery(session, { filterDepartmentId: departmentFilter })
+      const scoped = buildScopedExamQuery(session, {
+        filterDepartmentId: departmentFilter,
+        filterCreatorId: creatorFilter,
+      })
       query = Object.keys(scoped).length > 0 ? { ...query, ...scoped } : query
     }
 
     const exams = (await Exam.find(
       query,
-      "title examType subject class duration status createdAt departmentId settings.showResults settings.resultsPublished sections.name sections.title sections.questions._id sections.questions.title"
+      "title examType subject class duration status createdAt createdBy createdByName createdByRole departmentId settings.showResults settings.resultsPublished sections.name sections.title sections.questions._id sections.questions.title"
     )
       .sort({ createdAt: -1 })
       .lean()) as any[]
 
     const deptIds = Array.from(new Set(exams.map((e) => (e.departmentId ? String(e.departmentId) : "")).filter(Boolean)))
-    const deptDocs =
-      deptIds.length > 0
-        ? await Department.find({ _id: { $in: deptIds } }, "name code").lean()
-        : []
+    const creatorIds = Array.from(
+      new Set(
+        exams
+          .map((e) => (e.createdBy ? String(e.createdBy) : ""))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    )
+
+    const [deptDocs, creatorDocs] = await Promise.all([
+      deptIds.length > 0 ? Department.find({ _id: { $in: deptIds } }, "name code").lean() : Promise.resolve([]),
+      creatorIds.length > 0 ? User.find({ _id: { $in: creatorIds } }, "name role designation").lean() : Promise.resolve([]),
+    ])
     const deptMap = Object.fromEntries(deptDocs.map((d: any) => [String(d._id), d]))
+    const creatorMap = Object.fromEntries(creatorDocs.map((u: any) => [String(u._id), u]))
 
     return NextResponse.json({
       exams: exams.map((e) => {
         const dId = e.departmentId ? String(e.departmentId) : ""
         const dept = dId ? deptMap[dId] : null
+        const creator = e.createdBy ? creatorMap[String(e.createdBy)] : null
         return {
           ...e,
+          createdByName: e.createdByName || creator?.name || undefined,
+          createdByRole: e.createdByRole || creator?.role || undefined,
           departmentId: dId || undefined,
           departmentName: dept?.name || undefined,
           departmentCode: dept?.code || undefined,
@@ -63,7 +92,7 @@ export async function GET(req: Request) {
 // POST /api/exams
 export async function POST(req: Request) {
   const session = await getSession(req)
-  if (!session || !canManageExamsSession(session)) {
+  if (!session || (!isTeamMemberSession(session) && !canManageExamsSession(session))) {
     return NextResponse.json(
       {
         error:
@@ -77,6 +106,14 @@ export async function POST(req: Request) {
   try {
     await connectDB()
     const body = await req.json()
+    const teamAccess = await assertTeamCanAccessExamType(
+      session,
+      body?.examType,
+      extractEntranceSubjectsFromExamPayload(body)
+    )
+    if (!teamAccess.ok) {
+      return NextResponse.json({ error: teamAccess.error }, { status: teamAccess.status })
+    }
 
     // Institute Limit Enforcement
     let targetInstituteId = session.instituteId
@@ -228,6 +265,15 @@ export async function POST(req: Request) {
       }
     }
 
+    const resolvedMarks = resolveExamMarksMetadata({
+      totalMarks: examData.totalMarks,
+      passMarks: examData.passMarks,
+      passingPercentage: examData.passingPercentage,
+      sections: examData.sections,
+    })
+    examData.totalMarks = resolvedMarks.totalMarks
+    examData.passMarks = resolvedMarks.passMarks
+
     if (!examData.instructions || !Array.isArray(examData.instructions) || examData.instructions.length === 0) {
       examData.instructions = [
         "Read all questions carefully before answering.",
@@ -251,9 +297,14 @@ export async function POST(req: Request) {
     }
 
     delete examData.departmentId
+    delete examData.createdBy
+    delete examData.createdByName
+    delete examData.createdByRole
     const exam = await Exam.create({
       ...examData,
       createdBy: session.id,
+      createdByName: teamAccess.actorName || session.name,
+      createdByRole: teamAccess.actorRole || session.role,
       instituteId: targetInstituteId || undefined,
       departmentId: isDepartmentSession(session) ? session.departmentId : undefined,
     })

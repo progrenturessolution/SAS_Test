@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import { getGeminiApiKeys } from "@/lib/gemini"
 import {
   CanonicalFormat,
@@ -112,10 +113,14 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     if (
       !session ||
-      (!["admin", "institute", "coaching_institute", "department", "super_admin"].includes(session.role) &&
+      (!["admin", "institute", "coaching_institute", "department", "team_member", "super_admin"].includes(session.role) &&
         !session.instituteId)
     ) {
       return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
+    }
+    const teamCheck = await assertTeamFeaturePermission(session, "any_exam")
+    if (!teamCheck.ok) {
+      return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
     }
 
     const body = await req.json()

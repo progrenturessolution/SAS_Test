@@ -5,6 +5,7 @@ import Attempt from "@/models/Attempt"
 import Exam from "@/models/Exam"
 import Department from "@/models/Department"
 import User from "@/models/User"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import { buildScopedExamQuery, isSuperAdminSession } from "@/lib/tenantScope"
 
 // GET /api/admin/results
@@ -12,10 +13,14 @@ export async function GET(req: Request) {
   const session = await getSession(req)
   const canViewResults =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canViewResults) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const teamCheck = await assertTeamFeaturePermission(session, "results")
+  if (!teamCheck.ok) {
+    return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
   }
   try {
     await connectDB()

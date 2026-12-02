@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, ShieldAlert, ExternalLink, User, FileDown, Loader2 } from "lucide-react"
+import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, ShieldAlert, ExternalLink, User, FileDown, Loader2, Lock, ArrowLeft } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { Toaster } from "@/components/ui/toaster"
 import { ResultActionMenu } from "@/components/ResultActionMenu"
@@ -59,6 +59,7 @@ function ResultsPageInner() {
   const [extractingPdf, setExtractingPdf] = useState(false)
   const [pdfModalOpen, setPdfModalOpen] = useState(false)
   const [exportResults, setExportResults] = useState<Result[]>([])
+  const [hasResultsAccess, setHasResultsAccess] = useState<boolean | null>(null)
 
   useEffect(() => {
     setDepartmentFilter(departmentIdParam)
@@ -86,6 +87,8 @@ function ResultsPageInner() {
         if (d.instituteCode) setOrganizationCode(d.instituteCode)
         if (d.logo) setOrganizationLogo(d.logo)
         if (d.themeColor) setThemeColor(d.themeColor)
+        if (d.departmentId) setDepartmentLabel("")
+        setHasResultsAccess(d.hasResultsAccess !== false)
         if (d.isDepartment && d.departmentName) {
           setDepartmentLabel(d.departmentCode ? `${d.departmentName} (${d.departmentCode})` : d.departmentName)
         }
@@ -96,7 +99,9 @@ function ResultsPageInner() {
             .catch(() => {})
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        setHasResultsAccess(true)
+      })
   }, [])
 
   useEffect(() => {
@@ -207,6 +212,28 @@ function ResultsPageInner() {
     : 0
 
   const passed = filteredResults.filter((r) => r.passed).length
+
+  if (hasResultsAccess === false) {
+    return (
+      <div className="p-6 sm:p-10 max-w-xl mx-auto">
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-sm space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+            <Lock size={24} />
+          </div>
+          <h2 className="text-xl font-bold text-[#324158]">Access Restricted</h2>
+          <p className="text-sm text-slate-500">
+            Results access is not enabled for your account. Please contact your Organization Administrator.
+          </p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2D3A4A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors"
+          >
+            <ArrowLeft size={16} /> Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">

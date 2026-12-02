@@ -6,11 +6,13 @@ import Attempt from "@/models/Attempt"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
+import { resolveTeamMemberActor } from "@/lib/teamAuth"
 import {
   buildScopedExamQuery,
   buildScopedStudentQuery,
   isDepartmentSession,
   isSuperAdminSession,
+  isTeamMemberSession,
   normalizeOrganizationType,
 } from "@/lib/tenantScope"
 
@@ -19,13 +21,21 @@ export async function GET(req: Request) {
   const session = await getSession(req)
   const canViewStats =
     session &&
-    (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+    (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
       Boolean(session.instituteId))
   if (!canViewStats) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   try {
     await connectDB()
+    let teamCanReadAspirants = true
+    if (isTeamMemberSession(session)) {
+      const actor = await resolveTeamMemberActor(session)
+      if (!actor.ok) {
+        return NextResponse.json({ error: actor.error }, { status: actor.status })
+      }
+      teamCanReadAspirants = Boolean(actor.teamPermissions?.aspirantsAccess)
+    }
 
     const thisMonth = new Date()
     thisMonth.setDate(1)
@@ -63,8 +73,9 @@ export async function GET(req: Request) {
       })
     }
 
-    // Case 2: Coaching Institute / College Admin / Department Coordinator
+    // Case 2: Coaching Institute / Organization Team Member / College Admin / Department Coordinator
     const isDept = isDepartmentSession(session)
+    const isTeamMember = isTeamMemberSession(session)
     const examScopeQuery = buildScopedExamQuery(session)
     const studentScopeQuery = buildScopedStudentQuery(session)
 
@@ -75,7 +86,7 @@ export async function GET(req: Request) {
             .lean()
         : Promise.resolve(null),
       Exam.find(examScopeQuery, "_id status createdAt departmentId sections.questions._id").lean(),
-      User.countDocuments(studentScopeQuery),
+      teamCanReadAspirants ? User.countDocuments(studentScopeQuery) : Promise.resolve(0),
       isDept && session.departmentId
         ? Department.findById(session.departmentId).select("name code status limits").lean()
         : Promise.resolve(null),
@@ -134,6 +145,7 @@ export async function GET(req: Request) {
       organizationType,
       isCollegeAdmin,
       isDepartment: isDept,
+      isTeamMember,
       department: departmentDoc
         ? {
             id: String((departmentDoc as any)._id),

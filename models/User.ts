@@ -1,45 +1,76 @@
 import mongoose, { Schema, Document } from "mongoose"
 import bcrypt from "bcryptjs"
 
+export interface ITeamPermissions {
+  examAccess: boolean
+  competitiveAccess: boolean
+  competitiveSubjects?: string[]
+  otherExamsAccess: boolean
+  aspirantsAccess: boolean
+  resultsAccess: boolean
+}
+
 export interface IUser extends Document {
   name: string
   email: string
   password: string
-  role: "super_admin" | "admin" | "institute" | "department" | "student"
+  role: "super_admin" | "admin" | "institute" | "department" | "team_member" | "student"
   rollNumber?: string
   instituteId?: mongoose.Types.ObjectId
   departmentId?: mongoose.Types.ObjectId
+  designation?: string
   phone?: string
   batch?: string
   totalFees?: number
   completedFees?: number
   pendingFees?: number
-  status?: "active" | "deactivated"
+  status?: "active" | "deactivated" | "suspended"
   isActive?: boolean
   deactivationReason?: string
   examPassword?: string
+  teamPassword?: string
+  teamPermissions?: ITeamPermissions
   createdAt: Date
   comparePassword(password: string): Promise<boolean>
 }
+
+const TeamPermissionsSchema = new Schema<ITeamPermissions>(
+  {
+    examAccess: { type: Boolean, default: false },
+    competitiveAccess: { type: Boolean, default: false },
+    competitiveSubjects: { type: [String], default: [] },
+    otherExamsAccess: { type: Boolean, default: false },
+    aspirantsAccess: { type: Boolean, default: false },
+    resultsAccess: { type: Boolean, default: false },
+  },
+  { _id: false }
+)
 
 const UserSchema = new Schema<IUser>(
   {
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, required: true },
-    role: { type: String, enum: ["super_admin", "admin", "institute", "department", "student"], default: "institute" },
+    role: {
+      type: String,
+      enum: ["super_admin", "admin", "institute", "department", "team_member", "student"],
+      default: "institute",
+    },
     rollNumber: { type: String, trim: true },
     instituteId: { type: Schema.Types.ObjectId, ref: "Institute" },
     departmentId: { type: Schema.Types.ObjectId, ref: "Department" },
+    designation: { type: String, trim: true, default: "" },
     phone: { type: String, trim: true, default: "" },
     batch: { type: String, trim: true, default: "" },
     totalFees: { type: Number, default: 0 },
     completedFees: { type: Number, default: 0 },
     pendingFees: { type: Number, default: 0 },
-    status: { type: String, enum: ["active", "deactivated"], default: "active" },
+    status: { type: String, enum: ["active", "deactivated", "suspended"], default: "active" },
     isActive: { type: Boolean, default: true },
     deactivationReason: { type: String, default: "", trim: true },
     examPassword: { type: String, default: "", trim: true },
+    teamPassword: { type: String, default: "", trim: true },
+    teamPermissions: { type: TeamPermissionsSchema, default: undefined },
   },
   { timestamps: true, strict: false }
 )
@@ -64,7 +95,21 @@ UserSchema.methods.comparePassword = async function (password: string): Promise<
 // In Next.js dev mode, invalidate cached model if it lacks the latest schema fields
 if (mongoose.models.User) {
   const paths = (mongoose.models.User as any).schema?.paths || {}
-  if (!paths.totalFees || !paths.phone || !paths.batch || !paths.status || !paths.deactivationReason || !paths.examPassword || !paths.departmentId) {
+  const statusEnum = paths.status?.enumValues || []
+  if (
+    !paths.totalFees ||
+    !paths.phone ||
+    !paths.batch ||
+    !paths.status ||
+    !paths.deactivationReason ||
+    !paths.examPassword ||
+    !paths.departmentId ||
+    !paths.teamPermissions ||
+    !paths.teamPermissions?.schema?.paths?.competitiveSubjects ||
+    !paths.designation ||
+    !paths.teamPassword ||
+    !statusEnum.includes("suspended")
+  ) {
     delete (mongoose.models as any).User
   }
 }

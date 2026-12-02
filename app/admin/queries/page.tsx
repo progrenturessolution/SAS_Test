@@ -1,7 +1,8 @@
 "use client"
 
+import Link from "next/link"
 import { useState, useEffect, useMemo, useRef } from "react"
-import { ShieldCheck, User } from "lucide-react"
+import { Lock, ShieldCheck, User } from "lucide-react"
 import { toast } from "sonner"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import {
@@ -155,6 +156,7 @@ export default function AdminQueriesPage() {
   const [queries, setQueries] = useState<QueryItem[]>([])
   const [isSuperAdmin, setIsSuperAdmin] = useState(true)
   const [currentInstitute, setCurrentInstitute] = useState<any>(null)
+  const [accessRestricted, setAccessRestricted] = useState(false)
   const [loading, setLoading] = useState(true)
   const [themeColor, setThemeColor] = useState<string>("#2D3A4A")
   const [search, setSearch] = useState("")
@@ -251,6 +253,11 @@ export default function AdminQueriesPage() {
     try {
       if (!isBackground) setLoading(true)
       const res = await fetch("/api/admin/queries", { credentials: "include" })
+      if (res.status === 403) {
+        setAccessRestricted(true)
+        setQueries([])
+        return
+      }
       const data = await res.json()
       if (data.success) {
         const fetchedQueries: QueryItem[] = data.queries || []
@@ -329,7 +336,7 @@ export default function AdminQueriesPage() {
     stopTyping,
     emitSyncNudge,
   } = useSupportSocket({
-    enabled: true,
+    enabled: !accessRestricted,
     onQueryCreated: handleRealtimeQueryPayload,
     onQueryUpdated: handleRealtimeQueryPayload,
     onSyncNudge: () => {
@@ -351,10 +358,11 @@ export default function AdminQueriesPage() {
 
   // Keep lightweight safety sync in case a proxy strips WebSockets (relaxes to 60s when Socket.IO is connected)
   useEffect(() => {
+    if (accessRestricted) return
     const pollMs = connectionState === "connected" ? 60000 : 12000
     const interval = setInterval(() => fetchQueries(true), pollMs)
     return () => clearInterval(interval)
-  }, [connectionState])
+  }, [connectionState, accessRestricted])
 
   useEffect(() => {
     fetch("/api/admin/institute-access", { credentials: "include" })
@@ -715,6 +723,28 @@ export default function AdminQueriesPage() {
       date.getFullYear() === today.getFullYear()
     if (isToday) return "Today"
     return date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })
+  }
+
+  if (accessRestricted) {
+    return (
+      <div className="p-6">
+        <div className="mx-auto max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
+          <Lock className="mx-auto h-8 w-8 text-amber-600" />
+          <h1 className="text-base font-bold text-amber-950">
+            Contact Support Restricted
+          </h1>
+          <p className="text-xs text-amber-800">
+            Only your College Administrator has access to Contact Support &amp; Platform Requests.
+          </p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#324158] px-4 py-2 text-xs font-semibold text-white"
+          >
+            Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (

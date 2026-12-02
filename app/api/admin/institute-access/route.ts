@@ -4,10 +4,13 @@ import connectDB from "@/lib/mongodb"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import Exam from "@/models/Exam"
+import User from "@/models/User"
 import {
   buildScopedExamQuery,
   isDepartmentSession,
+  isTeamMemberSession,
   normalizeOrganizationType,
+  normalizeTeamPermissions,
   resolveTenantFeatureAccess,
 } from "@/lib/tenantScope"
 
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
     const session = await getSession(req)
     const canReadAccess =
       session &&
-      (["admin", "institute", "super_admin", "coaching_institute", "department"].includes(session.role) ||
+      (["admin", "institute", "super_admin", "coaching_institute", "department", "team_member"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canReadAccess) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -54,11 +57,14 @@ export async function GET(req: Request) {
         organizationType: "coaching",
         isDepartment: false,
         isCollegeAdmin: false,
+        isTeamMember: false,
         validUntil: null,
         isExpired: false,
         status: "active",
         hasDepartmentsAccess: false,
+        hasTeamAccess: false,
         hasCompetitiveAccess: true,
+        allowedCompetitiveSubjects: [],
         hasExamAccess: true,
         hasOtherExamsAccess: true,
         hasDepartmentalExamsAccess: false,
@@ -86,6 +92,7 @@ export async function GET(req: Request) {
 
     const organizationType = normalizeOrganizationType(institute.organizationType)
     const isDepartment = isDepartmentSession(session)
+    const isTeamMember = isTeamMemberSession(session)
 
     let departmentDoc: any = null
     if (isDepartment && session.departmentId) {
@@ -94,6 +101,22 @@ export async function GET(req: Request) {
         .lean()
       if (!departmentDoc || departmentDoc.status === "suspended") {
         return NextResponse.json({ error: "Department account suspended or unavailable." }, { status: 403 })
+      }
+    }
+
+    let memberDoc: any = null
+    if (isTeamMember) {
+      memberDoc = await User.findById(session.id)
+        .select("name role status instituteId teamPermissions")
+        .lean()
+      if (
+        !memberDoc ||
+        memberDoc.role !== "team_member" ||
+        memberDoc.status === "suspended" ||
+        memberDoc.status === "deactivated" ||
+        String(memberDoc.instituteId || "") !== String(session.instituteId || "")
+      ) {
+        return NextResponse.json({ error: "Team member account suspended or unavailable." }, { status: 403 })
       }
     }
 
@@ -111,6 +134,7 @@ export async function GET(req: Request) {
       departmentId: session.departmentId,
       isExpired,
       rawExamTypes,
+      teamPermissions: memberDoc ? memberDoc.teamPermissions : session.teamPermissions,
       features: institute.limits?.features,
     })
 
@@ -164,21 +188,28 @@ export async function GET(req: Request) {
       organizationType,
       isDepartment: resolved.isDepartment,
       isCollegeAdmin: resolved.isCollegeAdmin,
+      isTeamMember: resolved.isTeamMember,
       departmentId: departmentDoc ? String(departmentDoc._id) : session.departmentId,
       departmentName: departmentDoc?.name || session.departmentName,
       departmentCode: departmentDoc?.code || session.departmentCode,
+      teamPermissions: resolved.isTeamMember
+        ? normalizeTeamPermissions(memberDoc?.teamPermissions ?? session.teamPermissions)
+        : undefined,
       logo: institute.logo || null,
       themeColor: institute.themeColor || "#2D3A4A",
       validUntil: institute.validUntil ? new Date(institute.validUntil).toISOString() : null,
       isExpired,
       status: institute.status || "active",
       hasDepartmentsAccess: resolved.hasDepartmentsAccess,
+      hasTeamAccess: resolved.hasTeamAccess,
       hasCompetitiveAccess: resolved.hasCompetitiveAccess,
+      allowedCompetitiveSubjects: resolved.allowedCompetitiveSubjects,
       hasExamAccess: resolved.hasExamAccess,
       hasOtherExamsAccess: resolved.hasOtherExamsAccess,
       hasDepartmentalExamsAccess: resolved.hasDepartmentalExamsAccess,
       hasAspirantsAccess: resolved.hasAspirantsAccess,
       hasResultsAccess: resolved.hasResultsAccess,
+      hasSupportAccess: resolved.hasSupportAccess,
       canEditLogo,
       canEditThemeColor,
       maxExams: effectiveMaxExams,

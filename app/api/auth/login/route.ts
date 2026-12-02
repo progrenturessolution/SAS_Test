@@ -4,7 +4,7 @@ import User from "@/models/User"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import { createSession, COOKIE_NAME, COOKIE_MAX_AGE } from "@/lib/auth"
-import { normalizeOrganizationType } from "@/lib/tenantScope"
+import { normalizeOrganizationType, normalizeTeamPermissions } from "@/lib/tenantScope"
 import { formatDateDDMMYYYY } from "@/lib/utils"
 
 export async function POST(req: Request) {
@@ -18,8 +18,8 @@ export async function POST(req: Request) {
 
     const user = await User.findOne({
       email: email.toLowerCase().trim(),
-      role: { $in: ["super_admin", "admin", "institute", "coaching_institute", "department"] },
-    }).select("name email password role instituteId departmentId")
+      role: { $in: ["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"] },
+    }).select("name email password role instituteId departmentId status teamPermissions")
     if (!user) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
     }
@@ -30,7 +30,10 @@ export async function POST(req: Request) {
     }
 
     const isDepartmentUser = user.role === "department" || Boolean(user.departmentId)
-    const isInstituteAccount = Boolean(user.instituteId || user.role === "institute" || isDepartmentUser)
+    const isTeamMember = user.role === "team_member"
+    const isInstituteAccount = Boolean(
+      user.instituteId || user.role === "institute" || isDepartmentUser || isTeamMember
+    )
 
     if (portalType === "admin" && isInstituteAccount) {
       return NextResponse.json(
@@ -61,9 +64,16 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error: isInstituteAccount
-            ? "This is a College / Organization Admin account. Please use the Organization / College Login tab."
+            ? "This is a College / Organization account. Please use the Organization / College Login tab."
             : "This is a Super Admin account. Please use the Admin Login portal.",
         },
+        { status: 403 }
+      )
+    }
+
+    if (isTeamMember && (user.status === "suspended" || user.status === "deactivated")) {
+      return NextResponse.json(
+        { error: "Your team member account has been suspended by the Organization administrator." },
         { status: 403 }
       )
     }
@@ -124,15 +134,26 @@ export async function POST(req: Request) {
       }
     }
 
+    const organizationType = instituteData
+      ? normalizeOrganizationType(instituteData.organizationType)
+      : undefined
+
+    if (isTeamMember && organizationType === "college") {
+      return NextResponse.json(
+        { error: "Team member login is only available for coaching organizations." },
+        { status: 403 }
+      )
+    }
+
     const effectiveRole = isDepartmentUser
       ? "department"
+      : isTeamMember
+      ? "team_member"
       : isInstituteAccount
       ? "institute"
       : "super_admin"
 
-    const organizationType = instituteData
-      ? normalizeOrganizationType(instituteData.organizationType)
-      : undefined
+    const teamPermissions = isTeamMember ? normalizeTeamPermissions(user.teamPermissions) : undefined
 
     const token = await createSession({
       id: user._id.toString(),
@@ -146,6 +167,7 @@ export async function POST(req: Request) {
       departmentId: departmentData ? String(departmentData._id) : undefined,
       departmentName: departmentData?.name,
       departmentCode: departmentData?.code,
+      teamPermissions,
     })
 
     const cookieOptions = {
@@ -166,6 +188,7 @@ export async function POST(req: Request) {
       organizationType,
       departmentName: departmentData?.name,
       departmentCode: departmentData?.code,
+      teamPermissions,
     })
 
     response.cookies.set(COOKIE_NAME, token, cookieOptions)

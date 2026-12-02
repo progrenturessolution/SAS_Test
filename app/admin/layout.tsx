@@ -50,6 +50,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     session.role === "institute" ||
     session.role === "coaching_institute" ||
     session.role === "department" ||
+    session.role === "team_member" ||
     session.instituteName
   )
 

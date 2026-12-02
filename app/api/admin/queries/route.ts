@@ -13,6 +13,7 @@ import {
   emitSupportAutoReplyUpdated,
   emitSupportQueryCreated,
 } from "@/lib/supportSocketServer"
+import { isDepartmentSession, isTeamMemberSession } from "@/lib/tenantScope"
 
 async function getSupportAutoReplyConfig() {
   const settingsDoc = (await GlobalSettings.findOne()
@@ -31,6 +32,12 @@ export async function GET(req: Request) {
     const session = await getSession(req)
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (session.role === "department" || isDepartmentSession(session) || isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Access restricted: Only the Organization Admin has access to Contact Support." },
+        { status: 403 }
+      )
     }
 
     const isSuperAdmin = session.role === "super_admin" || (session.role === "admin" && !session.instituteId)
@@ -146,6 +153,12 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (session.role === "department" || isDepartmentSession(session) || isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Access restricted: Only the Organization Admin has access to Contact Support." },
+        { status: 403 }
+      )
     }
 
     let instituteId = session.instituteId

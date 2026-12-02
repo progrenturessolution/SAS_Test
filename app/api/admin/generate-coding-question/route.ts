@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
-import { canManageExamsSession } from "@/lib/tenantScope"
+import { assertTeamFeaturePermission } from "@/lib/teamAuth"
+import { canManageExamsSession, isTeamMemberSession } from "@/lib/tenantScope"
 import { robustJsonParse } from "@/lib/jsonRepair"
 import { generateContentWithKeyRotation, getGeminiApiKeys } from "@/lib/gemini"
 import {
@@ -31,11 +32,15 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     const canGenerateCoding =
       session &&
-      (["super_admin", "admin", "institute", "coaching_institute", "department"].includes(session.role) ||
+      (["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"].includes(session.role) ||
         Boolean(session.instituteId)) &&
-      canManageExamsSession(session)
+      (isTeamMemberSession(session) || canManageExamsSession(session))
     if (!canGenerateCoding) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    const teamCheck = await assertTeamFeaturePermission(session, "any_exam")
+    if (!teamCheck.ok) {
+      return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
     }
 
     const body = await req.json()

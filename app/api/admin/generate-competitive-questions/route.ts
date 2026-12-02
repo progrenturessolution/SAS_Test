@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
+import { getExamSectionSource } from "@/lib/examEditHelper"
+import {
+  assertTeamCanAccessCompetitiveSubject,
+  assertTeamFeaturePermission,
+} from "@/lib/teamAuth"
 import { getGeminiApiKeys } from "@/lib/gemini"
 import connectDB from "@/lib/mongodb"
 import {
@@ -83,7 +88,7 @@ export async function POST(req: Request) {
     const session = await getSession(req)
     const canGenerate =
       session &&
-      (["admin", "institute", "super_admin", "coaching_institute"].includes(session.role) ||
+      (["admin", "institute", "super_admin", "coaching_institute", "team_member"].includes(session.role) ||
         Boolean(session.instituteId))
     if (!canGenerate) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -113,6 +118,15 @@ export async function POST(req: Request) {
       verifyAcademically = false,
       stream = false,
     } = body
+
+    const resolvedTarget = String(examTarget || exam || "").trim()
+    const isEntranceTarget = getExamSectionSource({ examType: resolvedTarget }) === "entrance"
+    const teamCheck = isEntranceTarget
+      ? await assertTeamCanAccessCompetitiveSubject(session, [String(subject || "")])
+      : await assertTeamFeaturePermission(session, "other")
+    if (!teamCheck.ok) {
+      return NextResponse.json({ error: teamCheck.error }, { status: teamCheck.status })
+    }
 
     // Institute access & quota verification
     if (session.instituteId) {

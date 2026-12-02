@@ -307,6 +307,7 @@ function AIGeneratorContent() {
   const [printDropdownOpen, setPrintDropdownOpen] = useState(false)
   const [coachingName, setCoachingName] = useState<string>("")
   const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState<boolean | null>(null)
+  const [allowedCompetitiveSubjects, setAllowedCompetitiveSubjects] = useState<CompetitiveSubject[] | null>(null)
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
@@ -316,12 +317,19 @@ function AIGeneratorContent() {
       .then((res) => res.json())
       .then((data) => {
         setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
+        const rawAllowed = Array.isArray(data.allowedCompetitiveSubjects)
+          ? (data.allowedCompetitiveSubjects.filter((s: unknown): s is CompetitiveSubject =>
+              ["Physics", "Chemistry", "Mathematics", "Biology"].includes(String(s))
+            ))
+          : []
+        setAllowedCompetitiveSubjects(rawAllowed)
         setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
         if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
         if (data.examCount !== undefined) setExamCount(Number(data.examCount))
       })
       .catch(() => {
         setHasCompetitiveAccess(true)
+        setAllowedCompetitiveSubjects([])
         setIsExamQuotaReached(false)
       })
   }, [])
@@ -926,15 +934,44 @@ function AIGeneratorContent() {
     return `${selectedSubjects.slice(0, 3).join(", ")} +${selectedSubjects.length - 3} more`
   }, [selectedSubjects])
 
+  const availableExamTargets = useMemo(() => {
+    if (!allowedCompetitiveSubjects || allowedCompetitiveSubjects.length === 0) {
+      return EXAM_TARGETS
+    }
+    const allowedSet = new Set(allowedCompetitiveSubjects)
+    const filtered = EXAM_TARGETS.filter((exam) => exam.subjects.some((s) => allowedSet.has(s)))
+    return filtered.length > 0 ? filtered : EXAM_TARGETS
+  }, [allowedCompetitiveSubjects])
+
   // Current Exam Metadata
   const currentExamMeta = useMemo(() => {
-    return EXAM_TARGETS.find((e) => e.id === selectedExam) || EXAM_TARGETS[0]
-  }, [selectedExam])
+    return availableExamTargets.find((e) => e.id === selectedExam) || availableExamTargets[0] || EXAM_TARGETS[0]
+  }, [availableExamTargets, selectedExam])
 
   // Available subjects for selected exam
   const availableSubjects = useMemo(() => {
-    return currentExamMeta.subjects
-  }, [currentExamMeta])
+    if (!allowedCompetitiveSubjects || allowedCompetitiveSubjects.length === 0) {
+      return currentExamMeta.subjects
+    }
+    const allowedSet = new Set(allowedCompetitiveSubjects)
+    return currentExamMeta.subjects.filter((s) => allowedSet.has(s))
+  }, [currentExamMeta, allowedCompetitiveSubjects])
+
+  useEffect(() => {
+    if (!allowedCompetitiveSubjects || allowedCompetitiveSubjects.length === 0) return
+    const allowedSet = new Set(allowedCompetitiveSubjects)
+    const targetMeta = availableExamTargets.find((e) => e.id === selectedExam) || availableExamTargets[0]
+    if (targetMeta && targetMeta.id !== selectedExam) {
+      handleExamChange(targetMeta.id)
+      return
+    }
+    const permittedForExam = (targetMeta?.subjects || []).filter((s) => allowedSet.has(s))
+    if (permittedForExam.length === 0) return
+    const filteredSelected = selectedSubjects.filter((s) => allowedSet.has(s) && permittedForExam.includes(s))
+    if (filteredSelected.length === 0 || filteredSelected.length !== selectedSubjects.length) {
+      applySubjectSelectionChange(filteredSelected.length > 0 ? filteredSelected : permittedForExam)
+    }
+  }, [allowedCompetitiveSubjects, availableExamTargets, selectedExam, selectedSubjects])
 
   // Available official chapters from database
   const availableChapters = useMemo(() => {
@@ -958,10 +995,18 @@ function AIGeneratorContent() {
     setSelectedExam(exam)
     const targetMeta = EXAM_TARGETS.find((e) => e.id === exam)
     if (targetMeta) {
-      setSelectedSubjects(targetMeta.subjects)
-      setSelectedSubject(targetMeta.subjects[0] || "Physics")
-      setActiveSubjectTab(targetMeta.subjects[0] || "Physics")
-      const sync = getSynchronizedConfigs(exam, targetMeta.subjects)
+      const allowedSet =
+        allowedCompetitiveSubjects && allowedCompetitiveSubjects.length > 0
+          ? new Set(allowedCompetitiveSubjects)
+          : null
+      const nextSubjects = allowedSet
+        ? targetMeta.subjects.filter((s) => allowedSet.has(s))
+        : targetMeta.subjects
+      const resolvedSubjects = nextSubjects.length > 0 ? nextSubjects : targetMeta.subjects
+      setSelectedSubjects(resolvedSubjects)
+      setSelectedSubject(resolvedSubjects[0] || "Physics")
+      setActiveSubjectTab(resolvedSubjects[0] || "Physics")
+      const sync = getSynchronizedConfigs(exam, resolvedSubjects)
       setSubjectDist(sync.dist)
       setBlueprintFormats(sync.formats)
       setSubjectTypeDist(sync.typeDist)
@@ -979,11 +1024,22 @@ function AIGeneratorContent() {
   }
 
   const applySubjectSelectionChange = (next: CompetitiveSubject[]) => {
-    setSelectedSubjects(next)
-    if (!next.includes(selectedSubject)) setSelectedSubject(next[0])
-    if (!next.includes(activeSubjectTab)) setActiveSubjectTab(next[0])
+    const allowedSet =
+      allowedCompetitiveSubjects && allowedCompetitiveSubjects.length > 0
+        ? new Set(allowedCompetitiveSubjects)
+        : null
+    const sanitized = allowedSet ? next.filter((s) => allowedSet.has(s)) : next
+    const finalSubjects =
+      sanitized.length > 0
+        ? sanitized
+        : availableSubjects.length > 0
+          ? [availableSubjects[0]]
+          : next
+    setSelectedSubjects(finalSubjects)
+    if (!finalSubjects.includes(selectedSubject)) setSelectedSubject(finalSubjects[0])
+    if (!finalSubjects.includes(activeSubjectTab)) setActiveSubjectTab(finalSubjects[0])
 
-    const activeSubjectSet = new Set(next)
+    const activeSubjectSet = new Set(finalSubjects)
     setSelectedChapters((prev) =>
       prev.filter((chName) => {
         const matchesCatalog = CHAPTERS_DATABASE.filter((c) => c.name === chName)
@@ -992,18 +1048,18 @@ function AIGeneratorContent() {
       })
     )
 
-    const sync = getSynchronizedConfigs(selectedExam, next)
+    const sync = getSynchronizedConfigs(selectedExam, finalSubjects)
     setBlueprintFormats(sync.formats)
     setSubjectDist((prev) => {
       const merged: Record<string, SubjectConfig> = {}
-      next.forEach((s) => {
+      finalSubjects.forEach((s) => {
         merged[s] = prev[s] || sync.dist[s] || { questions: 20, marksPerQuestion: 1, marks: 20 }
       })
       return merged
     })
     setSubjectTypeDist((prev) => {
       const merged: Record<string, SubjectTypeRow[]> = {}
-      next.forEach((s) => {
+      finalSubjects.forEach((s) => {
         const existing = prev[s]
         merged[s] = existing && existing.length > 0 ? existing : (sync.typeDist[s] || [])
       })
@@ -2826,7 +2882,7 @@ function AIGeneratorContent() {
                     <>
                       <div className="fixed inset-0 z-40 bg-transparent" onClick={() => setExamDropdownOpen(false)} />
                       <div className="absolute top-[calc(100%+6px)] left-0 right-0 z-50 bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 animate-in fade-in-50 zoom-in-95">
-                        {EXAM_TARGETS.map((exam) => (
+                        {availableExamTargets.map((exam) => (
                           <button
                             key={exam.id}
                             type="button"

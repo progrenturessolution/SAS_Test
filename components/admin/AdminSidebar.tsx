@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   FileText,
   Users,
+  UserPlus,
   BarChart2,
   Settings,
   LogOut,
@@ -61,6 +62,7 @@ export default function AdminSidebar({
   const pathname = usePathname()
   const router = useRouter()
   const initialIsDepartment = role === "department" || Boolean(departmentId)
+  const initialIsTeamMember = role === "team_member"
   const initialOrgType: "coaching" | "college" =
     organizationType === "college" ? "college" : "coaching"
   const [pendingHref, setPendingHref] = useState<string | null>(null)
@@ -70,6 +72,9 @@ export default function AdminSidebar({
   const [hasDepartmentsAccess, setHasDepartmentsAccess] = useState(
     initialOrgType === "college" && !initialIsDepartment
   )
+  const [hasTeamAccess, setHasTeamAccess] = useState(
+    initialOrgType !== "college" && !initialIsDepartment && !initialIsTeamMember
+  )
   const [hasCompetitiveAccess, setHasCompetitiveAccess] = useState(initialOrgType !== "college")
   const [hasExamAccess, setHasExamAccess] = useState(!(initialOrgType === "college" && !initialIsDepartment))
   const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState(initialOrgType !== "college")
@@ -77,6 +82,8 @@ export default function AdminSidebar({
     initialOrgType === "college" && initialIsDepartment
   )
   const [hasAspirantsAccess, setHasAspirantsAccess] = useState(true)
+  const [hasResultsAccess, setHasResultsAccess] = useState(true)
+  const [hasSupportAccess, setHasSupportAccess] = useState(!initialIsDepartment && !initialIsTeamMember)
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
@@ -92,18 +99,24 @@ export default function AdminSidebar({
   pathnameRef.current = pathname
 
   const isDepartment = role === "department" || Boolean(departmentId)
+  const isTeamMember = role === "team_member"
   const isOrganization =
     role === "institute" ||
     role === "coaching_institute" ||
     role === "department" ||
+    role === "team_member" ||
     Boolean(instituteId) ||
     Boolean(instituteName) ||
     Boolean(instituteCode)
-  const isCollegeAdmin = isOrganization && orgType === "college" && !isDepartment
+  const isCollegeAdmin = isOrganization && orgType === "college" && !isDepartment && !isTeamMember
 
   const isSuperAdmin = !isOrganization && (role === "super_admin" || role === "admin")
 
   const loadUnreadSupport = async () => {
+    if (isDepartment || isTeamMember || !hasSupportAccess) {
+      setUnreadSupportCount(0)
+      return
+    }
     try {
       const res = await fetch("/api/admin/queries", { credentials: "include" })
       const data = await res.json()
@@ -150,7 +163,7 @@ export default function AdminSidebar({
   }
 
   const { connectionState: supportSocketState } = useSupportSocket({
-    enabled: Boolean(isSuperAdmin || isOrganization),
+    enabled: Boolean(isSuperAdmin || (isOrganization && !isDepartment && !isTeamMember && hasSupportAccess)),
     onQueryCreated: handleRealtimeQueryChange,
     onQueryUpdated: handleRealtimeQueryChange,
     onSyncNudge: () => {
@@ -162,6 +175,10 @@ export default function AdminSidebar({
   })
 
   useEffect(() => {
+    if (!isSuperAdmin && (isDepartment || isTeamMember || !hasSupportAccess)) {
+      setUnreadSupportCount(0)
+      return
+    }
     loadUnreadSupport()
     const pollIntervalMs = supportSocketState === "connected" ? 60000 : 15000
     const interval = setInterval(loadUnreadSupport, pollIntervalMs)
@@ -170,7 +187,7 @@ export default function AdminSidebar({
       clearInterval(interval)
       window.removeEventListener("queries-updated", loadUnreadSupport)
     }
-  }, [supportSocketState])
+  }, [supportSocketState, isSuperAdmin, isDepartment, isTeamMember, hasSupportAccess])
 
   const superAdminNavItems = [
     { label: "Organizations", href: "/admin/institutes", icon: Building2 },
@@ -196,6 +213,17 @@ export default function AdminSidebar({
   ]
 
   const instituteNavItems = [
+    { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
+    { label: "Exams", href: "/admin/exams", icon: FileText },
+    { label: "Entrance Exams", href: "/admin/ai-generator", icon: GraduationCap },
+    { label: "Other Exams", href: "/admin/other-exams", icon: Layers },
+    { label: "Aspirants", href: "/admin/students", icon: Users },
+    { label: "Team Members", href: "/admin/team", icon: UserPlus },
+    { label: "Results", href: "/admin/results", icon: BarChart2 },
+    { label: "Support & Help", href: "/admin/queries", icon: MessageSquare },
+  ]
+
+  const teamMemberNavItems = [
     { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
     { label: "Exams", href: "/admin/exams", icon: FileText },
     { label: "Entrance Exams", href: "/admin/ai-generator", icon: GraduationCap },
@@ -241,11 +269,18 @@ export default function AdminSidebar({
           if (data.departmentName) setDeptName(data.departmentName)
           if (data.departmentCode) setDeptCode(data.departmentCode)
           setHasDepartmentsAccess(Boolean(data.hasDepartmentsAccess))
+          setHasTeamAccess(Boolean(data.hasTeamAccess))
           setHasDepartmentalExamsAccess(Boolean(data.hasDepartmentalExamsAccess))
           setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
           setHasExamAccess(data.hasExamAccess !== false)
           setHasOtherExamsAccess(data.hasOtherExamsAccess !== false)
           setHasAspirantsAccess(data.hasAspirantsAccess !== false)
+          setHasResultsAccess(data.hasResultsAccess !== false)
+          setHasSupportAccess(
+            data.hasSupportAccess !== undefined
+              ? Boolean(data.hasSupportAccess)
+              : !isDepartment && !isTeamMember
+          )
           setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
           if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
           if (data.examCount !== undefined) setExamCount(Number(data.examCount))
@@ -262,26 +297,31 @@ export default function AdminSidebar({
           setHasOtherExamsAccess(orgType !== "college")
           setHasDepartmentalExamsAccess(orgType === "college" && isDepartment)
           setHasDepartmentsAccess(isCollegeAdmin)
+          setHasTeamAccess(orgType !== "college" && !isDepartment && !isTeamMember)
           setHasAspirantsAccess(true)
+          setHasResultsAccess(true)
+          setHasSupportAccess(!isDepartment && !isTeamMember)
           setIsExamQuotaReached(false)
         })
     }
     loadAccess()
     window.addEventListener("institute-settings-updated", loadAccess)
     return () => window.removeEventListener("institute-settings-updated", loadAccess)
-  }, [isSuperAdmin, isCollegeAdmin, isDepartment, orgType])
+  }, [isSuperAdmin, isCollegeAdmin, isDepartment, isTeamMember, orgType])
 
   const navItems = isSuperAdmin
     ? superAdminNavItems
     : isDepartment
       ? departmentNavItems
-      : orgType === "college"
-        ? collegeAdminNavItems
-        : instituteNavItems
+      : isTeamMember
+        ? teamMemberNavItems
+        : orgType === "college"
+          ? collegeAdminNavItems
+          : instituteNavItems
 
-  const settingsItems = [
-    { label: "Settings", href: "/admin/settings", icon: Settings },
-  ]
+  const settingsItems = isTeamMember
+    ? []
+    : [{ label: "Settings", href: "/admin/settings", icon: Settings }]
 
   const isActive = (href: string) => {
     if (href === "/admin") return pathname === "/admin"
@@ -295,8 +335,13 @@ export default function AdminSidebar({
     const isOtherExamsItem = item.href === "/admin/other-exams"
     const isDepartmentalExamsItem = item.href === "/admin/departmental-exams"
     const isDepartmentsItem = item.href === "/admin/departments"
+    const isTeamItem = item.href === "/admin/team"
     const isAspirantsItem = item.href === "/admin/students" || item.href === "/admin/aspirants"
+    const isResultsItem = item.href === "/admin/results"
+    const isSupportItem = item.href === "/admin/queries"
     const isWip = Boolean(item.isWip)
+    const teamHasAnyExamListAccess =
+      hasExamAccess || hasCompetitiveAccess || hasOtherExamsAccess
     const isQuotaBlocked =
       (isExamQuotaReached || (maxExams > 0 && examCount >= maxExams)) &&
       (isCompetitiveItem || isOtherExamsItem || isExamItem || isDepartmentalExamsItem)
@@ -304,30 +349,41 @@ export default function AdminSidebar({
       !isSuperAdmin &&
       (isQuotaBlocked ||
         (isCompetitiveItem && !hasCompetitiveAccess) ||
-        (isExamItem && !hasExamAccess) ||
+        (isExamItem && (isTeamMember ? !teamHasAnyExamListAccess : !hasExamAccess)) ||
         (isOtherExamsItem && !hasOtherExamsAccess) ||
         (isDepartmentalExamsItem && !hasDepartmentalExamsAccess) ||
         (isDepartmentsItem && !hasDepartmentsAccess) ||
-        (isAspirantsItem && !hasAspirantsAccess))
+        (isTeamItem && !hasTeamAccess) ||
+        (isAspirantsItem && !hasAspirantsAccess) ||
+        (isResultsItem && !hasResultsAccess) ||
+        (isSupportItem && (!hasSupportAccess || isDepartment || isTeamMember)))
 
     const restrictedMessage =
       !isSuperAdmin && isQuotaBlocked
         ? `Exam Limit Reached: ${
             isDepartment ? "Your department or college" : "Your organization"
           } has reached the limit of ${maxExams} exams (${examCount}/${maxExams} used).`
-        : isCompetitiveItem
-          ? "Access Restricted: You do not have permission to create Entrance Exams."
-          : isOtherExamsItem
-            ? "Access Restricted: You do not have permission to create Other Exams."
-            : isDepartmentalExamsItem
-              ? "Access Restricted: Departmental exam studio is unavailable."
-              : isDepartmentsItem
-                ? "Access Restricted: Only College Admin can manage departments."
-                : isAspirantsItem
-                  ? `Access Restricted: You do not have permission to access ${
-                      orgType === "college" ? "Students" : "Aspirants"
-                    }.`
-                  : "Access Restricted: You do not have permission to manage Exams."
+        : isSupportItem
+          ? isTeamMember
+            ? "Access Restricted: Only your Organization Admin has access to Contact Support."
+            : "Access Restricted: Only College Admin has access to Contact Support."
+          : isCompetitiveItem
+            ? "Access Restricted: You do not have permission to create Entrance Exams."
+            : isOtherExamsItem
+              ? "Access Restricted: You do not have permission to create Other Exams."
+              : isDepartmentalExamsItem
+                ? "Access Restricted: Departmental exam studio is unavailable."
+                : isDepartmentsItem
+                  ? "Access Restricted: Only College Admin can manage departments."
+                  : isTeamItem
+                    ? "Access Restricted: Only Organization Admin can manage team members."
+                    : isResultsItem
+                      ? "Access Restricted: You do not have permission to view Results."
+                      : isAspirantsItem
+                        ? `Access Restricted: You do not have permission to access ${
+                            orgType === "college" ? "Students" : "Aspirants"
+                          }.`
+                        : "Access Restricted: You do not have permission to manage Exams."
 
     return {
       active: isActive(item.href),
@@ -518,6 +574,12 @@ export default function AdminSidebar({
                       </span>
                     </div>
                   )}
+                  {isTeamMember && (
+                    <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                      <UserPlus className="w-3 h-3 shrink-0 text-amber-600" />
+                      <span className="truncate">Team Member</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[10px] text-gray-500">
                     {instituteCode && <span className="font-mono">Code: {instituteCode}</span>}
                     {validUntil ? (
@@ -586,14 +648,14 @@ export default function AdminSidebar({
                         )}
                         <span>{item.label}</span>
                       </div>
-                      {item.href === "/admin/queries" && unreadSupportCount > 0 ? (
-                        <span className="flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shadow-xs">
-                          {unreadSupportCount > 99 ? "99+" : unreadSupportCount}
-                        </span>
-                      ) : isRestricted ? (
+                      {isRestricted ? (
                         <span className="flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded">
                           <Lock size={10} className="text-amber-600" />
                           <span>{isQuotaBlocked ? "Quota Full" : "Locked"}</span>
+                        </span>
+                      ) : item.href === "/admin/queries" && unreadSupportCount > 0 ? (
+                        <span className="flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shadow-xs">
+                          {unreadSupportCount > 99 ? "99+" : unreadSupportCount}
                         </span>
                       ) : isWip ? (
                         <span className="flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-200/80 px-1.5 py-0.5 rounded-full">
@@ -614,41 +676,43 @@ export default function AdminSidebar({
                 )
               })}
 
-              <div className="pt-4">
-                <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2">
-                  Configuration
-                </p>
-                {settingsItems.map((item) => {
-                  const Icon = item.icon
-                  const active = isActive(item.href)
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      prefetch={true}
-                      onClick={() => {
-                        setPendingHref(item.href)
-                        setMobileOpen(false)
-                      }}
-                      style={{ backgroundColor: active ? themeColor : undefined }}
-                      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium transition-colors ${
-                        active
-                          ? "text-white shadow-xs font-semibold"
-                          : pendingHref === item.href
-                            ? "bg-gray-100 text-gray-900 font-semibold"
-                            : "text-gray-700 hover:bg-gray-100/70 hover:text-gray-900"
-                      }`}
-                    >
-                      {pendingHref === item.href && !active ? (
-                        <Loader2 size={17} className="animate-spin text-gray-700 shrink-0" />
-                      ) : (
-                        <Icon size={17} className="shrink-0" />
-                      )}
-                      <span>{item.label}</span>
-                    </Link>
-                  )
-                })}
-              </div>
+              {settingsItems.length > 0 && (
+                <div className="pt-4">
+                  <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2">
+                    Configuration
+                  </p>
+                  {settingsItems.map((item) => {
+                    const Icon = item.icon
+                    const active = isActive(item.href)
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        prefetch={true}
+                        onClick={() => {
+                          setPendingHref(item.href)
+                          setMobileOpen(false)
+                        }}
+                        style={{ backgroundColor: active ? themeColor : undefined }}
+                        className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-medium transition-colors ${
+                          active
+                            ? "text-white shadow-xs font-semibold"
+                            : pendingHref === item.href
+                              ? "bg-gray-100 text-gray-900 font-semibold"
+                              : "text-gray-700 hover:bg-gray-100/70 hover:text-gray-900"
+                        }`}
+                      >
+                        {pendingHref === item.href && !active ? (
+                          <Loader2 size={17} className="animate-spin text-gray-700 shrink-0" />
+                        ) : (
+                          <Icon size={17} className="shrink-0" />
+                        )}
+                        <span>{item.label}</span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              )}
             </nav>
 
             {/* Footer inside drawer */}
@@ -752,6 +816,12 @@ export default function AdminSidebar({
                     </span>
                   </div>
                 )}
+                {isTeamMember && (
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">
+                    <UserPlus className="w-3 h-3 shrink-0 text-amber-600" />
+                    <span className="truncate">Team Member</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[10px] text-gray-500">
                   {instituteCode && <span className="font-mono">Code: {instituteCode}</span>}
                   {validUntil ? (
@@ -819,14 +889,14 @@ export default function AdminSidebar({
                     )}
                     <span>{item.label}</span>
                   </div>
-                  {item.href === "/admin/queries" && unreadSupportCount > 0 ? (
-                    <span className="flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shadow-xs">
-                      {unreadSupportCount > 99 ? "99+" : unreadSupportCount}
-                    </span>
-                  ) : isRestricted ? (
+                  {isRestricted ? (
                     <span className="flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded">
                       <Lock size={10} className="text-amber-600" />
                       <span>{isQuotaBlocked ? "Quota Full" : "Locked"}</span>
+                    </span>
+                  ) : item.href === "/admin/queries" && unreadSupportCount > 0 ? (
+                    <span className="flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shadow-xs">
+                      {unreadSupportCount > 99 ? "99+" : unreadSupportCount}
                     </span>
                   ) : isWip ? (
                     <span className="flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-200/80 px-1.5 py-0.5 rounded-full">
@@ -847,36 +917,40 @@ export default function AdminSidebar({
             )
           })}
 
-          <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2 mt-6">
-            Configuration
-          </p>
-          {settingsItems.map((item) => {
-            const Icon = item.icon
-            const active = isActive(item.href)
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch={true}
-                onClick={() => setPendingHref(item.href)}
-                style={{ backgroundColor: active ? themeColor : undefined }}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
-                  active
-                    ? "text-white font-medium shadow-xs"
-                    : pendingHref === item.href
-                      ? "bg-gray-100 text-gray-900 font-semibold"
-                      : "text-gray-600 hover:bg-gray-100/70 hover:text-gray-900"
-                }`}
-              >
-                {pendingHref === item.href && !active ? (
-                  <Loader2 size={16} className="animate-spin text-gray-700 shrink-0" />
-                ) : (
-                  <Icon size={16} className="shrink-0" />
-                )}
-                <span>{item.label}</span>
-              </Link>
-            )
-          })}
+          {settingsItems.length > 0 && (
+            <>
+              <p className="px-2 text-[10px] font-medium uppercase tracking-widest text-gray-400 mb-2 mt-6">
+                Configuration
+              </p>
+              {settingsItems.map((item) => {
+                const Icon = item.icon
+                const active = isActive(item.href)
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    prefetch={true}
+                    onClick={() => setPendingHref(item.href)}
+                    style={{ backgroundColor: active ? themeColor : undefined }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                      active
+                        ? "text-white font-medium shadow-xs"
+                        : pendingHref === item.href
+                          ? "bg-gray-100 text-gray-900 font-semibold"
+                          : "text-gray-600 hover:bg-gray-100/70 hover:text-gray-900"
+                    }`}
+                  >
+                    {pendingHref === item.href && !active ? (
+                      <Loader2 size={16} className="animate-spin text-gray-700 shrink-0" />
+                    ) : (
+                      <Icon size={16} className="shrink-0" />
+                    )}
+                    <span>{item.label}</span>
+                  </Link>
+                )
+              })}
+            </>
+          )}
         </nav>
 
         {/* User & Logout Footer */}

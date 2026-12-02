@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import connectDB from "@/lib/mongodb"
 import User from "@/models/User"
 import { getSession } from "@/lib/auth"
+import { isTeamMemberSession } from "@/lib/tenantScope"
 
 export async function POST(req: Request) {
   try {
@@ -12,6 +13,12 @@ export async function POST(req: Request) {
     )
     if (!canChangePw) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (isTeamMemberSession(session)) {
+      return NextResponse.json(
+        { error: "Team member passwords can only be managed by the Organization Admin." },
+        { status: 403 }
+      )
     }
 
     const { currentPassword, newPassword } = await req.json()
