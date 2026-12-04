@@ -42,6 +42,11 @@ export function sanitizeExamForTake<T extends Record<string, any>>(exam: T): T {
               delete rest.modelAnswer
               delete rest.rubric
               delete rest.correctAnswer
+              if (rest.type === "coding" && Array.isArray(rest.testCases)) {
+                rest.testCases = rest.testCases.filter(
+                  (testCase: any) => !testCase?.hidden
+                )
+              }
               return rest
             })
           : section?.questions,

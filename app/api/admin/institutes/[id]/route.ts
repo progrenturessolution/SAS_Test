@@ -177,6 +177,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
           : institute.limits.features?.customThemeColor ?? true
 
       const isCollege = institute.organizationType === "college"
+      const teamManagementAllowed = isCollege
+        ? false
+        : body.limits.features?.teamManagement !== undefined
+          ? Boolean(body.limits.features.teamManagement)
+          : institute.limits.features?.teamManagement ?? true
       institute.limits = {
         maxStudents: Number(body.limits.maxStudents ?? institute.limits.maxStudents),
         maxExams: Number(body.limits.maxExams ?? institute.limits.maxExams),
@@ -199,6 +204,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
               ? institute.limits.features?.departmentalExams ?? true
               : false,
           aspirantsManagement: hasAspirants,
+          teamManagement: teamManagementAllowed,
           customLogo: customLogoAllowed,
           customThemeColor: customThemeColorAllowed,
         },

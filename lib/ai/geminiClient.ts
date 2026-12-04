@@ -1,4 +1,11 @@
-import { DEFAULT_GEMINI_MODELS, getGeminiApiKeys } from "../gemini"
+import {
+  DEFAULT_GEMINI_MODELS,
+  getGeminiApiKeys,
+  isPermanentGeminiKeyError,
+  markGeminiKeyDisabled,
+  markGeminiModelOverloaded,
+  sortGeminiModelsByHealth,
+} from "../gemini"
 import { robustJsonParse } from "../jsonRepair"
 
 export interface GeminiClientRequest {
@@ -109,11 +116,12 @@ export async function callGeminiStructured(
     throw new Error("No Gemini API keys configured in environment variables")
   }
 
-  const models = req.preferredModel
+  const baseModels = req.preferredModel
     ? [req.preferredModel, ...DEFAULT_GEMINI_MODELS.filter((m) => m !== req.preferredModel)]
     : [...DEFAULT_GEMINI_MODELS]
+  const models = isMocked ? baseModels : sortGeminiModelsByHealth(baseModels)
 
-  const timeoutMs = req.timeoutMs ?? 30000
+  const timeoutMs = req.timeoutMs ?? 25000
   const maxRetries = req.maxAttemptsPerKeyModel ?? 2
   let totalAttempts = 0
   let lastError = "All Gemini API keys and fallback models failed"
@@ -140,10 +148,10 @@ export async function callGeminiStructured(
             continue
           }
 
-          if (status === 429 || status === 503 || status === 502 || status === 504) {
+          if (status === 429) {
             lastError = `HTTP ${status} (${model})`
             // Rotate immediately to a fresh key when rate-limited and multiple keys exist
-            if (status === 429 && keys.length > 1) {
+            if (keys.length > 1) {
               await sleep(50)
               break
             }
@@ -152,10 +160,35 @@ export async function callGeminiStructured(
             continue
           }
 
+          if (status === 503 || status === 502 || status === 504) {
+            lastError = sanitizeErrorMessage(`HTTP ${status} (${model}): ${bodyText.slice(0, 220)}`)
+            // 503 "high demand" is usually model-wide: cool down this model and immediately switch to fallback model
+            if (!isMocked) {
+              markGeminiModelOverloaded(model, 60_000)
+            }
+            if (models.length > 1) {
+              continue modelLoop
+            }
+            if (keys.length > 1) {
+              break
+            }
+            const backoffMs = Math.min(1500, 250 * Math.pow(2, retry))
+            await sleep(backoffMs)
+            continue
+          }
+
           if (status === 404) {
             lastError = sanitizeErrorMessage(`HTTP 404 (${model}): ${bodyText.slice(0, 220)}`)
             // Model unavailable on endpoint — skip remaining keys and jump straight to next fallback model
             continue modelLoop
+          }
+
+          if (status === 401 || status === 403) {
+            lastError = sanitizeErrorMessage(`HTTP ${status} (${model}): ${bodyText.slice(0, 220)}`)
+            if (!isMocked && isPermanentGeminiKeyError(status, bodyText)) {
+              markGeminiKeyDisabled(apiKey)
+            }
+            break
           }
 
           if (status >= 400) {

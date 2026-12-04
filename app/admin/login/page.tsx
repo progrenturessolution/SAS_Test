@@ -1,5 +1,11 @@
+import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import AdminLoginClient from "./AdminLoginClient"
+
+export const metadata: Metadata = {
+  title: "Platform Admin Login | Testro Lab",
+  description: "Sign in to the Testro Lab platform administration portal.",
+}
 
 /**
  * Platform Admin Login Page (/admin/login)

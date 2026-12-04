@@ -1190,7 +1190,7 @@ export function CodingStudioModal({
                               ),
                             }))
                           }}
-                          placeholder="e.g. [2,7,11,15]\n9"
+                          placeholder={"Line 1: [2,7,11,15]\nLine 2: 9"}
                           className="w-full p-2.5 text-xs font-mono bg-white border border-[#cbd5e1] rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] resize-none"
                         />
                       </div>

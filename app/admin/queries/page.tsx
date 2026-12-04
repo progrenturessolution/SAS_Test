@@ -1494,7 +1494,7 @@ export default function AdminQueriesPage() {
                 </label>
                 <textarea
                   rows={4}
-                  placeholder="Leave blank to use smart category-aware replies automatically (or write custom text using {institute} and {subject})."
+                  placeholder="Leave blank to send the default Progrentures Support Desk opening message (or write custom text using {institute} and {subject})."
                   value={autoReplyCustomMessage}
                   onChange={(e) => setAutoReplyCustomMessage(e.target.value)}
                   className="w-full p-3 rounded-xl border border-gray-200 text-base sm:text-xs font-medium focus:outline-none focus:border-[#324158] resize-none leading-relaxed"

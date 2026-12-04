@@ -202,7 +202,7 @@ export function ResultActionMenu({ result, onViewProfile }: ResultActionMenuProp
 
             <div className="my-1 border-t border-slate-100" />
 
-            {/* Comprehensive Analysis */}
+            {/* View Result */}
             <Link
               href={analyticsUrl}
               target="_blank"
@@ -211,7 +211,7 @@ export function ResultActionMenu({ result, onViewProfile }: ResultActionMenuProp
             >
               <div className="flex items-center gap-2.5">
                 <BarChart2 size={14} className="text-slate-500" />
-                <span>Comprehensive Analysis</span>
+                <span>View Result</span>
               </div>
               <ExternalLink size={11} className="text-slate-400" />
             </Link>

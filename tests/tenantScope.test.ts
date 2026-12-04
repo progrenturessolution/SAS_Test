@@ -8,6 +8,7 @@ import {
   canTeamMemberAccessCompetitiveSubjects,
   extractEntranceSubjectsFromExamPayload,
   hasAnyExamCreationPermission,
+  hasAnyTeamPermission,
   canTeamPermissionsAccessExamSource,
   isSuperAdminSession,
   isDepartmentSession,
@@ -232,6 +233,24 @@ test("departmentalPlanner distributes multi-topic question counts accurately acr
   assert.ok(tasks.every((t) => (t.questionType === "diagram" || t.questionType === "descriptive" ? t.count <= 2 : t.count <= 5)))
   assert.ok(tasks.filter((t) => t.questionType === "descriptive").every((t) => t.negativeMark === 0))
   assert.ok(tasks.filter((t) => t.questionType === "mcq_single").every((t) => t.negativeMark === 0.25))
+
+  // Coding Output Based Question format propagates selected programming language to every coding_mcq task
+  const codingTasks = buildDepartmentalTopicTasks({
+    topics: [
+      { topic: "Pointers & References", count: 5 },
+      { topic: "Classes & Inheritance", count: 3 },
+    ],
+    formats: [
+      { format: "coding_mcq", checked: true, count: 6, marks: 3, codeLanguage: "cpp" },
+      { format: "mcq_single", checked: true, count: 2, marks: 2 },
+    ],
+    negativeMarkingEnabled: true,
+    negativeMarkPenalty: 0.25,
+  })
+  const codingMcqTasks = codingTasks.filter((t) => t.questionType === "coding_mcq")
+  assert.equal(codingMcqTasks.reduce((sum, t) => sum + t.count, 0), 6)
+  assert.ok(codingMcqTasks.every((t) => t.codeLanguage === "cpp"))
+  assert.ok(codingMcqTasks.every((t) => t.count <= 4))
 })
 
 test("team member permissions, creator scoping, and org-plan capping work without affecting colleges", () => {
@@ -423,5 +442,22 @@ test("subject-wise entrance exam permissions normalize, validate payloads, and s
   })
   assert.equal(downgradedPlanAccess.hasCompetitiveAccess, false)
   assert.deepEqual(downgradedPlanAccess.allowedCompetitiveSubjects, [])
+
+  assert.equal(hasAnyTeamPermission({ competitiveSubjects: [] }), false)
+  assert.equal(hasAnyTeamPermission({ resultsAccess: true }), true)
+
+  const disabledTeamOrgAccess = resolveTenantFeatureAccess({
+    organizationType: "coaching",
+    role: "institute",
+    features: { teamManagement: false },
+  })
+  assert.equal(disabledTeamOrgAccess.hasTeamAccess, false)
+
+  const enabledTeamOrgAccess = resolveTenantFeatureAccess({
+    organizationType: "coaching",
+    role: "institute",
+    features: { teamManagement: true },
+  })
+  assert.equal(enabledTeamOrgAccess.hasTeamAccess, true)
 })
 

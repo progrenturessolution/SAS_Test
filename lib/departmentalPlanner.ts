@@ -3,6 +3,7 @@ import { allocateByWeights } from "./ai/examBlueprint"
 export type DepartmentalQuestionFormat =
   | "mcq_single"
   | "mcq_multi"
+  | "coding_mcq"
   | "true_false"
   | "fib"
   | "descriptive"
@@ -18,6 +19,7 @@ export interface DepartmentalFormatRowInput {
   checked: boolean
   count: number
   marks: number
+  codeLanguage?: string
 }
 
 export interface DepartmentalGenerationTask {
@@ -26,6 +28,7 @@ export interface DepartmentalGenerationTask {
   count: number
   marks: number
   negativeMark: number
+  codeLanguage?: string
 }
 
 /**
@@ -108,6 +111,7 @@ export function buildDepartmentalTopicTasks(params: {
     format: f.format,
     marks: Math.max(1, Number(f.marks) || 1),
     left: formatQuotas[idx] ?? 0,
+    codeLanguage: f.format === "coding_mcq" ? (f.codeLanguage || "python") : undefined,
   }))
 
   const penalty =
@@ -131,7 +135,7 @@ export function buildDepartmentalTopicTasks(params: {
       const chunkSize =
         bucket.format === "diagram" || bucket.format === "descriptive"
           ? 2
-          : bucket.format === "mcq_multi"
+          : bucket.format === "mcq_multi" || bucket.format === "coding_mcq"
             ? 4
             : 5
 
@@ -144,6 +148,7 @@ export function buildDepartmentalTopicTasks(params: {
           count: batch,
           marks: bucket.marks,
           negativeMark: bucket.format === "descriptive" ? 0 : penalty,
+          ...(bucket.codeLanguage ? { codeLanguage: bucket.codeLanguage } : {}),
         })
         leftInSlice -= batch
       }

@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import katex from "katex"
 import "katex/contrib/mhchem"
 
@@ -29,6 +30,7 @@ import { evaluateObjectiveAnswer, formatOptionDisplay } from "../lib/ai/question
 import { isBareStandaloneMath, normalizeMathContent } from "../lib/mathFormat"
 import { computePublicExamCapacity } from "../lib/publicExamCapacity"
 import {
+  applyAnswerWithAutoClearReview,
   findAnswerForQuestion,
   formatExamInstructions,
   getCleanExamDescription,
@@ -38,6 +40,7 @@ import {
 } from "../lib/attemptHelpers"
 import {
   buildSupportAutoReplyMessage,
+  DEFAULT_SUPPORT_OPENING_MESSAGE,
   shouldSendFollowUpAutoReply,
 } from "../lib/supportAutoReply"
 import {
@@ -74,11 +77,15 @@ import {
   setSupportSocketServer,
 } from "../lib/supportSocketServer"
 import { classifyCaptureShortcut, wipeClipboardOnCapture } from "../lib/antiScreenshot"
+import { assembleFullCode, codingOutputsMatch, executeCodingTests } from "../lib/codingRunner"
 import { CHAPTERS_DATABASE, getChapters } from "../lib/curriculumData"
 import {
   cleanCodingProblemText,
+  CODING_OUTPUT_LANGUAGES,
+  getCodingOutputLanguageLabel,
   getTemplateForLanguage,
   normalizeCodingLangKey,
+  normalizeCodingOutputLanguage,
   normalizeTemplateMap,
   parseLeetCodeProblemBlocks,
 } from "../lib/codingProblem"
@@ -1026,24 +1033,107 @@ test("attemptHelpers prevent answer wipes, resolve _id/id answers, and preserve 
   )
 })
 
-test("supportAutoReply builds category-aware responses and throttles rapid duplicate follow-ups", () => {
+test("applyAnswerWithAutoClearReview automatically clears Mark for Review when a substantive answer is given", () => {
+  // Unanswered question marked for review -> answering clears review automatically
+  const markedEmpty = [
+    { questionId: "q1", sectionType: "mcq", answer: "", isMarkedForReview: true },
+    { questionId: "q2", sectionType: "descriptive", answer: "", isMarkedForReview: true },
+  ]
+  const answeredMcq = applyAnswerWithAutoClearReview(markedEmpty, {
+    questionId: "q1",
+    sectionType: "mcq",
+    answer: "B",
+  })
+  assert.equal(answeredMcq.clearedReview, true)
+  assert.deepEqual(answeredMcq.answers[0], {
+    questionId: "q1",
+    sectionType: "mcq",
+    answer: "B",
+    isMarkedForReview: false,
+  })
+  // Sibling marked questions stay marked
+  assert.equal(answeredMcq.answers[1]?.isMarkedForReview, true)
+
+  // Fill-in-the-blanks / multi-choice array answers also clear Mark for Review once non-empty
+  const withBlanksMarked = [
+    { questionId: "q3", sectionType: "fillblanks", answer: ["", ""], isMarkedForReview: true },
+  ]
+  const answeredBlank = applyAnswerWithAutoClearReview(withBlanksMarked, {
+    questionId: "q3",
+    sectionType: "fillblanks",
+    answer: ["Newton", ""],
+  })
+  assert.equal(answeredBlank.clearedReview, true)
+  assert.equal(answeredBlank.answers[0]?.isMarkedForReview, false)
+
+  // Whitespace-only or cleared answer ("", []) must NOT silently strip Mark for Review
+  const clearedToEmpty = applyAnswerWithAutoClearReview(markedEmpty, {
+    questionId: "q2",
+    sectionType: "descriptive",
+    answer: "   ",
+  })
+  assert.equal(clearedToEmpty.clearedReview, false)
+  assert.equal(clearedToEmpty.answers[1]?.isMarkedForReview, true)
+
+  // Already-answered question marked for review clears review when user re-answers/changes option
+  const answeredThenMarked = [
+    { questionId: "q4", sectionType: "mcq", answer: "A", isMarkedForReview: true },
+  ]
+  const changedAnswer = applyAnswerWithAutoClearReview(answeredThenMarked, {
+    questionId: "q4",
+    sectionType: "mcq",
+    answer: "C",
+  })
+  assert.equal(changedAnswer.clearedReview, true)
+  assert.equal(changedAnswer.answers[0]?.answer, "C")
+  assert.equal(changedAnswer.answers[0]?.isMarkedForReview, false)
+
+  // Coding language switch preserves Mark for Review until student edits or submits actual code
+  const markedCoding = [
+    { questionId: "q5", sectionType: "coding", answer: "", isMarkedForReview: true },
+  ]
+  const switchedTemplate = applyAnswerWithAutoClearReview(
+    markedCoding,
+    { questionId: "q5", sectionType: "coding", answer: "def solve():\n    pass" },
+    { preserveReviewIfMarked: true }
+  )
+  assert.equal(switchedTemplate.clearedReview, false)
+  assert.equal(switchedTemplate.answers[0]?.isMarkedForReview, true)
+
+  const submittedCoding = applyAnswerWithAutoClearReview(switchedTemplate.answers, {
+    questionId: "q5",
+    sectionType: "coding",
+    answer: "print(42)",
+    totalPassed: 3,
+    totalCases: 3,
+  } as any)
+  assert.equal(submittedCoding.clearedReview, true)
+  assert.equal(submittedCoding.answers[0]?.isMarkedForReview, false)
+  assert.equal((submittedCoding.answers[0] as any)?.totalPassed, 3)
+})
+
+test("supportAutoReply returns default Support Desk opening message and throttles rapid duplicate follow-ups", () => {
+  const expectedOpening =
+    "Thank you for contacting Progrentures Support Desk!\n" +
+    "We have received your message. Our team will review and connect with you shortly. Kindly wait while our support team gets back to you.\n" +
+    "Thank you for your patience!"
+  assert.equal(DEFAULT_SUPPORT_OPENING_MESSAGE, expectedOpening)
+
   const quotaMsg = buildSupportAutoReplyMessage({
     instituteName: "Apex Academy",
     category: "quota_increase",
     subject: "Increase exam quota",
     message: "Please increase student seats from 10 to 50.",
   })
-  assert.ok(quotaMsg.includes("Apex Academy"))
-  assert.ok(/quota|limit/i.test(quotaMsg))
+  assert.equal(quotaMsg, expectedOpening)
 
-  const techMsg = buildSupportAutoReplyMessage({
+  const generalMsg = buildSupportAutoReplyMessage({
     instituteName: "Spark Coaching",
-    category: "technical_issue",
-    subject: "Student result issue",
-    message: "One student got 0 score on result portal.",
+    category: "general",
+    subject: "Support question",
+    message: "Need assistance with setup.",
   })
-  assert.ok(techMsg.includes("Spark Coaching"))
-  assert.ok(techMsg.includes("Student result issue"))
+  assert.equal(generalMsg, expectedOpening)
 
   const customMsg = buildSupportAutoReplyMessage({
     instituteName: "Nova Academy",
@@ -1131,6 +1221,32 @@ test("entranceAutoGenerator plans multi-subject auto tests, resolves chapters, r
   assert.ok(batches.every((b) => b.chapters.length > 0))
   assert.notEqual(batches[0].subject, batches[1].subject)
 
+  const largerBatches = buildEntranceGenerationBatches({
+    exam: "MHT_CET",
+    grade: "12",
+    subjects: ["Physics"],
+    subjectDist: {
+      Physics: { questions: 16, marksPerQuestion: 1, marks: 16 },
+    },
+    subjectTypeDist: {
+      Physics: [{ rowId: "Physics_mcq", formatId: "mcq", count: 16, marks: 1 }],
+    },
+    generationMode: "manual",
+    selectedChapters: [],
+    hasTopicsOrPdf: false,
+    class11Weightage: 0,
+    negativeMarkingEnabled: false,
+    negativeMarkPenalty: 0,
+    difficulty: "balanced",
+    defaultMarksPerQuestion: 1,
+    resolveClassDistributionFn: ({ totalQuestions }) => ({
+      class11Count: 0,
+      class12Count: totalQuestions,
+    }),
+  })
+  assert.equal(largerBatches.length, 2)
+  assert.equal(largerBatches.reduce((sum, batch) => sum + batch.count, 0), 16)
+
   // Validator accepts official subtopic of allowed chapter while still blocking out-of-syllabus chapters
   const subtopicMatch = validateAndCanonicalizeQuestion(
     {
@@ -1185,12 +1301,17 @@ test("examLaunchCache sanitizes answer keys, merges institute fallback, and pres
         questions: [
           {
             _id: "q1",
+            type: "coding",
             questionText: "Speed of light?",
             options: ["3e8", "3e6"],
             correctAnswer: "3e8",
             explanation: "Known constant",
             modelAnswer: "3e8",
             rubric: ["exact value"],
+            testCases: [
+              { input: "1", expectedOutput: "2", hidden: false },
+              { input: "2", expectedOutput: "3", hidden: true },
+            ],
           },
         ],
       },
@@ -1199,6 +1320,10 @@ test("examLaunchCache sanitizes answer keys, merges institute fallback, and pres
 
   assert.equal("competitiveGenerator" in (sanitized.settings || {}), false)
   assert.equal("correctAnswer" in sanitized.sections[0].questions[0], false)
+  assert.deepEqual(
+    sanitized.sections[0].questions[0].testCases.map((testCase: { hidden?: boolean }) => testCase.hidden),
+    [false]
+  )
   assert.equal("explanation" in sanitized.sections[0].questions[0], false)
   assert.equal("modelAnswer" in sanitized.sections[0].questions[0], false)
   assert.equal("rubric" in sanitized.sections[0].questions[0], false)
@@ -1668,6 +1793,93 @@ test("coding_mcq normalizes, validates codeSnippet/options, avoids false dedup a
   assert.equal(batch.questions[0].questionFormat, "coding_mcq")
   assert.equal(batch.questions[0].codeLanguage, "python")
   assert.equal(batch.questions[0].codeSnippet, "nums = [10, 20, 30]\nprint(nums[-2])")
+
+  // Coding Output Based Question language helpers + strict prompt language directive + coding storage normalization
+  assert.ok(CODING_OUTPUT_LANGUAGES.some((l) => l.value === "cpp" && l.label === "C++"))
+  assert.equal(normalizeCodingOutputLanguage("C++"), "cpp")
+  assert.equal(normalizeCodingOutputLanguage("py"), "python")
+  assert.equal(getCodingOutputLanguageLabel("cpp"), "C++")
+  assert.equal(getCodingOutputLanguageLabel("java"), "Java")
+
+  const cppPrompt = buildQuestionGenerationPrompt({
+    examName: "CS Assessment",
+    subject: "C++ Programming",
+    chapters: ["Pointers"],
+    format: "coding_mcq",
+    codeLanguage: "cpp",
+    count: 2,
+    difficulty: "medium",
+    difficultyCounts: { easy: 0, medium: 2, hard: 0 },
+    marks: 3,
+    negativeMark: 0,
+  })
+  assert.ok(cppPrompt.formatDirectives.includes("C++"))
+  assert.ok(cppPrompt.formatDirectives.includes('"codeLanguage": "cpp"'))
+  assert.ok(cppPrompt.taskPrompt.includes("Target Programming Language: C++"))
+
+  // Missing codeLanguage in AI output falls back cleanly to requested codeLanguage
+  const missingLangTransport: GeminiTransportFn = async () => ({
+    status: 200,
+    bodyText: JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify([
+                  {
+                    questionFormat: "coding_mcq",
+                    codeSnippet: "int x = 5;\nSystem.out.println(++x);",
+                    questionText: "What will be printed when this Java code runs?",
+                    chapter: "Operators",
+                    topic: "Pre-increment",
+                    difficulty: "easy",
+                    options: ["5", "6", "4", "Compile Error"],
+                    correctAnswer: "6",
+                    explanation: "Pre-increment increments x before System.out.println prints 6.",
+                  },
+                ]),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  })
+  const javaBatch = await generateQuestionBatch({
+    examName: "Java OOP Quiz",
+    subject: "Object Oriented Programming",
+    chapters: ["Operators"],
+    format: "coding_mcq",
+    codeLanguage: "java",
+    count: 1,
+    difficulty: "easy",
+    marks: 2,
+    negativeMark: 0,
+    transportOverride: missingLangTransport,
+  })
+  assert.equal(javaBatch.questions.length, 1)
+  assert.equal(javaBatch.questions[0].codeLanguage, "java")
+
+  // Coding Studio payload normalization converts legacy isHidden -> hidden & normalizes template keys
+  const storedCoding = toExamQuestionPayload(
+    normalizeStoredQuestion(
+      {
+        type: "coding",
+        questionText: "Reverse an array in-place.",
+        marks: 15,
+        languages: ["C++", "Python"],
+        codeTemplates: { "C++": "class Solution { public: void solve() {} };" },
+        driverCode: { "C++": "int main() { return 0; }" },
+        testCases: [{ input: "[1,2,3]", expectedOutput: "[3,2,1]", isHidden: true }],
+        constraints: ["1 <= n <= 10^4"],
+      },
+      0
+    )
+  )
+  assert.equal(storedCoding.type, "coding")
+  assert.equal((storedCoding.codeTemplates as Record<string, string>)?.cpp, "class Solution { public: void solve() {} };")
+  assert.deepEqual(storedCoding.testCases, [{ input: "[1,2,3]", expectedOutput: "[3,2,1]", hidden: true }])
 })
 
 test("resultExportHelpers filters, sorts by rank/name/date, computes summary metrics, and sanitizes PDF titles", () => {
@@ -1816,4 +2028,185 @@ test("callGeminiJson fast-fails over on HTTP 404 model unavailability and AbortE
   )
   assert.equal(resTimeout.data.recovered, true)
   assert.equal(resTimeout.meta.attempts, 2)
+
+  // HTTP 503 high demand immediately switches to fallback model without retrying the same overloaded model
+  const modelsTried503: string[] = []
+  const transport503: GeminiTransportFn = async ({ model }) => {
+    modelsTried503.push(model)
+    if (modelsTried503.length === 1) {
+      return {
+        status: 503,
+        bodyText: '{"error":{"code":503,"message":"This model is currently experiencing high demand."}}',
+      }
+    }
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: JSON.stringify({ fastFallback: true }) }] },
+          },
+        ],
+      }),
+    }
+  }
+
+  const res503 = await callGeminiJson<{ fastFallback: boolean }>(
+    {
+      userPrompt: "Test 503 fast model failover",
+      preferredModel: "gemini-3.1-flash-lite",
+      maxAttemptsPerKeyModel: 2,
+    },
+    transport503
+  )
+  assert.equal(res503.data.fastFallback, true)
+  assert.equal(modelsTried503[0], "gemini-3.1-flash-lite")
+  assert.notEqual(modelsTried503[1], "gemini-3.1-flash-lite")
+  assert.equal(res503.meta.attempts, 2)
+})
+
+test("codingRunner attaches typing-safe drivers even without stored driverCode and matches multi-format outputs", () => {
+  // Python attaches typing + __future__ prelude and robust driver even if driverCode is omitted
+  const pyFull = assembleFullCode(
+    "class Solution:\n    def solve(self, nums: List[int]) -> int:\n        return sum(nums)",
+    "",
+    "python"
+  )
+  assert.ok(pyFull.includes("from __future__ import annotations"))
+  assert.ok(pyFull.includes("from typing import Any, Dict, List"))
+  assert.ok(pyFull.includes("if __name__ == '__main__':"))
+
+  // Java driver keeps valid escaped regex (no illegal escape char) and works when driverCode is omitted
+  const javaFull = assembleFullCode(
+    "public class Solution {\n    public int[] solve(int[] nums, int target) { return new int[]{0, 1}; }\n}",
+    "",
+    "java"
+  )
+  assert.ok(javaFull.includes('inner.split("\\\\],\\\\s*\\\\[")'))
+  assert.ok(javaFull.includes("class Solution"))
+  assert.ok(javaFull.includes("public class Main"))
+
+  // C++ strips accidental duplicate `class Solution` declarations from AI drivers
+  const cppFull = assembleFullCode(
+    "class Solution { public: int solve(int n) { return n * 2; } };",
+    "class Solution {\npublic:\n    int solve(int n);\n};\nint main() { return 0; }",
+    "cpp"
+  )
+  assert.equal((cppFull.match(/\bclass\s+Solution\b/g) || []).length, 1)
+  assert.ok(cppFull.includes("int main()"))
+
+  // Output comparator tolerates quoted/unquoted strings, Python/JSON booleans, spacing, floats, and arrays
+  assert.equal(codingOutputsMatch("[0, 1]\n", "[0,1]"), true)
+  assert.equal(codingOutputsMatch('"olleh"\n', "olleh"), true)
+  assert.equal(codingOutputsMatch("True\n", "true"), true)
+  assert.equal(codingOutputsMatch("1\n", "true"), true)
+  assert.equal(codingOutputsMatch("['a', 'b']\n", '["a","b"]'), true)
+  assert.equal(codingOutputsMatch("3.0\n", "3"), true)
+  assert.equal(codingOutputsMatch("1 2 3\n", "[1,2,3]"), true)
+  assert.equal(codingOutputsMatch("42\n", "99"), false)
+})
+
+test("codingRunner supports problem-specific entrypoint names across JavaScript, C++, Go, and Rust", () => {
+  const javascriptCode = `class Solution {
+  twoSum(nums, target) {
+    for (let i = 0; i < nums.length; i++) {
+      for (let j = i + 1; j < nums.length; j++) {
+        if (nums[i] + nums[j] === target) return [i, j];
+      }
+    }
+    return [];
+  }
+}`
+  const javascriptProgram = assembleFullCode(javascriptCode, "", "javascript")
+  const javascriptOutput = execFileSync(process.execPath, ["-e", javascriptProgram], {
+    input: "[2,7,11,15]\n9\n",
+    encoding: "utf8",
+  })
+  assert.equal(codingOutputsMatch(javascriptOutput, "[0,1]"), true)
+
+  const cppProgram = assembleFullCode(
+    "class Solution { public: int twoSum(int target) { return target; } };",
+    "int main() { Solution sol; vector<int> nums{2,7}; auto result = sol.solve(nums, 9); }",
+    "cpp"
+  )
+  assert.ok(cppProgram.includes("sol.twoSum(nums, 9)"))
+  assert.ok(cppProgram.includes("#include <vector>"))
+  assert.ok(cppProgram.includes("using namespace std;"))
+
+  const cppTwoSumProgram = assembleFullCode(
+    `class Solution {
+public:
+    vector<int> twoSum(vector<int>& nums, int target) {
+        for (int i = 0; i < nums.size(); i++) {
+            for (int j = i + 1; j < nums.size(); j++) {
+                if (nums[i] + nums[j] == target) return {i, j};
+            }
+        }
+        return {};
+    }
+};`,
+    "",
+    "cpp"
+  )
+  assert.ok(cppTwoSumProgram.includes("solution.twoSum(nums, target)"))
+  assert.ok(cppTwoSumProgram.includes("std::istringstream input(firstLine)"))
+  assert.ok(cppTwoSumProgram.includes("std::cout << result[i]"))
+  assert.ok(cppTwoSumProgram.includes("#include <sstream>"))
+
+  const goProgram = assembleFullCode(
+    "package main\ntype Solution struct{}\nfunc (s *Solution) TwoSum(nums []int, target int) []int { return nil }",
+    "package main\nimport \"fmt\"\nfunc main() { sol := Solution{}; fmt.Println(sol.Solve([]int{2,7}, 9)) }",
+    "go"
+  )
+  assert.ok(goProgram.includes("sol.TwoSum([]int{2,7}, 9)"))
+
+  const rustProgram = assembleFullCode(
+    "struct Solution;\nimpl Solution { pub fn two_sum(nums: Vec<i32>, target: i32) -> Vec<i32> { vec![] } }",
+    "fn main() { println!(\"{:?}\", Solution::solve(vec![2,7], 9)); }",
+    "rust"
+  )
+  assert.ok(rustProgram.includes("Solution::two_sum(vec![2,7], 9)"))
+})
+
+test("executeCodingTests uses the selected Judge0 language and omits hidden cases in visible runs", async () => {
+  const originalFetch = globalThis.fetch
+  let submittedLanguageId = 0
+  let submissions = 0
+  globalThis.fetch = (async (input, init) => {
+    if (init?.method === "POST") {
+      const requestBody = JSON.parse(String(init.body))
+      submittedLanguageId = requestBody.language_id
+      submissions++
+      return new Response(JSON.stringify({ token: "test-token" }), { status: 201 })
+    }
+
+    return new Response(
+      JSON.stringify({
+        stdout: Buffer.from("42\n").toString("base64"),
+        status: { id: 3, description: "Accepted" },
+      }),
+      { status: 200 }
+    )
+  }) as typeof fetch
+
+  try {
+    const results = await executeCodingTests({
+      code: "int main() { return 0; }",
+      language: "C++",
+      visibleOnly: true,
+      testCases: [
+        { input: "1", expectedOutput: "42", hidden: false },
+        { input: "2", expectedOutput: "0", hidden: true },
+      ],
+    })
+
+    assert.equal(submittedLanguageId, 54)
+    assert.equal(submissions, 1)
+    assert.deepEqual(results.map((result) => result.caseIndex), [0])
+    assert.equal(results[0].passed, true)
+    assert.equal(results[0].expectedOutput, "42")
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

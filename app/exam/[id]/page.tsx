@@ -317,7 +317,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
           {resultsPublished && (
             <Link
               href={`/exam/${id}/results${isPublicAccess ? "?access=public" : ""}`}
-              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-xs transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-[#324158] hover:bg-[#253244] text-white text-xs sm:text-sm font-semibold shadow-xs transition-colors"
             >
               <BarChart2 size={15} />
               <span>Check Results</span>
@@ -396,12 +396,14 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
             </div>
           )}
 
-          <div className="mb-8">
-            <h2 className="text-lg font-bold text-[#324158] mb-3">About This Exam</h2>
-            <p className="text-sm text-gray-500 leading-relaxed whitespace-pre-line">
-              {customDescription || `This examination covers the ${exam.subject || "prescribed"} curriculum. The exam is designed to assess your understanding and problem-solving abilities.`}
-            </p>
-          </div>
+          {customDescription && (
+            <div className="mb-8">
+              <h2 className="text-lg font-bold text-[#324158] mb-3">About This Exam</h2>
+              <p className="text-sm text-gray-500 leading-relaxed whitespace-pre-line">
+                {customDescription}
+              </p>
+            </div>
+          )}
 
           {/* Instructions */}
           <div className="bg-gray-50/50 rounded-2xl border border-gray-100 overflow-hidden">
@@ -428,21 +430,21 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
         <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 lg:sticky lg:top-24">
           {/* Published Results Banner directly on Exam Link */}
           {resultsPublished && (
-            <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-xs flex flex-col gap-3">
+            <div className="mb-6 p-4 bg-[#eaf0f8] border border-[#324158]/25 rounded-2xl shadow-xs flex flex-col gap-3">
               <div className="flex items-start gap-2.5">
-                <CheckCircle size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                <CheckCircle size={18} className="text-[#324158] shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+                  <p className="text-xs font-bold text-[#324158] uppercase tracking-wider">
                     Results Published
                   </p>
-                  <p className="text-xs text-emerald-800 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-[#324158] mt-0.5 leading-relaxed">
                     Exam results are now live. Enter your Email Address and Mobile Number in the Result Portal to view your score and analytics.
                   </p>
                 </div>
               </div>
               <Link
                 href={`/exam/${id}/results${isPublicAccess ? "?access=public" : ""}`}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition-colors shadow-xs"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#324158] hover:bg-[#253244] px-4 py-2.5 text-xs font-bold text-white transition-colors shadow-xs"
               >
                 <BarChart2 size={15} />
                 <span>View Your Result</span>
@@ -457,20 +459,20 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
               className={`mb-6 p-4 rounded-2xl flex items-start gap-3 shadow-xs border ${
                 exam.publicAccessLimit?.limitReached
                   ? "bg-red-50 border-red-200"
-                  : "bg-blue-50 border-blue-200"
+                  : "bg-[#eaf0f8] border-[#324158]/25"
               }`}
             >
               {exam.publicAccessLimit?.limitReached ? (
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               ) : (
-                <Globe className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                <Globe className="w-5 h-5 text-[#324158] shrink-0 mt-0.5" />
               )}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <span
                       className={`text-xs font-bold uppercase tracking-wide ${
-                        exam.publicAccessLimit?.limitReached ? "text-red-900" : "text-blue-900"
+                        exam.publicAccessLimit?.limitReached ? "text-red-900" : "text-[#324158]"
                       }`}
                     >
                       {exam.publicAccessLimit?.limitReached ? "Public Limit Reached" : "Public / Open Access"}
@@ -479,7 +481,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
                         exam.publicAccessLimit?.limitReached
                           ? "bg-red-100 text-red-700 border-red-200"
-                          : "bg-blue-100 text-blue-700 border-blue-200"
+                          : "bg-white text-[#324158] border-[#324158]/20"
                       }`}
                     >
                       {exam.publicAccessLimit?.limitReached ? "Registration Closed" : "Open to Anyone"}
@@ -490,7 +492,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         exam.publicAccessLimit.limitReached
                           ? "bg-red-100 text-red-800 border-red-300"
-                          : "bg-white text-blue-800 border-blue-200"
+                          : "bg-white text-[#324158] border-[#324158]/20"
                       }`}
                     >
                       {exam.publicAccessLimit.usedSeats} / {exam.publicAccessLimit.maxStudents} Seats
@@ -499,7 +501,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
                 </div>
                 <p
                   className={`text-xs mt-1 leading-relaxed ${
-                    exam.publicAccessLimit?.limitReached ? "text-red-800" : "text-blue-800"
+                    exam.publicAccessLimit?.limitReached ? "text-red-800" : "text-[#324158]"
                   }`}
                 >
                   {exam.publicAccessLimit?.limitReached
@@ -539,17 +541,17 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
 
           {/* Schedule Status Banner: Within 5-min Early Setup Window */}
           {schedule.isBeforeStart && schedule.canEnterSetup && schedule.startDt && (
-            <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-sm">
+            <div className="mb-6 p-4 bg-[#eaf0f8] border border-[#324158]/25 rounded-2xl shadow-sm">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Camera size={14} className="text-emerald-600 animate-pulse" /> Camera Setup Open
+                <span className="text-xs font-bold text-[#324158] uppercase tracking-wider flex items-center gap-1.5">
+                  <Camera size={14} className="text-[#324158] animate-pulse" /> Camera Setup Open
                 </span>
-                <span className="text-xs font-mono font-black text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300">
+                <span className="text-xs font-mono font-black text-[#324158] bg-white px-2.5 py-0.5 rounded-full border border-[#324158]/20">
                   Exam in {formatCountdown(schedule.secondsUntilStart)}
                 </span>
               </div>
-              <p className="text-xs text-emerald-700 font-medium">
-                You can now proceed to test your camera and review proctoring rules. The exam paper unlocks automatically at <strong className="font-semibold text-emerald-950">{formatScheduleDateTime(schedule.startDt)}</strong>.
+              <p className="text-xs text-[#324158] font-medium">
+                You can now proceed to test your camera and review proctoring rules. The exam paper unlocks automatically at <strong className="font-semibold text-[#324158]">{formatScheduleDateTime(schedule.startDt)}</strong>.
               </p>
             </div>
           )}
@@ -566,14 +568,14 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
           )}
 
           {schedule.canStart && schedule.endDt && (
-            <div className="mb-6 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800">
+            <div className="mb-6 p-3 bg-[#eaf0f8] border border-[#324158]/25 rounded-xl flex items-center justify-between text-xs text-[#324158]">
               <div className="flex items-center gap-2">
-                <Clock size={13} className="text-emerald-600" />
+                <Clock size={13} className="text-[#324158]" />
                 <span>
-                  Closes & auto-submits at: <strong className="font-semibold text-emerald-950">{formatScheduleDateTime(schedule.endDt)}</strong>
+                  Closes & auto-submits at: <strong className="font-semibold text-[#324158]">{formatScheduleDateTime(schedule.endDt)}</strong>
                 </span>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full">
+              <span className="text-[10px] font-bold uppercase tracking-wider bg-[#324158] text-white px-2 py-0.5 rounded-full">
                 Active
               </span>
             </div>

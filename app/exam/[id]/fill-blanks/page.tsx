@@ -247,9 +247,13 @@ export default function FillBlanksPage({ params }: { params: Promise<{ id: strin
             <div className="ml-auto flex items-center gap-2">
               <button
                 onClick={() => setCurrentQ(Math.max(0, currentQ - 1))}
-                className="px-4 py-2 text-sm font-semibold border border-[#F59E0B] text-[#F59E0B] rounded-xl hover:bg-amber-50"
+                style={{
+                  borderColor: exam?.institute?.themeColor || "#324158",
+                  color: exam?.institute?.themeColor || "#324158",
+                }}
+                className="px-4 py-2 text-sm font-semibold border rounded-xl bg-white hover:bg-slate-50 transition-colors cursor-pointer"
               >
-                Mark for Review
+                Marks for review
               </button>
               <button
                 onClick={() => setBlanksAnswers((p) => ({ ...p, [qId]: {} }))}

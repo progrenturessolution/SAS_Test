@@ -7,6 +7,7 @@ import User from "@/models/User"
 import Exam from "@/models/Exam"
 import { capPermissionsToOrganization } from "@/lib/teamAuth"
 import {
+  hasAnyTeamPermission,
   isOrganizationOwnerSession,
   isSuperAdminSession,
   normalizeOrganizationType,
@@ -53,6 +54,15 @@ async function authorizeOwnerAndFindMember(req: Request, memberId: string) {
     }
   }
 
+  if (!isSuperAdminSession(session) && institute.limits?.features?.teamManagement === false) {
+    return {
+      error: NextResponse.json(
+        { error: "Access Restricted: Team Management is not enabled in your organization plan. Contact administrator." },
+        { status: 403 }
+      ),
+    }
+  }
+
   return { session, member, institute }
 }
 
@@ -77,7 +87,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         designation: auth.member.designation || "",
         status:
           auth.member.status === "suspended" || auth.member.status === "deactivated"
-            ? "suspended"
+            ? "deactivated"
             : "active",
         teamPassword: auth.member.teamPassword || "",
         teamPermissions: normalizeTeamPermissions(auth.member.teamPermissions),
@@ -146,14 +156,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       member.teamPassword = nextPassword
     }
 
-    if (body?.status === "active" || body?.status === "suspended") {
-      member.status = body.status
+    if (body?.status === "active" || body?.status === "deactivated" || body?.status === "suspended") {
+      member.status = body.status === "active" ? "active" : "deactivated"
       member.isActive = body.status === "active"
     }
 
     if (body?.teamPermissions && typeof body.teamPermissions === "object") {
       const cappedPermissions = capPermissionsToOrganization(body.teamPermissions, institute)
-      if (!Object.values(cappedPermissions).some(Boolean)) {
+      if (!hasAnyTeamPermission(cappedPermissions)) {
         return NextResponse.json(
           { error: "Select at least one enabled access permission for this team member." },
           { status: 400 }
@@ -179,7 +189,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         designation: member.designation || "",
         status:
           member.status === "suspended" || member.status === "deactivated"
-            ? "suspended"
+            ? "deactivated"
             : "active",
         teamPassword: member.teamPassword || "",
         teamPermissions: normalizeTeamPermissions(member.teamPermissions),

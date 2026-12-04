@@ -14,6 +14,7 @@ export interface IInstituteLimits {
     pdfImport: boolean
     departmentalExams?: boolean
     aspirantsManagement?: boolean
+    teamManagement?: boolean
     customLogo?: boolean
     customThemeColor?: boolean
   }
@@ -75,6 +76,7 @@ const InstituteSchema = new Schema<IInstitute>(
         pdfImport: { type: Boolean, default: true },
         departmentalExams: { type: Boolean, default: true },
         aspirantsManagement: { type: Boolean, default: true },
+        teamManagement: { type: Boolean, default: true },
         customLogo: { type: Boolean, default: true },
         customThemeColor: { type: Boolean, default: true },
       },

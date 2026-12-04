@@ -1,9 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { Building2, Layers, Loader2 } from "lucide-react"
 
 interface AdminLoginClientProps {
   portalType: "institute" | "admin" | "department"
@@ -20,6 +19,20 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
   const [rememberMe, setRememberMe] = useState(true)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    setActivePortal(portalType)
+    setError("")
+  }, [portalType])
+
+  useEffect(() => {
+    if (typeof document === "undefined") return
+    document.title = isAdminPortal
+      ? "Platform Admin Login | Testro Lab"
+      : isDepartmentPortal
+        ? "Department Login | Testro Lab"
+        : "Organization Login | Testro Lab"
+  }, [isAdminPortal, isDepartmentPortal])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -72,10 +85,10 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
       </div>
 
       {/* Main Content Showcase */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[1140px] flex-1 items-center justify-center px-6 py-12 sm:px-10 lg:py-16">
-        <div className="grid w-full grid-cols-1 items-center gap-12 lg:grid-cols-[1.12fr_0.88fr] lg:gap-16">
-          {/* Left Column: Brand & Platform Value Proposition */}
-          <div>
+      <main className="relative z-10 mx-auto flex w-full max-w-[1140px] flex-1 items-center justify-center px-6 py-10 sm:px-10 lg:py-16">
+        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[1.08fr_0.92fr] lg:gap-16">
+          {/* Left Column: Brand & Platform Value Proposition (Desktop) */}
+          <div className="hidden lg:block">
             {/* Logo: Progrentures TestroLab */}
             <Link href="/" className="inline-block group">
               <Image
@@ -84,37 +97,48 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                 width={260}
                 height={70}
                 priority
-                className="h-12 sm:h-14 w-auto object-contain transition-transform group-hover:scale-[1.02]"
+                className="h-14 w-auto object-contain transition-transform group-hover:scale-[1.02]"
               />
             </Link>
 
             {/* Horizontal Dark Accent Line */}
-            <div className="my-8 h-[3.5px] w-12 rounded-full bg-[#0f172a]" />
+            <div className="my-7 h-[3.5px] w-12 rounded-full bg-[#0f172a]" />
+
+            {/* Portal Context Pill */}
+            <div className="mb-3 inline-flex items-center rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#324158] shadow-2xs">
+              {isAdminPortal ? (
+                <span>Platform Admin Portal</span>
+              ) : isDepartmentPortal ? (
+                <span>College Department Portal</span>
+              ) : (
+                <span>Organization &amp; College Portal</span>
+              )}
+            </div>
 
             {/* Platform Headline */}
-            <h1 className="text-4xl font-extrabold tracking-[-0.035em] text-[#324158] sm:text-[44px] sm:leading-[1.12]">
+            <h1 className="text-[44px] font-extrabold leading-[1.12] tracking-[-0.035em] text-[#324158]">
               Testro Lab Platform
             </h1>
 
             {/* Sub-description */}
-            <p className="mt-4 max-w-[460px] text-[15px] font-normal leading-relaxed text-[#64748b] sm:text-base">
-              Create secure competitive and board mock exams, manage questions, and track aspirant performance with a simple and reliable system.
+            <p className="mt-4 max-w-[460px] text-base font-normal leading-relaxed text-[#64748b]">
+              Create secure competitive and board mock exams, manage questions, and track performance with a simple and reliable system.
             </p>
 
             {/* 3 Feature Pills */}
-            <div className="mt-9 flex flex-wrap items-center gap-3.5 text-xs font-semibold text-[#324158] sm:text-[13px]">
+            <div className="mt-9 flex flex-wrap items-center gap-3.5 text-[13px] font-semibold text-[#324158]">
               <div>Create Exams</div>
               <span className="text-gray-300">|</span>
-              <div>Manage Aspirants</div>
+              <div>{isDepartmentPortal ? "Manage Students" : "Manage Aspirants"}</div>
               <span className="text-gray-300">|</span>
               <div>Track Performance</div>
             </div>
           </div>
 
           {/* Right Column: Clean White Login Card */}
-          <div className="w-full max-w-[430px] rounded-2xl border border-gray-100 bg-white p-7 shadow-[0_15px_40px_-12px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.03)] sm:p-9">
-            {/* Mobile Brand Logo */}
-            <div className="lg:hidden mb-6 flex justify-center sm:justify-start">
+          <div className="mx-auto w-full max-w-[440px] rounded-2xl border border-gray-100 bg-white p-7 shadow-[0_15px_40px_-12px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.03)] sm:p-9 lg:mx-0 lg:ml-auto">
+            {/* Mobile & Tablet Brand Logo */}
+            <div className="lg:hidden mb-6 flex justify-center">
               <Link href="/" className="inline-block">
                 <Image
                   src="/Progrentures TestroLab Logo (White Backroung).png"
@@ -127,9 +151,13 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
               </Link>
             </div>
 
-            {/* Portal Switcher (Public Institute/College vs Department) */}
-            {!isAdminPortal && (
-              <div className="mb-5 grid grid-cols-2 rounded-xl border border-gray-200 bg-gray-50 p-1">
+            {/* Portal Switcher (Organization vs Department) */}
+            {isAdminPortal ? (
+              <div className="mb-5 inline-flex h-9 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-[#111c2e]">
+                <span>Platform Administration</span>
+              </div>
+            ) : (
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-gray-100/75 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -139,14 +167,13 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                       window.history.replaceState(null, "", "/institute/login")
                     }
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition-all cursor-pointer ${
                     activePortal === "institute"
                       ? "bg-white text-[#111c2e] shadow-xs border border-gray-200/80"
                       : "text-gray-500 hover:text-gray-800"
                   }`}
                 >
-                  <Building2 className="h-3.5 w-3.5" />
-                  <span>Organization / College</span>
+                  <span>Organization</span>
                 </button>
                 <button
                   type="button"
@@ -157,32 +184,31 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                       window.history.replaceState(null, "", "/department/login")
                     }
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition-all cursor-pointer ${
                     activePortal === "department"
                       ? "bg-white text-[#111c2e] shadow-xs border border-gray-200/80"
                       : "text-gray-500 hover:text-gray-800"
                   }`}
                 >
-                  <Layers className="h-3.5 w-3.5" />
                   <span>Department</span>
                 </button>
               </div>
             )}
 
             {/* Card Header */}
-            <h2 className="text-[24px] font-bold tracking-tight text-[#324158]">
+            <h2 className="text-[24px] font-bold tracking-tight text-[#324158] leading-tight">
               {isAdminPortal
                 ? "Platform Admin Login"
                 : isDepartmentPortal
                   ? "Department Login"
-                  : "Organization / College Login"}
+                  : "Organization Login"}
             </h2>
-            <p className="mt-1 text-sm text-[#64748b] mb-6">
+            <p className="mt-1.5 mb-5 min-h-[40px] text-sm leading-5 text-[#64748b]">
               {isDepartmentPortal
-                ? "Sign in with your Department HOD / Coordinator credentials"
+                ? "Sign in with your Department HOD or Coordinator credentials."
                 : isInstitute
-                  ? "Sign in to your Coaching Institute or College portal"
-                  : "Sign in to continue to Testro Lab"}
+                  ? "Sign in with your Organization, Team Member, or College Admin credentials."
+                  : "Sign in with your Platform Super Admin credentials."}
             </p>
 
             {/* Error Message */}
@@ -196,6 +222,9 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               {/* Email Input */}
               <div>
+                <label htmlFor="login-email" className="sr-only">
+                  Email address
+                </label>
                 <input
                   id="login-email"
                   type="email"
@@ -206,7 +235,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                       ? "Admin Email"
                       : isDepartmentPortal
                         ? "Department Email"
-                        : "Organization / College Email"
+                        : "Organization / Team Email"
                   }
                   required
                   className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3.5 text-sm text-[#324158] placeholder:text-gray-400 outline-none transition focus:border-[#0f172a] focus:ring-1 focus:ring-[#0f172a]"
@@ -215,6 +244,9 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
 
               {/* Password Input */}
               <div className="relative">
+                <label htmlFor="login-password" className="sr-only">
+                  Password
+                </label>
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
@@ -222,12 +254,12 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"
                   required
-                  className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3.5 pr-14 text-sm text-[#324158] placeholder:text-gray-400 outline-none transition focus:border-[#0f172a] focus:ring-1 focus:ring-[#0f172a]"
+                  className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3.5 pr-16 text-sm text-[#324158] placeholder:text-gray-400 outline-none transition focus:border-[#0f172a] focus:ring-1 focus:ring-[#0f172a]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-500 hover:text-gray-800 cursor-pointer select-none"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-800 cursor-pointer select-none"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? "Hide" : "Show"}
@@ -236,7 +268,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
 
               {/* Keep Me Signed In Checkbox */}
               <div className="pt-0.5 pb-1">
-                <label className="flex items-center gap-2 text-xs text-[#64748b] cursor-pointer select-none">
+                <label className="inline-flex items-center gap-2 text-xs text-[#64748b] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={rememberMe}
@@ -251,29 +283,31 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
               <button
                 type="submit"
                 disabled={loading}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#111c2e] hover:bg-[#0b1320] text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+                className="flex h-11 w-full items-center justify-center rounded-lg bg-[#111c2e] hover:bg-[#0b1320] text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <span>Sign In</span>
-                )}
+                <span>{loading ? "Signing In..." : "Sign In"}</span>
               </button>
             </form>
 
-            {/* Bottom Register Contact Link */}
-            <div className="mt-7 border-t border-gray-100 pt-4 text-center sm:text-left text-[11.5px] text-[#64748b]">
+            {/* Bottom Contact / Portal Note */}
+            <div className="mt-6 flex min-h-[56px] items-center border-t border-gray-100 pt-4 text-left text-[12px] leading-relaxed text-[#64748b]">
               {isDepartmentPortal ? (
                 <span>
                   Managed by your College Admin? Contact your College HOD / Admin to reset department credentials.
                 </span>
+              ) : isAdminPortal ? (
+                <span>
+                  Looking for Organization or Department login?{" "}
+                  <Link
+                    href="/institute/login"
+                    className="font-bold text-[#324158] hover:underline"
+                  >
+                    Open Portal Login
+                  </Link>
+                </span>
               ) : (
-                <>
-                  <span>
-                    {isInstitute
-                      ? "Want to register a new organization or college? "
-                      : "Need help managing your organization access? "}
-                  </span>
+                <span>
+                  Want to register a new organization or college?{" "}
                   <button
                     type="button"
                     onClick={() =>
@@ -282,11 +316,11 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                         "_blank"
                       )
                     }
-                    className="font-bold text-[#324158] hover:underline cursor-pointer inline-flex items-center gap-1"
+                    className="font-bold text-[#324158] hover:underline cursor-pointer"
                   >
-                    <span>Contact Platform Admin</span>
+                    Contact Platform Admin
                   </button>
-                </>
+                </span>
               )}
             </div>
           </div>
@@ -294,7 +328,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
       </main>
 
       {/* Footer Bar */}
-      <footer className="relative z-10 w-full border-t border-gray-100/90 bg-white/70 px-6 py-4.5 text-xs text-gray-500 backdrop-blur-xs sm:px-12">
+      <footer className="relative z-10 w-full border-t border-gray-100/90 bg-white/70 px-6 py-4.5 text-xs text-gray-500 backdrop-blur-xs sm:px-10">
         <div className="mx-auto flex max-w-[1140px] flex-col items-center justify-between gap-3 sm:flex-row">
           <div className="flex items-center gap-2 text-[#64748b]">
             <span>© 2026 Testro Lab</span>

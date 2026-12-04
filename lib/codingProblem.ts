@@ -2,6 +2,35 @@ export const STUDIO_LANGUAGES = ["Python", "Java", "C++", "JavaScript", "Go", "R
 
 export type StudioLanguage = (typeof STUDIO_LANGUAGES)[number]
 
+export const CODING_OUTPUT_LANGUAGES = [
+  { value: "python", label: "Python" },
+  { value: "cpp", label: "C++" },
+  { value: "c", label: "C" },
+  { value: "java", label: "Java" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "sql", label: "SQL" },
+  { value: "pseudocode", label: "Pseudocode" },
+] as const
+
+export type CodingOutputLanguageValue = (typeof CODING_OUTPUT_LANGUAGES)[number]["value"]
+
+export function normalizeCodingOutputLanguage(lang?: string): string {
+  const lower = String(lang || "").trim().toLowerCase()
+  if (!lower) return "python"
+  if (lower === "c++" || lower === "cpp" || lower === "cxx") return "cpp"
+  if (lower === "py" || lower === "python3" || lower === "python 3") return "python"
+  if (lower === "js" || lower === "node" || lower === "nodejs") return "javascript"
+  if (lower === "ts") return "typescript"
+  if (lower === "pseudo" || lower === "pseudo-code") return "pseudocode"
+  return lower
+}
+
+export function getCodingOutputLanguageLabel(lang?: string): string {
+  const key = normalizeCodingOutputLanguage(lang)
+  return CODING_OUTPUT_LANGUAGES.find((entry) => entry.value === key)?.label || (lang ? lang.trim() : "Python")
+}
+
 export const NEUTRAL_STARTER_TEMPLATES: Record<string, string> = {
   python: "class Solution:\n    def solve(self, *args):\n        # Write your solution here\n        pass\n",
   javascript: "class Solution {\n    solve(...args) {\n        // Write your solution here\n    }\n}\n",

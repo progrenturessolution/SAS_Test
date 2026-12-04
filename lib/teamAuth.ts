@@ -87,7 +87,7 @@ export async function resolveTeamMemberActor(
     return {
       ok: false,
       status: 403,
-      error: "Your team member account has been suspended by the organization admin.",
+      error: "Your team member account has been deactivated by the organization admin.",
     }
   }
 
@@ -127,6 +127,14 @@ export async function resolveTeamMemberActor(
         ok: false,
         status: 403,
         error: "Organization subscription plan has expired.",
+      }
+    }
+
+    if (institute.limits?.features?.teamManagement === false) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Team Management is disabled in your organization plan.",
       }
     }
 

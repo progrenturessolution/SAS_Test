@@ -21,6 +21,7 @@ interface CodingQuestion {
   difficulty?: string
   codeTemplate?: string
   codeTemplates?: Record<string, string>
+  driverCode?: Record<string, string>
   languages?: string[]
   testCases?: TestCase[]
   constraints?: string[]
@@ -49,8 +50,10 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
   const [currentQ, setCurrentQ] = useState(0)
   const [lang, setLang] = useState("Python")
   const [codes, setCodes] = useState<Record<string, string>>({})
+  const [codeLanguages, setCodeLanguages] = useState<Record<string, string>>({})
   const [activeCase, setActiveCase] = useState(0)
   const [testResults, setTestResults] = useState<Record<number, { output: string; passed: boolean } | null>>({})
+  const [runError, setRunError] = useState("")
   const [running, setRunning] = useState(false)
   const [activeTab, setActiveTab] = useState<"problem" | "code" | "tests">("code")
   const [activeWarning, setActiveWarning] = useState<string | null>(null)
@@ -59,20 +62,23 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
 
   useEffect(() => {
     if (!attemptId) { router.push(`/exam/${id}`); return }
-    fetch(`/api/exams/${id}`).then((r) => r.json()).then((d) => {
+    fetch(`/api/exams/${id}?mode=take`).then((r) => r.json()).then((d) => {
       setExam(d.exam)
       setTimeLeft(d.exam.duration * 60)
       const section = d.exam.sections?.find((s: { type: string }) => s.type === "coding")
       if (section) {
         const initCodes: Record<string, string> = {}
+        const initLanguages: Record<string, string> = {}
         const firstQuestion = section.questions[0] as CodingQuestion | undefined
         const firstDefaultLang = firstQuestion?.languages?.[0] || "Python"
         setLang(firstDefaultLang)
         section.questions.forEach((q: CodingQuestion) => {
           const initialQ = q.languages?.[0] || firstDefaultLang
           initCodes[q._id] = getTemplateForLanguage(q.codeTemplates, q.codeTemplate, initialQ, NEUTRAL_STARTER_TEMPLATES)
+          initLanguages[q._id] = initialQ
         })
         setCodes(initCodes)
+        setCodeLanguages(initLanguages)
       }
     })
   }, [id, attemptId, router])
@@ -85,18 +91,28 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
       questionId: q._id,
       sectionType: "coding",
       answer: codes[q._id] ?? "",
+      language: codeLanguages[q._id] || q.languages?.[0] || "Python",
     })) ?? []
     fetch(`/api/attempts/${attemptId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answers, autoSubmit: true }),
     })
-      .then((r) => r.json().catch(() => ({})))
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.error || "Unable to submit the coding answers.")
+        return data
+      })
       .then((data) => {
         const dest = data?.showResults === false ? "submitted" : "result"
         router.push(`/exam/${id}/${dest}?attemptId=${attemptId}`)
       })
-  }, [attemptId, exam, codes, id, router])
+      .catch((error) => {
+        setSubmitting(false)
+        setRunError(error instanceof Error ? error.message : "Unable to submit the coding answers.")
+        setActiveTab("tests")
+      })
+  }, [attemptId, exam, codes, codeLanguages, id, router])
 
   const { state: procState, requestFullscreen, logEvent } = useProctoring({
     attemptId,
@@ -135,16 +151,47 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     if (!exam) return
     const section = exam.sections.find((s) => s.type === "coding")
     const q = section?.questions[currentQ]
-    if (!q?.testCases?.length) return
+    if (!q?.testCases?.length) {
+      setRunError("No test cases are configured for this question.")
+      setActiveTab("tests")
+      return
+    }
+    if (!q.testCases.some((testCase) => !testCase.hidden)) {
+      setRunError("No visible test cases are available to run.")
+      setActiveTab("tests")
+      return
+    }
     setRunning(true)
-    // Simulate run (in a real app this would call a code execution API)
-    await new Promise((r) => setTimeout(r, 1200))
-    const results: Record<number, { output: string; passed: boolean }> = {}
-    q.testCases.forEach((tc, i) => {
-      results[i] = { output: tc.expectedOutput, passed: Math.random() > 0.3 }
-    })
-    setTestResults(results)
-    setRunning(false)
+    setRunError("")
+    try {
+      const response = await fetch("/api/code/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: codes[q._id] ?? "",
+          language: normalizeCodingLangKey(codeLanguages[q._id] || lang),
+          testCases: q.testCases,
+          driverCode: q.driverCode?.[normalizeCodingLangKey(codeLanguages[q._id] || lang)] || "",
+          timeLimit: q.timeLimit,
+          memoryLimit: q.memoryLimit,
+          visibleOnly: true,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || "Failed to run test cases.")
+      const results: Record<number, { output: string; passed: boolean } | null> = {}
+      data.results.forEach((result: { caseIndex: number; actualOutput: string | null; passed: boolean }) => {
+        results[result.caseIndex] = { output: result.actualOutput || "", passed: result.passed }
+      })
+      setTestResults(results)
+      setActiveTab("tests")
+    } catch (error) {
+      setTestResults({})
+      setRunError(error instanceof Error ? error.message : "Failed to run test cases.")
+      setActiveTab("tests")
+    } finally {
+      setRunning(false)
+    }
   }
 
   const handleSubmitCode = () => {
@@ -160,15 +207,23 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
       questionId: q._id,
       sectionType: "coding",
       answer: codes[q._id] ?? "",
+      language: codeLanguages[q._id] || q.languages?.[0] || "Python",
     })) ?? []
-    const res = await fetch(`/api/attempts/${attemptId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, autoSubmit: false, timeSpent: exam.duration * 60 - timeLeft }),
-    })
-    const data = await res.json().catch(() => ({}))
-    const dest = data?.showResults === false ? "submitted" : "result"
-    router.push(`/exam/${id}/${dest}?attemptId=${attemptId}`)
+    try {
+      const res = await fetch(`/api/attempts/${attemptId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers, autoSubmit: false, timeSpent: exam.duration * 60 - timeLeft }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Unable to submit the coding answers.")
+      const dest = data?.showResults === false ? "submitted" : "result"
+      router.push(`/exam/${id}/${dest}?attemptId=${attemptId}`)
+    } catch (error) {
+      setSubmitting(false)
+      setRunError(error instanceof Error ? error.message : "Unable to submit the coding answers.")
+      setActiveTab("tests")
+    }
   }
 
   if (!exam) return <CodingPageSkeleton />
@@ -183,6 +238,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     codes[question?._id] ??
     getTemplateForLanguage(question?.codeTemplates, question?.codeTemplate, lang, NEUTRAL_STARTER_TEMPLATES)
   const testCases = question?.testCases ?? []
+  const activeLanguage = codeLanguages[question?._id || ""] || lang
 
   const sectionTabs = exam.sections.map((s, i) => {
     const paths: Record<string, string> = { mcq: "take", truefalse: "take", descriptive: "descriptive", fillblanks: "fill-blanks", coding: "coding" }
@@ -280,7 +336,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
                 <span className="text-sm font-bold text-gray-600">Language:</span>
                 <div className="flex flex-wrap gap-2">
                   {availableLangs.map((l) => {
-                    const isActive = normalizeCodingLangKey(l) === normalizeCodingLangKey(lang)
+                    const isActive = normalizeCodingLangKey(l) === normalizeCodingLangKey(activeLanguage)
                     return (
                       <button
                         key={l}
@@ -299,6 +355,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
                           )
                           const existing = codes[question._id]
                           setLang(l)
+                          setCodeLanguages((p) => ({ ...p, [question._id]: l }))
                           if (!existing || existing.trim() === "" || existing === prevDefault) {
                             setCodes((p) => ({ ...p, [question._id]: nextDefault }))
                           }
@@ -358,7 +415,9 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
           {/* Test Results Tab */}
           {activeTab === "tests" && (
             <div className="space-y-3">
-              {Object.keys(testResults).length > 0 ? (
+              {runError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{runError}</div>
+              ) : Object.keys(testResults).length > 0 ? (
                 <>
                   <div className="flex items-center gap-2 mb-4">
                     <span className="text-sm font-bold text-gray-600">Test Results:</span>
@@ -367,7 +426,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
                     </span>
                   </div>
                   <div className="space-y-2">
-                    {testCases.filter((_, i) => testResults[i]).map((tc, i) => (
+                    {testCases.map((tc, i) => ({ tc, i })).filter(({ i, tc }) => !tc.hidden && testResults[i]).map(({ tc, i }) => (
                       <div key={i} className="bg-gray-50 border border-gray-200 rounded-lg p-4">
                         <div className="flex items-center gap-3 mb-3">
                           <span className="text-sm font-bold text-gray-600">Test {i + 1}</span>
@@ -400,7 +459,16 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
 
       {/* Bottom Action Bar */}
       <div className="bg-white border-t border-gray-100 px-4 py-3 flex items-center justify-between text-sm">
-        <button onClick={() => setCurrentQ(Math.max(0, currentQ - 1))} className="p-2 hover:bg-gray-100 rounded">
+        <button
+          onClick={() => {
+            const nextQuestion = Math.max(0, currentQ - 1)
+            setCurrentQ(nextQuestion)
+            setLang(codeLanguages[questions[nextQuestion]?._id] || questions[nextQuestion]?.languages?.[0] || "Python")
+            setTestResults({})
+            setRunError("")
+          }}
+          className="p-2 hover:bg-gray-100 rounded"
+        >
           <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
@@ -408,12 +476,26 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
 
         <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-gray-600">{currentQ + 1}/{questions.length}</span>
-          <button onClick={() => { }} className="p-2 hover:bg-gray-100 rounded" title="Mark for review">
-            <Flag size={18} className="text-gray-600" />
+          <button
+            onClick={() => { }}
+            style={{ color: exam?.institute?.themeColor || "#324158" }}
+            className="p-2 hover:bg-slate-100 rounded cursor-pointer"
+            title="Marks for review"
+          >
+            <Flag size={18} />
           </button>
         </div>
 
-        <button onClick={() => setCurrentQ(Math.min(questions.length - 1, currentQ + 1))} className="p-2 hover:bg-gray-100 rounded">
+        <button
+          onClick={() => {
+            const nextQuestion = Math.min(questions.length - 1, currentQ + 1)
+            setCurrentQ(nextQuestion)
+            setLang(codeLanguages[questions[nextQuestion]?._id] || questions[nextQuestion]?.languages?.[0] || "Python")
+            setTestResults({})
+            setRunError("")
+          }}
+          className="p-2 hover:bg-gray-100 rounded"
+        >
           <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>

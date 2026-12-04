@@ -267,6 +267,28 @@ export default function SettingsPage() {
     )
   }
 
+  if (isDepartment) {
+    return (
+      <div className="p-6 max-w-xl mx-auto min-h-[60vh] flex items-center justify-center">
+        <div className="w-full rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+            <Lock size={20} />
+          </div>
+          <h2 className="text-base font-bold text-amber-950">Settings Unavailable for Department Login</h2>
+          <p className="text-xs text-amber-800 leading-relaxed">
+            Organization settings and branding are managed by your College Administrator.
+          </p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#324158] text-white text-xs font-semibold hover:bg-[#253245] transition-colors"
+          >
+            Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8">
       {/* Header */}

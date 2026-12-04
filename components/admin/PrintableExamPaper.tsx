@@ -32,6 +32,9 @@ export interface GeneratedCompetitiveQuestion {
   explanation: string
   chapter: string
   pyqReference?: string
+  constraints?: string[]
+  languages?: string[]
+  testCases?: Array<{ input: string; expectedOutput: string; hidden?: boolean }>
 }
 
 interface PrintableExamPaperProps {
@@ -162,6 +165,9 @@ export function PrintableExamPaper({
 
   const getCorrectAnswerLabel = (q: GeneratedCompetitiveQuestion): string => {
     const qFormat = getQuestionFormat(q)
+    if (qFormat === "coding") {
+      return "Test Cases"
+    }
     if (qFormat === "descriptive") {
       return "Refer Model Answer & Rubric below"
     }
@@ -214,12 +220,15 @@ export function PrintableExamPaper({
     const isDescriptive = qFmt === "descriptive"
     const isFib = qFmt === "fib"
     const isTrueFalse = qFmt === "true_false"
+    const isCoding = qFmt === "coding"
     const isDiagram = qFmt === "diagram" || Boolean(q.questionImage)
     const isMultiAnswer = qFmt === "mcq_multi" || Array.isArray(answer)
 
     if (!questionText) issues.push("question text is missing")
 
-    if (isDescriptive) {
+    if (isCoding) {
+      return issues
+    } else if (isDescriptive) {
       if (options.length > 0) issues.push("descriptive format has unexpected options")
       const ansStr = typeof q.modelAnswer === "string" && q.modelAnswer.trim()
         ? q.modelAnswer.trim()
@@ -593,6 +602,7 @@ export function PrintableExamPaper({
             const isTF = qFormat === "true_false"
             const isMulti = qFormat === "mcq_multi"
             const isDescriptive = qFormat === "descriptive"
+            const isCodingProblem = qFormat === "coding"
             const parsedAR = parseAssertionReason(q.questionText)
             const isAR = qFormat === "assertion" || Boolean(parsedAR)
             const isCodingMcq = qFormat === "coding_mcq" || Boolean(q.codeSnippet)
@@ -602,7 +612,8 @@ export function PrintableExamPaper({
             const formatBadge =
               isTF ? "True / False" :
               isAR ? "Assertion & Reason" :
-              isCodingMcq ? (q.codeLanguage ? `Coding MCQ (${q.codeLanguage.toUpperCase()})` : "Coding MCQ") :
+              isCodingProblem ? "Coding Challenge" :
+              isCodingMcq ? (q.codeLanguage ? `Coding Output (${q.codeLanguage.toUpperCase()})` : "Coding Output") :
               isMulti ? "Multiple Correct MCQ" :
               isDescriptive ? "Descriptive" :
               isDiagram ? "Diagram / Visual" :
@@ -677,7 +688,45 @@ export function PrintableExamPaper({
                 )}
 
                 {/* Options / Answer Space / Teacher Solutions */}
-                {isDescriptive ? (
+                {isCodingProblem ? (
+                  <div className="pl-1 pt-1 space-y-2 text-xs">
+                    {Array.isArray(q.languages) && q.languages.length > 0 && (
+                      <div className="text-[11px] text-slate-600">
+                        <strong className="text-slate-800">Allowed Languages:</strong> {q.languages.join(", ")}
+                      </div>
+                    )}
+                    {Array.isArray(q.constraints) && q.constraints.length > 0 && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
+                        <p className="font-semibold text-slate-800 text-[11px]">Constraints:</p>
+                        <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 font-mono">
+                          {q.constraints.map((c, ci) => (
+                            <li key={ci}>{c}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {Array.isArray(q.testCases) && q.testCases.length > 0 && (
+                      <div className="space-y-1.5">
+                        {q.testCases
+                          .filter((tc) => printMode === "teacher" || !tc.hidden)
+                          .map((tc, tci) => (
+                            <div key={tci} className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div>
+                                <span className="font-semibold text-slate-700">
+                                  Sample {tci + 1}{tc.hidden ? " (Hidden)" : ""} Input:{" "}
+                                </span>
+                                <span className="text-slate-900 whitespace-pre-wrap">{tc.input || "(empty)"}</span>
+                              </div>
+                              <div>
+                                <span className="font-semibold text-slate-700">Expected Output: </span>
+                                <span className="text-slate-900 whitespace-pre-wrap">{tc.expectedOutput}</span>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                ) : isDescriptive ? (
                   <div className="pl-1 pt-1.5 space-y-2">
                     {printMode === "student" ? (
                       <div className="space-y-3 pt-1">
@@ -770,7 +819,7 @@ export function PrintableExamPaper({
                 )}
 
                 {/* Teacher Mode: Complete Step-by-Step Solution Box */}
-                {printMode === "teacher" && !isDescriptive && (
+                {printMode === "teacher" && !isDescriptive && !isCodingProblem && (
                   <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-800 space-y-1.5 print-avoid-break">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900 uppercase tracking-wide text-[11px] flex items-center gap-1 text-emerald-800">

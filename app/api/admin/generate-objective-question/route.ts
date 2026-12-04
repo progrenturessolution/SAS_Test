@@ -9,13 +9,20 @@ import {
 } from "@/lib/ai/canonicalSchema"
 import { generateQuestionBatch } from "@/lib/ai/orchestrator"
 import { QuestionDeduplicator } from "@/lib/ai/deduplication"
+import { getCodingOutputLanguageLabel, normalizeCodingOutputLanguage } from "@/lib/codingProblem"
 
 /**
  * Formats a verified CanonicalQuestion cleanly for ExamWizard modals
  * (which use option letter "A"-"D" inside single-choice MCQ & Assertion UI state).
  */
-function formatForObjectiveModal(q: CanonicalQuestion) {
+function formatForObjectiveModal(q: CanonicalQuestion, requestedCodeLang?: string) {
   const base = toExamQuestionPayload(q)
+  if (q.questionFormat === "coding_mcq") {
+    const resolvedLang = q.codeLanguage || requestedCodeLang
+    if (resolvedLang) {
+      base.codeLanguage = normalizeCodingOutputLanguage(resolvedLang)
+    }
+  }
 
   if (
     (q.questionFormat === "mcq_single" ||
@@ -73,9 +80,13 @@ export async function POST(req: Request) {
     } = body
 
     const canonicalFormat = normalizeFormatInput(String(type))
-    const langInstruction =
+    const normalizedCodeLang =
       canonicalFormat === "coding_mcq" && typeof codeLanguage === "string" && codeLanguage.trim()
-        ? `Target programming language for codeSnippet: ${codeLanguage.trim()}.`
+        ? normalizeCodingOutputLanguage(codeLanguage)
+        : undefined
+    const langInstruction =
+      canonicalFormat === "coding_mcq" && normalizedCodeLang
+        ? `STRICT LANGUAGE REQUIREMENT: Write every codeSnippet strictly in ${getCodingOutputLanguageLabel(normalizedCodeLang)} ("codeLanguage": "${normalizedCodeLang}") for the specified topic(s).`
         : undefined
     const requestedTopics: Array<{ topic: string; count: number }> = Array.isArray(topics)
       ? topics
@@ -118,6 +129,7 @@ export async function POST(req: Request) {
         topics: [String(prompt).trim()],
         format: canonicalFormat,
         fibMode: "blanks",
+        codeLanguage: normalizedCodeLang,
         count: 1,
         difficulty: String(difficulty),
         marks: qMarks,
@@ -140,7 +152,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        data: formatForObjectiveModal(batchRes.questions[0]),
+        data: formatForObjectiveModal(batchRes.questions[0], normalizedCodeLang),
         qualityReport: batchRes.qualityReport,
       })
     }
@@ -174,6 +186,7 @@ export async function POST(req: Request) {
             topics: [chunk.topic],
             format: canonicalFormat,
             fibMode: "blanks",
+            codeLanguage: normalizedCodeLang,
             count: chunk.count,
             difficulty: String(difficulty),
             marks: qMarks,
@@ -208,7 +221,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      data: allAccepted.map(formatForObjectiveModal),
+      data: allAccepted.map((q) => formatForObjectiveModal(q, normalizedCodeLang)),
       qualityReport: {
         requestedCount: requestedTopics.reduce((s, r) => s + r.count, 0),
         acceptedCount: allAccepted.length,

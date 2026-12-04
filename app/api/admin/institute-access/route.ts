@@ -114,9 +114,10 @@ export async function GET(req: Request) {
         memberDoc.role !== "team_member" ||
         memberDoc.status === "suspended" ||
         memberDoc.status === "deactivated" ||
-        String(memberDoc.instituteId || "") !== String(session.instituteId || "")
+        String(memberDoc.instituteId || "") !== String(session.instituteId || "") ||
+        institute.limits?.features?.teamManagement === false
       ) {
-        return NextResponse.json({ error: "Team member account suspended or unavailable." }, { status: 403 })
+        return NextResponse.json({ error: "Team member account deactivated or unavailable." }, { status: 403 })
       }
     }
 

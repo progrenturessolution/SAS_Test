@@ -10,10 +10,12 @@ import {
 } from "@/lib/ai/canonicalSchema"
 import { generateQuestionBatch } from "@/lib/ai/orchestrator"
 import { QuestionDeduplicator } from "@/lib/ai/deduplication"
+import { getCodingOutputLanguageLabel, normalizeCodingOutputLanguage } from "@/lib/codingProblem"
 
 interface QuestionBlueprint {
   mcq?: number
   mcq_multi?: number
+  coding_mcq?: number
   assertion?: number
   truefalse?: number
   descriptive?: number
@@ -27,6 +29,7 @@ interface BlueprintTask {
   count: number
   marks: number
   negativeMark: number
+  codeLanguage?: string
 }
 
 function splitIntoFastTasks(params: {
@@ -35,8 +38,14 @@ function splitIntoFastTasks(params: {
   count: number
   marks: number
   negativeMark: number
+  codeLanguage?: string
 }): BlueprintTask[] {
-  const chunkSize = params.format === "diagram" || params.format === "descriptive" ? 2 : 5
+  const chunkSize =
+    params.format === "diagram" || params.format === "descriptive"
+      ? 2
+      : params.format === "coding_mcq"
+        ? 4
+        : 5
   const tasks: BlueprintTask[] = []
   let remaining = params.count
   while (remaining > 0) {
@@ -47,6 +56,7 @@ function splitIntoFastTasks(params: {
       count: batch,
       marks: params.marks,
       negativeMark: params.negativeMark,
+      ...(params.codeLanguage ? { codeLanguage: params.codeLanguage } : {}),
     })
     remaining -= batch
   }
@@ -60,7 +70,7 @@ async function runBoundedTasks(params: {
   difficulty: string
   syllabusSummary?: string
   customInstructions?: string
-  seedExisting: Array<{ id: string; questionText: string; options?: string[] }>
+  seedExisting: Array<{ id: string; questionText: string; codeSnippet?: string; options?: string[] }>
 }) {
   const dedup = new QuestionDeduplicator(params.seedExisting)
   const collected: CanonicalQuestion[] = []
@@ -83,6 +93,7 @@ async function runBoundedTasks(params: {
           customInstructions: params.customInstructions,
           format: task.format,
           fibMode: "blanks",
+          codeLanguage: task.codeLanguage,
           count: task.count,
           difficulty: params.difficulty,
           marks: task.marks,
@@ -128,6 +139,7 @@ export async function POST(req: Request) {
       topic,
       topics,
       questionType,
+      codeLanguage,
       subject = "General",
       grade = "Standard",
       difficulty = "medium",
@@ -148,9 +160,15 @@ export async function POST(req: Request) {
       ? existingQuestions.map((q: any, i: number) => ({
           id: String(q?.id || `ex_${i}`),
           questionText: typeof q === "string" ? q : String(q?.questionText || ""),
+          codeSnippet: typeof q?.codeSnippet === "string" ? q.codeSnippet : undefined,
           options: Array.isArray(q?.options) ? q.options : undefined,
         }))
       : []
+
+    const requestedCodeLang =
+      typeof codeLanguage === "string" && codeLanguage.trim()
+        ? normalizeCodingOutputLanguage(codeLanguage)
+        : undefined
 
     // Mode A: Single Question Type (supports topics list, topic string, or syllabus summary fallback)
     if (questionType) {
@@ -181,7 +199,7 @@ export async function POST(req: Request) {
       const format = normalizeFormatInput(String(questionType))
       const qMarks =
         Number(marks) ||
-        (format === "mcq_single" || format === "mcq_multi" || format === "assertion" || format === "diagram"
+        (format === "mcq_single" || format === "mcq_multi" || format === "assertion" || format === "diagram" || format === "coding_mcq"
           ? 4
           : format === "descriptive"
             ? 5
@@ -193,6 +211,17 @@ export async function POST(req: Request) {
             ? Math.max(0, negativeMark)
             : 0
 
+      const modeALang = format === "coding_mcq" ? (requestedCodeLang || "python") : undefined
+      const modeAInstructions =
+        modeALang
+          ? [
+              instructionsText,
+              `STRICT LANGUAGE REQUIREMENT: Write every Coding Output MCQ codeSnippet strictly in ${getCodingOutputLanguageLabel(modeALang)} ("codeLanguage": "${modeALang}") focused on the selected topic(s).`,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : instructionsText
+
       const tasks = requestedTopics.flatMap((row) =>
         splitIntoFastTasks({
           chapters: [row.topic],
@@ -200,16 +229,17 @@ export async function POST(req: Request) {
           count: row.count,
           marks: qMarks,
           negativeMark: qNeg,
+          codeLanguage: modeALang,
         })
       )
 
       const collected = await runBoundedTasks({
         tasks,
-        subject: String(subject),
+        subject: format === "coding_mcq" && String(subject).trim() === "General" ? "Computer Science" : String(subject),
         grade: String(grade),
         difficulty: String(difficulty),
         syllabusSummary: syllabusText,
-        customInstructions: instructionsText,
+        customInstructions: modeAInstructions,
         seedExisting,
       })
 
@@ -248,12 +278,13 @@ export async function POST(req: Request) {
     const activeChapters = parsedTopics.length > 0 ? parsedTopics.slice(0, 8) : [effectiveTopic]
 
     const bp: QuestionBlueprint = blueprint || { mcq: 5, assertion: 0, truefalse: 3, descriptive: 2, fillblanks: 3 }
-    const dm = defaultMarks || { mcq: 4, mcq_multi: 4, assertion: 4, truefalse: 2, descriptive: 5, fillblanks: 2, diagram: 4 }
+    const dm = defaultMarks || { mcq: 4, mcq_multi: 4, coding_mcq: 4, assertion: 4, truefalse: 2, descriptive: 5, fillblanks: 2, diagram: 4 }
 
-    const formatEntries: Array<{ key: keyof QuestionBlueprint; format: CanonicalFormat; count: number; marks: number }> = (
+    const formatEntries: Array<{ key: keyof QuestionBlueprint; format: CanonicalFormat; count: number; marks: number; codeLanguage?: string }> = (
       [
         { key: "mcq" as const, format: "mcq_single" as CanonicalFormat, count: Math.max(0, Number(bp.mcq) || 0), marks: Number(dm.mcq) || 4 },
         { key: "mcq_multi" as const, format: "mcq_multi" as CanonicalFormat, count: Math.max(0, Number(bp.mcq_multi) || 0), marks: Number(dm.mcq_multi) || 4 },
+        { key: "coding_mcq" as const, format: "coding_mcq" as CanonicalFormat, count: Math.max(0, Number(bp.coding_mcq) || 0), marks: Number(dm.coding_mcq) || 4, codeLanguage: requestedCodeLang || "python" },
         { key: "assertion" as const, format: "assertion" as CanonicalFormat, count: Math.max(0, Number(bp.assertion) || 0), marks: Number(dm.assertion) || 4 },
         { key: "truefalse" as const, format: "true_false" as CanonicalFormat, count: Math.max(0, Number(bp.truefalse) || 0), marks: Number(dm.truefalse) || 2 },
         { key: "fillblanks" as const, format: "fib" as CanonicalFormat, count: Math.max(0, Number(bp.fillblanks) || 0), marks: Number(dm.fillblanks) || 2 },
@@ -277,6 +308,7 @@ export async function POST(req: Request) {
         count: entry.count,
         marks: entry.marks,
         negativeMark: 0,
+        codeLanguage: entry.codeLanguage,
       })
     )
 

@@ -14,6 +14,7 @@ export interface IAttempt extends Document {
     questionId: string
     sectionType: string
     answer: string | string[]
+    language?: string
     isMarkedForReview?: boolean
     testResults?: any
     totalPassed?: number
@@ -90,6 +91,7 @@ const AttemptSchema = new Schema<IAttempt>(
         questionId: String,
         sectionType: String,
         answer: Schema.Types.Mixed,
+        language: String,
         isMarkedForReview: { type: Boolean, default: false },
         testResults: Schema.Types.Mixed,
         totalPassed: Number,

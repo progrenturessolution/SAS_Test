@@ -7,6 +7,7 @@ import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { ExamActionMenu } from "@/components/ExamActionMenu"
 import { toast } from "sonner"
 import { getExamEditUrl, getExamSectionLabel, getExamSectionSource, type ExamSectionSource } from "@/lib/examEditHelper"
+import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 
 interface Exam {
   _id: string
@@ -18,13 +19,19 @@ interface Exam {
   createdByRole?: string
   sections: { questions: unknown[] }[]
   duration: number
+  totalMarks?: number
+  passMarks?: number
   status: string
   createdAt: string
-  proctoring: { enabled: boolean; maxWarnings: number }
+  proctoring?: { enabled?: boolean; maxWarnings?: number }
   examType?: string
   settings?: {
     showResults?: boolean
     resultsPublished?: boolean
+    startDate?: string | Date
+    startTime?: string
+    endDate?: string | Date
+    endTime?: string
   }
 }
 
@@ -145,7 +152,23 @@ export default function ExamsListPage() {
     setTimeout(() => setCopiedPublic(null), 2000)
   }
 
-  const totalQ = (e: Exam) => e.sections?.reduce((s, sec) => s + (sec.questions?.length || 0), 0) || 0
+  const getExamScheduleDetails = (exam: Exam) => {
+    const startDateTime = getExamStartDateTime({
+      startDate: exam.settings?.startDate,
+      startTime: exam.settings?.startTime,
+    })
+    const endDateTime = getExamEndDateTime({
+      endDate: exam.settings?.endDate,
+      endTime: exam.settings?.endTime,
+    })
+
+    if (startDateTime && endDateTime) {
+      return `${formatScheduleDateTime(startDateTime)} – ${formatScheduleDateTime(endDateTime)}`
+    }
+    if (startDateTime) return `Starts ${formatScheduleDateTime(startDateTime)}`
+    if (endDateTime) return `Ends ${formatScheduleDateTime(endDateTime)}`
+    return "Not scheduled"
+  }
 
   const sectionCounts = useMemo(() => {
     const counts = { all: exams.length, exam: 0, entrance: 0, other: 0, departmental: 0 }
@@ -412,22 +435,23 @@ export default function ExamsListPage() {
           </div>
 
           {!isTeamMember && teamCreators.length > 0 && (
-            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-              <UserCheck size={14} className="text-amber-600 shrink-0" />
+            <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xs transition-colors hover:border-slate-300 focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10">
+              <span className="whitespace-nowrap text-[11px] font-semibold text-slate-500">Created by</span>
               <select
                 value={creatorFilter}
                 onChange={(e) => setCreatorFilter(e.target.value)}
-                className="bg-transparent font-semibold text-slate-700 outline-none cursor-pointer pr-1"
+                aria-label="Filter exams by creator"
+                className="min-w-32 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-700 outline-none"
               >
-                <option value="all">All Creators</option>
-                <option value="owner">Organization Admin</option>
+                <option value="all">All creators</option>
+                <option value="owner">Organization admin</option>
                 {teamCreators.map((creator) => (
                   <option key={creator.id} value={creator.id}>
-                    By {creator.name}
+                    {creator.name}
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
         </div>
       </div>
@@ -487,9 +511,6 @@ export default function ExamsListPage() {
                               By {exam.createdByName}
                             </span>
                           )}
-                          <span className="text-[11px] font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
-                            {exam.subject}
-                          </span>
                           {exam.class && (
                             <span className="text-[10px] text-gray-500 bg-gray-50 border border-gray-200 px-1.5 py-0.5 rounded">
                               {exam.class}
@@ -503,15 +524,13 @@ export default function ExamsListPage() {
                               Results Live
                             </span>
                           )}
-                          {exam.proctoring?.enabled ? (
-                            <span className="text-[10px] text-green-600 bg-green-50 px-1.5 py-0.5 rounded-full font-medium">
-                              Proctor On
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-gray-400 bg-gray-50 px-1.5 py-0.5 rounded-full">
-                              Proctor Off
-                            </span>
-                          )}
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                            exam.proctoring?.enabled
+                              ? "text-green-600 bg-green-50"
+                              : "text-gray-400 bg-gray-50"
+                          }`}>
+                            Proctoring {exam.proctoring?.enabled ? "On" : "Off"}
+                          </span>
                         </div>
                       </div>
                       <div className="shrink-0 pt-0.5">
@@ -530,19 +549,23 @@ export default function ExamsListPage() {
                     </div>
 
                     {/* Metrics Grid */}
-                    <div className="grid grid-cols-3 gap-2 py-2 px-3 bg-gray-50/80 rounded-lg text-xs mt-3">
-                      <div>
-                        <span className="text-gray-400 text-[10px] uppercase font-semibold block">Questions</span>
-                        <span className="font-bold text-gray-800">{totalQ(exam)}</span>
+                    <div className="grid grid-cols-2 gap-2 py-2 px-3 bg-gray-50/80 rounded-lg text-xs mt-3">
+                      <div className="col-span-2 min-w-0">
+                        <span className="text-gray-400 text-[10px] uppercase font-semibold block">Exam Details (Date &amp; Time)</span>
+                        <span className="font-medium text-gray-700 break-words">{getExamScheduleDetails(exam)}</span>
                       </div>
                       <div>
                         <span className="text-gray-400 text-[10px] uppercase font-semibold block">Duration</span>
                         <span className="font-bold text-gray-800">{exam.duration}m</span>
                       </div>
                       <div>
+                        <span className="text-gray-400 text-[10px] uppercase font-semibold block">Required Marks (Pass / Total)</span>
+                        <span className="font-bold text-gray-800">{exam.passMarks ?? "—"} / {exam.totalMarks ?? "—"}</span>
+                      </div>
+                      <div className="col-span-2">
                         <span className="text-gray-400 text-[10px] uppercase font-semibold block">Created</span>
                         <span className="font-medium text-gray-700 text-[11px]">
-                          {new Date(exam.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                          {new Date(exam.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                         </span>
                       </div>
                     </div>
@@ -579,10 +602,10 @@ export default function ExamsListPage() {
 
             {/* Desktop View: Wide Table */}
             <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left">
+              <table className="w-full min-w-[1100px] text-left">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/50">
-                    {["Exam Name", "Subject", "Questions", "Duration", "Proctoring", "Status", "Created", "Actions"].map((h) => (
+                    {["Exam Name", "Exam Details (Date & Time)", "Duration", "Required Marks (Pass / Total)", "Proctoring", "Status", "Created", "Actions"].map((h) => (
                       <th key={h} className="text-left text-xs font-semibold text-gray-400 uppercase tracking-wider px-4 sm:px-5 py-3">{h}</th>
                     ))}
                   </tr>
@@ -642,12 +665,17 @@ export default function ExamsListPage() {
                           {exam.class && <span className="text-xs text-gray-400">{exam.class}</span>}
                         </div>
                       </td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-600">{exam.subject}</td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-600 font-medium">{totalQ(exam)}</td>
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-xs text-gray-600 min-w-[220px]">
+                        <span className="leading-relaxed">{getExamScheduleDetails(exam)}</span>
+                      </td>
                       <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-600">{exam.duration} mins</td>
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-700 whitespace-nowrap">
+                        <span className="font-semibold">{exam.passMarks ?? "—"} / {exam.totalMarks ?? "—"}</span>
+                        <span className="block text-[10px] text-gray-400">Passing / Total</span>
+                      </td>
                       <td className="px-4 sm:px-5 py-3.5 sm:py-4">
                         {exam.proctoring?.enabled ? (
-                          <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium">On · {exam.proctoring.maxWarnings}w</span>
+                          <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium">On · {exam.proctoring.maxWarnings ?? 0}w</span>
                         ) : (
                           <span className="text-xs text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full">Off</span>
                         )}

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
-import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
+import { sanitizeExamForTake, TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
 import Exam from "@/models/Exam"
 import Department from "@/models/Department"
 import GlobalSettings from "@/models/GlobalSettings"
@@ -99,6 +99,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     if (!exam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
+    if (isTakeMode) exam = sanitizeExamForTake(exam)
 
     if (!isSummary && !isTakeMode && exam.settings?.competitiveGenerator) {
       const session = await getSession(req)

@@ -41,7 +41,7 @@ const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
 import { Code, Shield, AlertCircle, FileText, Clock, CheckCircle2, Monitor, Wifi, Camera, Info, Play, ChevronLeft, ChevronRight, Sparkles, LayoutGrid, Layers, ArrowRight, HelpCircle, BookOpen, Calculator, CheckSquare, Check, X } from "lucide-react"
 import { ScientificCalculator } from "@/components/exam/ScientificCalculator"
 import { CodingProblemView } from "@/components/exam/CodingProblemView"
-import { getTemplateForLanguage, normalizeCodingLangKey } from "@/lib/codingProblem"
+import { getTemplateForLanguage, NEUTRAL_DRIVER_TEMPLATES, normalizeCodingLangKey } from "@/lib/codingProblem"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
 import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
@@ -56,7 +56,12 @@ import { getExamStartDateTime, getExamEndDateTime, formatCountdown, formatSchedu
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamSubmitModal } from "@/components/exam/ExamSubmitModal"
-import { mergeAttemptAnswers, getExamPortalUrl, formatExamInstructions } from "@/lib/attemptHelpers"
+import {
+  applyAnswerWithAutoClearReview,
+  mergeAttemptAnswers,
+  getExamPortalUrl,
+  formatExamInstructions,
+} from "@/lib/attemptHelpers"
 
 // ─── Micro-toast types ────────────────────────────────────────────────────────
 interface Toast { id: number; message: string; type: "warn" | "info" | "danger" }
@@ -285,6 +290,9 @@ interface Answer {
   sectionType: string
   answer: string | string[]
   isMarkedForReview?: boolean
+  testResults?: unknown
+  totalPassed?: number
+  totalCases?: number
 }
 
 export default function ExamTakePage({ params }: { params: Promise<{ id: string }> }) {
@@ -331,6 +339,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const [activeTestCase, setActiveTestCase] = useState<Record<string, number>>({})
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showCodingDescription, setShowCodingDescription] = useState(true)
+  const [testPanelOpen, setTestPanelOpen] = useState(true)
   const [codeSubmitted, setCodeSubmitted] = useState<Record<string, boolean>>({})
   const [testCaseRunning, setTestCaseRunning] = useState<Record<string, boolean>>({})
   // For Monaco Editor Stability
@@ -1017,24 +1026,29 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const getAnswer = (qId: string) => answersRef.current.find((a) => a.questionId === qId) || answers.find((a) => a.questionId === qId)
   const isReview = (qId: string) => getAnswer(qId)?.isMarkedForReview ?? false
 
-  const setAnswer = (qId: string, value: string | string[], sectionType: string, saveToDb: boolean = false) => {
-    const prev = answersRef.current
-    const idx = prev.findIndex((a) => a.questionId === qId)
-    const entry: Answer = {
-      questionId: qId,
-      sectionType,
-      answer: value,
-      isMarkedForReview: idx >= 0 ? Boolean(prev[idx].isMarkedForReview) : false,
-    }
-    const updatedAnswers = idx >= 0 ? [...prev.slice(0, idx), entry, ...prev.slice(idx + 1)] : [...prev, entry]
-
+  const commitAnswerList = (updatedAnswers: Answer[], syncToDb: boolean, syncDelayMs = 180) => {
     answersRef.current = updatedAnswers
     setAnswers(updatedAnswers)
     saveExamState(updatedAnswers, timeLeftRef.current)
 
-    if (saveToDb && attemptId) {
-      scheduleDbSync(180)
+    if (syncToDb && attemptId) {
+      scheduleDbSync(syncDelayMs)
     }
+  }
+
+  const setAnswer = (
+    qId: string,
+    value: string | string[],
+    sectionType: string,
+    saveToDb: boolean = false,
+    options?: { preserveReviewIfMarked?: boolean }
+  ) => {
+    const { answers: updatedAnswers, clearedReview } = applyAnswerWithAutoClearReview(
+      answersRef.current,
+      { questionId: qId, sectionType, answer: value },
+      options
+    )
+    commitAnswerList(updatedAnswers, saveToDb || clearedReview, 180)
   }
 
   const toggleReview = (qId: string, sectionType: string) => {
@@ -1045,13 +1059,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         ? prev.map((item, i) => (i === idx ? { ...item, isMarkedForReview: !item.isMarkedForReview } : item))
         : [...prev, { questionId: qId, sectionType, answer: "", isMarkedForReview: true }]
 
-    answersRef.current = updatedAnswers
-    setAnswers(updatedAnswers)
-    saveExamState(updatedAnswers, timeLeftRef.current)
-
-    if (attemptId) {
-      scheduleDbSync(180)
-    }
+    commitAnswerList(updatedAnswers, true, 180)
   }
 
   const getStatus = (secIdx: number, qIdx: number, q: Question): QuestionStatus => {
@@ -1102,6 +1110,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   // ── Code execution (test cases) ─────────────────────────────────
   const runTestCases = async (questionId: string, code: string, testCases: Question["testCases"], visibleOnly: boolean, question: Question) => {
     if (!code.trim()) return
+    setTestPanelOpen(true)
     const key = questionId
     setTestCaseRunning(p => ({ ...p, [key]: true }))
     const defaultLangKey = normalizeCodingLangKey(question.languages?.[0] || "python")
@@ -1110,6 +1119,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       question.driverCode?.[normalizedLang] ??
       question.driverCode?.[codeLanguage[key] || ""] ??
       Object.entries(question.driverCode || {}).find(([dk]) => normalizeCodingLangKey(dk) === normalizedLang)?.[1] ??
+      NEUTRAL_DRIVER_TEMPLATES[normalizedLang] ??
       ""
     try {
       const res = await fetch("/api/code/test", {
@@ -1142,23 +1152,15 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     const data = await runTestCases(questionId, code, question.testCases, false, question)
     if (!data) return
     // Save test results into the answer synchronously on answersRef
-    const prev = answersRef.current
-    const idx = prev.findIndex(a => a.questionId === questionId)
-    const entry: Answer = {
+    const { answers: updatedAnswers } = applyAnswerWithAutoClearReview(answersRef.current, {
       questionId,
       sectionType: "coding",
       answer: code,
-      isMarkedForReview: idx >= 0 ? Boolean(prev[idx].isMarkedForReview) : false,
-      // @ts-ignore
       testResults: data.results,
       totalPassed: data.totalPassed,
       totalCases: data.totalCases,
-    }
-    const updatedAnswers = idx >= 0 ? [...prev.slice(0, idx), entry, ...prev.slice(idx + 1)] : [...prev, entry]
-    answersRef.current = updatedAnswers
-    setAnswers(updatedAnswers)
-    saveExamState(updatedAnswers, timeLeftRef.current)
-    scheduleDbSync(100)
+    })
+    commitAnswerList(updatedAnswers, true, 100)
     setCodeSubmitted(p => ({ ...p, [questionId]: true }))
     if (data.allPassed) {
       addToast("All test cases passed! 🎉", "info")
@@ -1544,14 +1546,14 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
           )}
 
           {scheduleStartReached && !isExamEnded && exam.settings?.endDate && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 sm:p-4 mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 text-xs text-emerald-800 shadow-sm">
+            <div className="bg-[#eaf0f8] border border-[#324158]/25 rounded-2xl p-3 sm:p-4 mb-6 sm:mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 text-xs text-[#324158] shadow-sm">
               <div className="flex items-center gap-2.5">
-                <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
+                <Clock className="w-4 h-4 text-[#324158] shrink-0" />
                 <span>
-                  Exam is active. Scheduled to close & auto-submit at: <strong className="font-bold text-emerald-950">{formatScheduleDateTime(getExamEndDateTime(exam.settings))}</strong>
+                  Exam is active. Scheduled to close & auto-submit at: <strong className="font-bold text-[#324158]">{formatScheduleDateTime(getExamEndDateTime(exam.settings))}</strong>
                 </span>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
+              <span className="text-[10px] font-bold uppercase tracking-wider bg-[#324158] text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
                 Active
               </span>
             </div>
@@ -1996,14 +1998,23 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                   <div className="flex items-center gap-2 w-full sm:w-auto">
                     <button
                       onClick={() => toggleReview(question._id, question.type)}
-                      className={`flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold border rounded-xl transition-colors whitespace-nowrap text-center cursor-pointer ${
+                      style={
                         isReview(question._id)
-                          ? "border-[#F59E0B] bg-amber-50 text-[#F59E0B]"
-                          : "border-[#F59E0B] text-[#F59E0B] hover:bg-amber-50"
+                          ? {
+                              backgroundColor: instituteThemeColor || "#324158",
+                              borderColor: instituteThemeColor || "#324158",
+                              color: "#FFFFFF",
+                            }
+                          : {
+                              borderColor: instituteThemeColor || "#324158",
+                              color: instituteThemeColor || "#324158",
+                            }
+                      }
+                      className={`flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold border rounded-xl transition-all whitespace-nowrap text-center cursor-pointer ${
+                        isReview(question._id) ? "shadow-xs hover:opacity-90" : "bg-white hover:bg-slate-50"
                       }`}
                     >
-                      {isReview(question._id) ? "★ Marked" : "☆ Review"}
-                      <span className="hidden sm:inline"> for Review</span>
+                      {isReview(question._id) ? "★ Marks for review" : "☆ Marks for review"}
                     </button>
                     <button
                       onClick={() => setAnswer(question._id, isMulti ? [] : "", question.type, true)}
@@ -2298,7 +2309,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
                             setCodeLanguage(p => ({ ...p, [qId]: newLang }));
                             if (!currentAns || !currentAns.trim() || currentAns === starterForLang) {
-                              setAnswer(qId, newTemplate, "coding");
+                              setAnswer(qId, newTemplate, "coding", false, { preserveReviewIfMarked: true });
                             }
                           }}
                           className="bg-[#2d3a4a] text-xs font-bold text-white px-3 py-1.5 rounded-lg border border-gray-700 focus:outline-none hover:bg-[#3a4a5a] cursor-pointer appearance-none pr-8 min-w-30"
@@ -2317,6 +2328,16 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
                       Judge0 CE
                     </span>
+                    {!testPanelOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setTestPanelOpen(true)}
+                        aria-expanded={testPanelOpen}
+                        className="rounded-lg border border-gray-600 px-2.5 py-1 text-[10px] font-semibold text-gray-200 hover:bg-[#2d3a4a] transition-colors whitespace-nowrap"
+                      >
+                        Test Results
+                      </button>
+                    )}
                   </div>
 
                   {/* Code editor */}
@@ -2331,7 +2352,15 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                         language={lang === "c++" ? "cpp" : lang === "c#" ? "csharp" : lang}
                         theme="vs-dark"
                         value={code}
-                        onChange={(val) => setAnswer(qId, val || "", "coding")}
+                        onChange={(val) => {
+                          const codeValue = val || "";
+                          const isStarterOnly =
+                            codeValue.replace(/\r\n/g, "\n").trim() ===
+                            starterForLang.replace(/\r\n/g, "\n").trim();
+                          setAnswer(qId, codeValue, "coding", false, {
+                            preserveReviewIfMarked: isStarterOnly,
+                          });
+                        }}
                         options={{
                           minimap: { enabled: false },
                           scrollBeyondLastLine: false,
@@ -2376,6 +2405,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                   </div>
 
                   {/* Test case panel */}
+                  {testPanelOpen && (
                   <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
                     {/* Header */}
                     <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100">
@@ -2431,6 +2461,15 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
                           ) : "Submit"}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setTestPanelOpen(false)}
+                          aria-label="Close test results panel"
+                          title="Close test results"
+                          className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition-colors"
+                        >
+                          <X size={15} />
+                        </button>
                       </div>
                     </div>
 
@@ -2478,6 +2517,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       )}
                     </div>
                   </div>
+                  )}
                 </div>
 
                 </div>

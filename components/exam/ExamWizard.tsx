@@ -20,7 +20,7 @@ import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
 import { CodingStudioModal, DEFAULT_TEMPLATES, DEFAULT_DRIVERS } from "@/components/exam/CodingStudioModal"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
-import { STUDIO_LANGUAGES, normalizeTemplateMap } from "@/lib/codingProblem"
+import { STUDIO_LANGUAGES, CODING_OUTPUT_LANGUAGES, getCodingOutputLanguageLabel, normalizeCodingOutputLanguage, normalizeTemplateMap } from "@/lib/codingProblem"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import { toast } from "sonner"
 
@@ -2197,7 +2197,7 @@ function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm
   const isInvalid = !!(startDt && endDt && endDt.getTime() <= startDt.getTime())
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch animate-in fade-in duration-200">
       {/* Left Card: Exam Schedule */}
       <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-8 shadow-xs relative overflow-hidden flex flex-col justify-between">
         {/* Subtle decorative background wave in top right */}
@@ -2427,15 +2427,15 @@ function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm
             )}
 
             {startDt && endDt && !isInvalid && (
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs sm:text-sm text-emerald-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-2xs">
+              <div className="p-3.5 bg-[#eaf0f8] border border-[#324158]/25 rounded-xl text-xs sm:text-sm text-[#324158] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-2xs">
                 <div className="flex items-center gap-2.5">
-                  <Clock size={16} className="text-emerald-600 shrink-0" />
+                  <Clock size={16} className="text-[#324158] shrink-0" />
                   <span className="leading-snug">
-                    <strong className="font-semibold text-emerald-950">Active Exam Window: </strong>
+                    <strong className="font-semibold text-[#324158]">Active Exam Window: </strong>
                     {formatScheduleDateTime(startDt)} → {formatScheduleDateTime(endDt)}
                   </span>
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
+                <span className="text-[10px] font-bold uppercase tracking-wider bg-[#324158] text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
                   Strict Timed Access
                 </span>
               </div>
@@ -2573,14 +2573,11 @@ function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm
           </div>
         </div>
 
-        <div className="mt-4 p-3.5 bg-blue-50/60 rounded-xl border border-blue-100 text-xs text-blue-800">
-          <p className="font-semibold flex items-center gap-1.5 mb-1 text-blue-900">
-            <Info size={14} className="text-blue-600" />
-            <span>Proctoring Notice</span>
-          </p>
-          <p className="leading-relaxed">
-            Enabling Face Detection and Fullscreen ensures aspirant integrity by monitoring presence and preventing split-screen cheating.
-          </p>
+        <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/25 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#324158]">
+          <Info size={16} className="text-[#324158] shrink-0" />
+          <span className="leading-relaxed">
+            <strong className="font-medium text-[#324158]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
+          </span>
         </div>
       </div>
     </div>
@@ -2867,7 +2864,11 @@ function Step3({
           setShowImageInput(true)
         }
         if (data.data.codeSnippet) setCodeSnippet(data.data.codeSnippet)
-        if (data.data.codeLanguage) setCodeLanguage(data.data.codeLanguage)
+        if (data.data.codeLanguage) {
+          setCodeLanguage(normalizeCodingOutputLanguage(data.data.codeLanguage))
+        } else if (activeType === "coding_mcq") {
+          setCodeLanguage((prev) => normalizeCodingOutputLanguage(prev))
+        }
         if (data.data.options && Array.isArray(data.data.options)) {
           setOptions(data.data.options)
         }
@@ -2932,7 +2933,11 @@ function Step3({
           ...(genType === "diagram" ? { questionFormat: "diagram" } : {}),
           ...(item.questionImage ? { questionImage: item.questionImage } : {}),
           ...(item.codeSnippet ? { codeSnippet: item.codeSnippet } : {}),
-          ...(item.codeLanguage ? { codeLanguage: item.codeLanguage } : {}),
+          ...(genType === "coding_mcq"
+            ? { codeLanguage: normalizeCodingOutputLanguage(item.codeLanguage || codeLanguage) }
+            : item.codeLanguage
+              ? { codeLanguage: normalizeCodingOutputLanguage(item.codeLanguage) }
+              : {}),
           questionText: item.questionText || "Question",
           difficulty,
           marks,
@@ -3262,7 +3267,7 @@ function Step3({
       setActiveType(isCodingMcq ? "coding_mcq" : isDiagram ? "diagram" : isMulti ? "mcq_multi" : "mcq")
       if (isCodingMcq) {
         setCodeSnippet(mcq.codeSnippet || "")
-        setCodeLanguage(mcq.codeLanguage || "python")
+        setCodeLanguage(normalizeCodingOutputLanguage(mcq.codeLanguage || "python"))
       } else {
         setCodeSnippet("")
       }
@@ -3386,7 +3391,7 @@ function Step3({
   const QUESTION_TYPE_ITEMS: { id: ActiveType; label: string; icon: React.ReactNode }[] = [
     { id: "mcq", label: "MCQ - Single Correct", icon: <List size={14} /> },
     { id: "mcq_multi", label: "MCQ - Multiple Correct", icon: <CheckSquare size={14} /> },
-    { id: "coding_mcq", label: "Coding MCQ (Output)", icon: <Terminal size={14} /> },
+    { id: "coding_mcq", label: "Coding Output Based Question", icon: <Terminal size={14} /> },
     { id: "diagram", label: "Diagram Based (Visual)", icon: <ImageIcon size={14} /> },
     { id: "assertion", label: "Assertion & Reason", icon: <Layers size={14} /> },
     { id: "truefalse", label: "True / False", icon: <CheckCircle2 size={14} /> },
@@ -3394,6 +3399,29 @@ function Step3({
     { id: "descriptive", label: "Long Answer / Descriptive", icon: <AlignLeft size={14} /> },
     { id: "coding", label: "Coding / Programming", icon: <Code2 size={14} /> },
   ]
+
+  const handleSelectQuestionType = (nextType: ActiveType) => {
+    const prevType = activeType
+    setActiveType(nextType)
+    if (nextType === "truefalse") setCorrectAnswer("True")
+    else if (nextType === "mcq" || nextType === "coding_mcq" || nextType === "diagram") setCorrectAnswer("A")
+    else if (nextType === "mcq_multi") setCorrectAnswer(["A"])
+    else if (nextType === "assertion") setCorrectAnswer("A")
+
+    if (nextType === "diagram") {
+      setShowImageInput(true)
+    }
+
+    if (nextType === "coding_mcq" && !questionText.trim()) {
+      setQuestionText("What will be the output of the following code?")
+    } else if (
+      prevType === "coding_mcq" &&
+      nextType !== "coding_mcq" &&
+      questionText.trim() === "What will be the output of the following code?"
+    ) {
+      setQuestionText("")
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -3502,6 +3530,75 @@ function Step3({
             </button>
           </div>
 
+          {/* Quick AI Format & Language Strip (synced with Question Type panel below) */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-700">
+                Question Format for AI &amp; Manual Entry:
+              </span>
+              <span className="text-[10px] font-medium text-slate-500">
+                {activeType === "coding_mcq"
+                  ? `Generating ${getCodingOutputLanguageLabel(codeLanguage)} output questions on your topic(s)`
+                  : QUESTION_TYPE_ITEMS.find((i) => i.id === activeType)?.label}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUESTION_TYPE_ITEMS.filter((item) => item.id !== "coding").map((item) => {
+                const isSelected = activeType === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectQuestionType(item.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                      isSelected
+                        ? item.id === "coding_mcq"
+                          ? "bg-emerald-600 border-emerald-600 text-white shadow-2xs"
+                          : "bg-[#324158] border-[#324158] text-white shadow-2xs"
+                        : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {activeType === "coding_mcq" && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1.5">
+                    <Terminal size={12} className="text-emerald-700" />
+                    Select Programming Language:
+                  </span>
+                  <span className="text-[10px] font-medium text-emerald-700">
+                    Topic questions will use <strong>{getCodingOutputLanguageLabel(codeLanguage)}</strong>
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CODING_OUTPUT_LANGUAGES.map((langOpt) => {
+                    const isLangSelected = normalizeCodingOutputLanguage(codeLanguage) === langOpt.value
+                    return (
+                      <button
+                        key={langOpt.value}
+                        type="button"
+                        onClick={() => setCodeLanguage(langOpt.value)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          isLangSelected
+                            ? "bg-[#324158] border-[#324158] text-white shadow-2xs"
+                            : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        {langOpt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* ── Box 1: Generate up to 10 topics at once ── */}
           <div className="rounded-xl border border-cyan-100 bg-[#ecfeff]/40 p-3.5 sm:p-4 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -3509,7 +3606,9 @@ function Step3({
                 Generate up to 10 topics at once
               </p>
               <span className="text-[10px] font-medium text-cyan-700 bg-cyan-100/70 px-2 py-0.5 rounded-full">
-                AI Batch Generator
+                {activeType === "coding_mcq"
+                  ? `Coding Output (${getCodingOutputLanguageLabel(codeLanguage)})`
+                  : "AI Batch Generator"}
               </span>
             </div>
 
@@ -3522,7 +3621,11 @@ function Step3({
                       const val = e.target.value
                       setBulkTopics(rows => rows.map((r, i) => i === index ? { ...r, topic: val } : r))
                     }}
-                    placeholder={`Topic ${index + 1}`}
+                    placeholder={
+                      activeType === "coding_mcq"
+                        ? `${getCodingOutputLanguageLabel(codeLanguage)} Topic ${index + 1} (e.g. Recursion, Pointers, Loops...)`
+                        : `Topic ${index + 1}`
+                    }
                     className="flex-1 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] transition-colors"
                   />
                   <input
@@ -3579,7 +3682,7 @@ function Step3({
                 onChange={(e) => setAiSingleTopic(e.target.value)}
                 placeholder={
                   activeType === "coding_mcq"
-                    ? "AI topic, e.g. Python recursion output, C++ pointers, JavaScript closures, SQL joins..."
+                    ? `${getCodingOutputLanguageLabel(codeLanguage)} topic (e.g. Recursion output, Arrays & Loops, Closures...)`
                     : activeType === "diagram"
                       ? "AI diagram topic, e.g. Binary Search Tree traversal, Circuit diagram, Wheatstone bridge..."
                       : "AI topic, e.g. JavaScript basics, Photosynthesis, Thermodynamics..."
@@ -3629,28 +3732,7 @@ function Step3({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => {
-                        const prevType = activeType
-                        setActiveType(item.id)
-                        if (item.id === "truefalse") setCorrectAnswer("True")
-                        else if (item.id === "mcq" || item.id === "coding_mcq" || item.id === "diagram") setCorrectAnswer("A")
-                        else if (item.id === "mcq_multi") setCorrectAnswer(["A"])
-                        else if (item.id === "assertion") setCorrectAnswer("A")
-
-                        if (item.id === "diagram") {
-                          setShowImageInput(true)
-                        }
-
-                        if (item.id === "coding_mcq" && !questionText.trim()) {
-                          setQuestionText("What will be the output of the following code?")
-                        } else if (
-                          prevType === "coding_mcq" &&
-                          item.id !== "coding_mcq" &&
-                          questionText.trim() === "What will be the output of the following code?"
-                        ) {
-                          setQuestionText("")
-                        }
-                      }}
+                      onClick={() => handleSelectQuestionType(item.id)}
                       className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                         isSelected
                           ? "bg-blue-50 text-blue-700 border border-blue-200 shadow-xs"
@@ -3824,18 +3906,15 @@ function Step3({
                       <span>Code Snippet (Predict the Output) <span className="text-red-500">*</span></span>
                     </label>
                     <select
-                      value={codeLanguage}
+                      value={normalizeCodingOutputLanguage(codeLanguage)}
                       onChange={(e) => setCodeLanguage(e.target.value)}
                       className="h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-[#324158] cursor-pointer"
                     >
-                      <option value="python">Python</option>
-                      <option value="cpp">C++</option>
-                      <option value="c">C</option>
-                      <option value="java">Java</option>
-                      <option value="javascript">JavaScript</option>
-                      <option value="typescript">TypeScript</option>
-                      <option value="sql">SQL</option>
-                      <option value="pseudocode">Pseudocode</option>
+                      {CODING_OUTPUT_LANGUAGES.map((langOpt) => (
+                        <option key={langOpt.value} value={langOpt.value}>
+                          {langOpt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="rounded-xl border border-slate-700 bg-[#131B2A] overflow-hidden shadow-xs">
@@ -4202,7 +4281,7 @@ function Step3({
               (q.type === "mcq" &&
                 ((q as MCQQuestion).questionFormat === "diagram" || /^<svg\b/i.test(String(q.questionImage || ""))))
             const typeLabel = isCodingMcq
-              ? "Coding MCQ (Predict Output)"
+              ? "Coding Output Based"
               : isDiagram
                 ? "Diagram Based"
                 : (q.type === "mcq" && (q as any).questionFormat === "mcq_multi")
@@ -4235,7 +4314,7 @@ function Step3({
                     </span>
                     {isCodingMcq && (q as MCQQuestion).codeLanguage && (
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase bg-slate-900 text-emerald-300">
-                        {(q as MCQQuestion).codeLanguage}
+                        {getCodingOutputLanguageLabel((q as MCQQuestion).codeLanguage)}
                       </span>
                     )}
 
@@ -4319,7 +4398,7 @@ function Step3({
                   <div className="rounded-xl border border-slate-700 bg-[#131B2A] overflow-hidden">
                     {(q as MCQQuestion).codeLanguage && (
                       <div className="px-3.5 py-1.5 border-b border-slate-700/80 bg-[#0e1522] text-[10px] font-mono uppercase tracking-wider text-slate-300">
-                        {(q as MCQQuestion).codeLanguage}
+                        {getCodingOutputLanguageLabel((q as MCQQuestion).codeLanguage)}
                       </div>
                     )}
                     <pre className="px-3.5 py-3 text-xs font-mono text-emerald-100 overflow-x-auto leading-relaxed">

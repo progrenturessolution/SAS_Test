@@ -44,6 +44,7 @@ import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
+import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 import { toast } from "sonner"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
@@ -499,6 +500,11 @@ function OtherExamsContent() {
     if (period === "AM" && h === 12) h = 0
     const m = minStr ? minStr.padStart(2, "0") : "00"
     return `${String(h).padStart(2, "0")}:${m}`
+  }
+
+  const getMinuteOptions = (currentMinute: string) => {
+    const options = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
+    return options.includes(currentMinute) ? options : [...options, currentMinute].sort()
   }
 
   // Step 7: Publishing State
@@ -2541,30 +2547,30 @@ function OtherExamsContent() {
 
             {/* Live Parallel AI Generation Progress Banner */}
             {isGenerating && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-slate-700 shadow-xs animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#324158]/25 bg-[#eaf0f8] p-4 text-xs font-medium text-[#324158] shadow-xs animate-in fade-in duration-200">
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-[#1E293B] text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                  <div className="w-8 h-8 rounded-xl bg-[#324158] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Loader2 className="h-4 w-4 animate-spin text-white" />
                   </div>
                   <div>
-                    <p className="font-bold text-slate-900 text-xs sm:text-sm">
+                    <p className="font-bold text-[#324158] text-xs sm:text-sm">
                       Creating Questions in Progress ({generatedQuestions.length} of {totalQuestions} completed)...
                     </p>
-                    <p className="text-[11px] text-slate-600 font-normal mt-0.5">
+                    <p className="text-[11px] text-[#324158]/80 font-normal mt-0.5">
                       Fast AI worker pool generating questions across API keys in parallel. Incoming questions appear below in real time.
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                  <div className="w-28 sm:w-36 h-2 bg-amber-200/80 rounded-full overflow-hidden">
+                  <div className="w-28 sm:w-36 h-2 bg-[#324158]/20 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#1E293B] h-full rounded-full transition-all duration-300"
+                      className="bg-[#324158] h-full rounded-full transition-all duration-300"
                       style={{
                         width: `${Math.min(100, Math.round((generatedQuestions.length / Math.max(1, totalQuestions)) * 100))}%`,
                       }}
                     />
                   </div>
-                  <span className="text-[11px] font-bold text-slate-900 tabular-nums">
+                  <span className="text-[11px] font-bold text-[#324158] tabular-nums">
                     {Math.min(100, Math.round((generatedQuestions.length / Math.max(1, totalQuestions)) * 100))}%
                   </span>
                 </div>
@@ -3140,7 +3146,12 @@ function OtherExamsContent() {
         )}
 
         {/* ─── STEP 6: SETTINGS (SCHEDULE & EVALUATION & PROCTORING) ─── */}
-        {currentStep === 6 && (
+        {currentStep === 6 && (() => {
+          const startDt = startDate ? getExamStartDateTime({ startDate, startTime: to24HourTime(startHour, startMinute, startPeriod) }) : null
+          const endDt = endDate ? getExamEndDateTime({ endDate, endTime: to24HourTime(endHour, endMinute, endPeriod) }) : null
+          const isInvalidWindow = Boolean(startDt && endDt && endDt.getTime() <= startDt.getTime())
+
+          return (
           <div className="space-y-6 animate-in fade-in duration-200">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               {/* Left Card: Exam Schedule */}
@@ -3219,7 +3230,7 @@ function OtherExamsContent() {
                               onChange={(e) => setStartMinute(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map((m) => (
+                              {getMinuteOptions(startMinute).map((m) => (
                                 <option key={m} value={m}>
                                   {m}
                                 </option>
@@ -3317,7 +3328,7 @@ function OtherExamsContent() {
                               onChange={(e) => setEndMinute(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map((m) => (
+                              {getMinuteOptions(endMinute).map((m) => (
                                 <option key={m} value={m}>
                                   {m}
                                 </option>
@@ -3354,6 +3365,27 @@ function OtherExamsContent() {
                         </div>
                       </div>
                     </div>
+                    {isInvalidWindow && (
+                      <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs sm:text-sm text-red-600 font-medium flex items-center gap-2">
+                        <AlertCircle size={16} className="shrink-0" />
+                        <span>End Date &amp; Time must be after Start Date &amp; Time!</span>
+                      </div>
+                    )}
+
+                    {startDt && endDt && !isInvalidWindow && (
+                      <div className="p-3.5 bg-[#eaf0f8] border border-[#324158]/25 rounded-xl text-xs sm:text-sm text-[#324158] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-2xs">
+                        <div className="flex items-center gap-2.5">
+                          <Clock size={16} className="text-[#324158] shrink-0" />
+                          <span className="leading-snug">
+                            <strong className="font-semibold text-[#324158]">Active Exam Window: </strong>
+                            {formatScheduleDateTime(startDt)} → {formatScheduleDateTime(endDt)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider bg-[#324158] text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
+                          Strict Timed Access
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -3587,10 +3619,10 @@ function OtherExamsContent() {
                 </div>
 
                 {/* Pro-Tip Note Callout */}
-                <div className="mt-6 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE]/70 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#1E40AF]">
-                  <Info className="w-4 h-4 text-[#2563EB] shrink-0" />
+                <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/25 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#324158]">
+                  <Info className="w-4 h-4 text-[#324158] shrink-0" />
                   <span className="leading-relaxed">
-                    <strong className="font-medium text-[#1E40AF]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
+                    <strong className="font-medium text-[#324158]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
                   </span>
                 </div>
               </div>
@@ -3616,7 +3648,8 @@ function OtherExamsContent() {
               </button>
             </div>
           </div>
-        )}
+          )
+        })()}
 
         {/* ─── STEP 7: FINAL REVIEW & PUBLISH ─── */}
         {currentStep === 7 && (

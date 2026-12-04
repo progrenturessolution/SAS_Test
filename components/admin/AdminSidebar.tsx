@@ -218,7 +218,7 @@ export default function AdminSidebar({
     { label: "Entrance Exams", href: "/admin/ai-generator", icon: GraduationCap },
     { label: "Other Exams", href: "/admin/other-exams", icon: Layers },
     { label: "Aspirants", href: "/admin/students", icon: Users },
-    { label: "Team Members", href: "/admin/team", icon: UserPlus },
+    { label: "Team Management", href: "/admin/team", icon: UserPlus },
     { label: "Results", href: "/admin/results", icon: BarChart2 },
     { label: "Support & Help", href: "/admin/queries", icon: MessageSquare },
   ]
@@ -319,9 +319,10 @@ export default function AdminSidebar({
           ? collegeAdminNavItems
           : instituteNavItems
 
-  const settingsItems = isTeamMember
-    ? []
-    : [{ label: "Settings", href: "/admin/settings", icon: Settings }]
+  const settingsItems =
+    isTeamMember || isDepartment
+      ? []
+      : [{ label: "Settings", href: "/admin/settings", icon: Settings }]
 
   const isActive = (href: string) => {
     if (href === "/admin") return pathname === "/admin"
@@ -376,7 +377,9 @@ export default function AdminSidebar({
                 : isDepartmentsItem
                   ? "Access Restricted: Only College Admin can manage departments."
                   : isTeamItem
-                    ? "Access Restricted: Only Organization Admin can manage team members."
+                    ? isTeamMember
+                      ? "Access Restricted: Only Organization Admin can manage team members."
+                      : "Access Restricted: Team Management is not enabled in your organization plan. Contact administrator."
                     : isResultsItem
                       ? "Access Restricted: You do not have permission to view Results."
                       : isAspirantsItem

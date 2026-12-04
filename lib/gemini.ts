@@ -18,13 +18,64 @@
 
 // Live verified Gemini models (in order of speed and stability, no 2.5 models per user request)
 export const DEFAULT_GEMINI_MODELS = [
-  "gemini-3.1-flash-lite",
   "gemini-flash-lite-latest",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
 ]
 
 // In-memory set of permanently disabled or deleted keys
 const disabledKeysSet = new Set<string>()
+// Short-lived in-memory cooldown for models returning global 503 overload
+const overloadedModelsUntil = new Map<string, number>()
+
+export function isPermanentGeminiKeyError(status: number, message: string): boolean {
+  const lower = String(message || "").toLowerCase()
+  return (
+    status === 401 ||
+    (status === 403 &&
+      (lower.includes("free tier") ||
+        lower.includes("billing") ||
+        lower.includes("permission") ||
+        lower.includes("disabled") ||
+        lower.includes("suspended") ||
+        lower.includes("deleted") ||
+        lower.includes("api_key"))) ||
+    lower.includes("deleted") ||
+    lower.includes("disabled") ||
+    lower.includes("suspended") ||
+    lower.includes("permission denied") ||
+    lower.includes("service account") ||
+    lower.includes("free tier is not available")
+  )
+}
+
+export function markGeminiKeyDisabled(apiKey: string): void {
+  if (!apiKey) return
+  // Never blacklist the final remaining key so transient gateway issues cannot brick single-key setups
+  if (getGeminiApiKeys().length <= 1) return
+  disabledKeysSet.add(apiKey)
+}
+
+export function markGeminiModelOverloaded(model: string, cooldownMs = 60_000): void {
+  if (!model) return
+  overloadedModelsUntil.set(model, Date.now() + cooldownMs)
+}
+
+export function sortGeminiModelsByHealth(models: string[]): string[] {
+  const now = Date.now()
+  const healthy: string[] = []
+  const cooled: string[] = []
+  for (const m of models) {
+    const until = overloadedModelsUntil.get(m)
+    if (until && until > now) {
+      cooled.push(m)
+    } else {
+      if (until) overloadedModelsUntil.delete(m)
+      healthy.push(m)
+    }
+  }
+  return [...healthy, ...cooled]
+}
 
 /**
  * Reads all configured Gemini API keys from process.env
@@ -107,7 +158,8 @@ export async function generateContentWithKeyRotation(
     throw new Error("No Gemini API keys configured. Please add GEMINI_API_KEY in .env")
   }
 
-  const models = options.models && options.models.length > 0 ? options.models : DEFAULT_GEMINI_MODELS
+  const baseModels = options.models && options.models.length > 0 ? options.models : DEFAULT_GEMINI_MODELS
+  const models = sortGeminiModelsByHealth(baseModels)
   const timeoutMs = options.timeoutMs || 25000
 
   // Determine starting key using round-robin pointer
@@ -146,18 +198,10 @@ export async function generateContentWithKeyRotation(
           lastErrorMessage = errorMsg
           console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${maskedKey}) on ${model} failed: ${errorMsg}`)
 
-          // If key is permanently deleted, disabled, or project suspended, blacklist it immediately
-          const isKeyInvalid = 
-            res.status === 401 ||
-            errorMsg.toLowerCase().includes("deleted") ||
-            errorMsg.toLowerCase().includes("disabled") ||
-            errorMsg.toLowerCase().includes("suspended") ||
-            errorMsg.toLowerCase().includes("permission denied") ||
-            errorMsg.toLowerCase().includes("service account")
-
-          if (isKeyInvalid) {
+          // If key is permanently deleted, disabled, billing-blocked, or project suspended, blacklist it immediately
+          if (isPermanentGeminiKeyError(res.status, errorMsg)) {
             console.warn(`[GeminiPool] Key ${keyIndex + 1} (${maskedKey}) is permanently invalid/disabled (${errorMsg}). Removing from active pool.`)
-            disabledKeysSet.add(apiKey)
+            markGeminiKeyDisabled(apiKey)
             break // Switch to next key immediately
           }
 
@@ -172,6 +216,10 @@ export async function generateContentWithKeyRotation(
           if (isKeyExhausted) {
             console.warn(`[GeminiPool] Key ${keyIndex + 1} quota limit hit (${res.status}). Switching to next key in pool...`)
             break // Break model loop, proceed immediately to NEXT key in pool!
+          }
+
+          if (res.status === 503 && errorMsg.toLowerCase().includes("demand")) {
+            markGeminiModelOverloaded(model, 60_000)
           }
 
           // For 503 (high demand on specific model) or 500, try next fallback model on same key

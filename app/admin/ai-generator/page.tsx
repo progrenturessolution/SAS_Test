@@ -66,6 +66,7 @@ import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
+import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 import { toast } from "sonner"
 
 export interface GeneratedCompetitiveQuestion {
@@ -713,18 +714,20 @@ function AIGeneratorContent() {
     d.setHours(d.getHours() + 2)
     return d.getHours() >= 12 ? "PM" : "AM"
   })
-
   const startDateInputRef = useRef<HTMLInputElement>(null)
   const endDateInputRef = useRef<HTMLInputElement>(null)
 
-  const openDatePicker = (inputRef: React.RefObject<HTMLInputElement | null>) => {
-    if (!inputRef.current) return
-    try {
-      inputRef.current.showPicker?.()
-    } catch {
-      inputRef.current.focus()
-    }
+  const to24hTime = (hour12: string, minStr: string, period: "AM" | "PM") => {
+    let h = parseInt(hour12, 10)
+    if (isNaN(h)) h = 10
+    if (period === "PM" && h < 12) h += 12
+    if (period === "AM" && h === 12) h = 0
+    const m = (minStr || "00").padStart(2, "0").slice(0, 2)
+    return `${String(h).padStart(2, "0")}:${m}`
   }
+
+  const startTime24 = to24hTime(startHour, startMinute, startPeriod)
+  const endTime24 = to24hTime(endHour, endMinute, endPeriod)
 
   // Evaluation Options
   const [evalSettings, setEvalSettings] = useState({
@@ -756,6 +759,20 @@ function AIGeneratorContent() {
     } catch {
       return dateStr
     }
+  }
+
+  const openDatePicker = (input: HTMLInputElement | null) => {
+    if (!input) return
+    try {
+      input.showPicker?.()
+    } catch {
+      input.focus()
+    }
+  }
+
+  const getMinuteOptions = (currentMinute: string) => {
+    const options = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
+    return options.includes(currentMinute) ? options : [...options, currentMinute].sort()
   }
 
   const parseAssertionReason = (text: string) => {
@@ -1913,10 +1930,10 @@ function AIGeneratorContent() {
     }
 
     setErrorMsg(null)
-    setIsGenerating(true)
-    setGenerationStep(1)
     setGeneratedQuestions([])
     setSelectedQuestionIds(new Set())
+    setIsGenerating(true)
+    setGenerationStep(1)
     setFormatFilter("all")
     setSubjectFilter("all")
     setCurrentStep(3)
@@ -1979,7 +1996,7 @@ function AIGeneratorContent() {
       let allGenerated: GeneratedCompetitiveQuestion[] = []
       const seenTexts = new Set<string>()
       const batchErrors: string[] = []
-      const CONCURRENCY = 2
+      const CONCURRENCY = 4
 
       const runWorker = async () => {
         while (queue.length > 0) {
@@ -2099,44 +2116,51 @@ function AIGeneratorContent() {
           if (slot) slot.actual += 1
         }
 
-        const deficitSlots = Array.from(slotTargets.values())
+        const deficitQueue = Array.from(slotTargets.values())
           .filter((s) => s.actual < s.target)
           .sort((a, b) => (b.target - b.actual) - (a.target - a.actual))
           .slice(0, 8)
 
-        for (const slot of deficitSlots) {
-          if (allGenerated.length >= countToGenerate) break
-          const slotGap = Math.min(5, slot.target - slot.actual, countToGenerate - allGenerated.length)
-          if (slotGap <= 0) continue
-          try {
-            const received = await requestQuestionBatch({
-              subject: slot.subject,
-              grade: slot.grade,
-              chapters: slot.chapters,
-              formatId: slot.formatId,
-              formatLabel: slot.formatLabel,
-              count: slotGap,
-              marks: slot.marks,
-              negativeMark: slot.negativeMark,
-              existingQuestions: allGenerated
-                .filter((q) => q.subject === slot.subject)
-                .map((q) => q.questionText)
-                .slice(-30),
-            })
-            for (const q of received) {
-              if (allGenerated.length >= countToGenerate) break
-              const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-              if (norm && !seenTexts.has(norm)) {
-                seenTexts.add(norm)
-                allGenerated.push(q)
+        const runDeficitWorker = async () => {
+          while (deficitQueue.length > 0 && allGenerated.length < countToGenerate) {
+            const slot = deficitQueue.shift()
+            if (!slot) break
+            const slotGap = Math.min(5, slot.target - slot.actual, countToGenerate - allGenerated.length)
+            if (slotGap <= 0) continue
+            try {
+              const received = await requestQuestionBatch({
+                subject: slot.subject,
+                grade: slot.grade,
+                chapters: slot.chapters,
+                formatId: slot.formatId,
+                formatLabel: slot.formatLabel,
+                count: slotGap,
+                marks: slot.marks,
+                negativeMark: slot.negativeMark,
+                existingQuestions: allGenerated
+                  .filter((q) => q.subject === slot.subject)
+                  .map((q) => q.questionText)
+                  .slice(-30),
+              })
+              for (const q of received) {
+                if (allGenerated.length >= countToGenerate) break
+                const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+                if (norm && !seenTexts.has(norm)) {
+                  seenTexts.add(norm)
+                  allGenerated.push(q)
+                }
               }
+              allGenerated = allGenerated.slice(0, countToGenerate)
+              showQuestions(allGenerated)
+            } catch (gapErr) {
+              console.warn("[CompetitiveAI] Final gap top-up non-blocking warning:", gapErr)
             }
-            allGenerated = allGenerated.slice(0, countToGenerate)
-            showQuestions(allGenerated)
-          } catch (gapErr) {
-            console.warn("[CompetitiveAI] Final gap top-up non-blocking warning:", gapErr)
           }
         }
+
+        await Promise.all(
+          Array.from({ length: Math.min(3, deficitQueue.length) }, () => runDeficitWorker())
+        )
       }
 
       allGenerated = allGenerated.slice(0, countToGenerate)
@@ -2299,44 +2323,51 @@ function AIGeneratorContent() {
       )
       let addedCount = 0
 
-      for (const batch of remainingQueue) {
-        if (currentQuestions.length >= targetTotalQuestions) break
-        const need = Math.min(batch.count, targetTotalQuestions - currentQuestions.length)
-        if (need <= 0) continue
+      const missingWorker = async () => {
+        while (remainingQueue.length > 0 && currentQuestions.length < targetTotalQuestions) {
+          const batch = remainingQueue.shift()
+          if (!batch) break
+          const need = Math.min(batch.count, targetTotalQuestions - currentQuestions.length)
+          if (need <= 0) continue
 
-        try {
-          const received = await requestQuestionBatch({
-            ...batch,
-            count: need,
-            difficultyCounts: computeDifficultyCounts(need, difficulty),
-            existingQuestions: currentQuestions
-              .filter((q) => q.subject === batch.subject)
-              .map((q) => q.questionText)
-              .slice(-30),
-          })
+          try {
+            const received = await requestQuestionBatch({
+              ...batch,
+              count: need,
+              difficultyCounts: computeDifficultyCounts(need, difficulty),
+              existingQuestions: currentQuestions
+                .filter((q) => q.subject === batch.subject)
+                .map((q) => q.questionText)
+                .slice(-30),
+            })
 
-          const newlyAdded: GeneratedCompetitiveQuestion[] = []
-          for (const q of received) {
-            if (currentQuestions.length + newlyAdded.length >= targetTotalQuestions) break
-            const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-            if (norm && !seenTexts.has(norm)) {
-              seenTexts.add(norm)
-              newlyAdded.push(q)
+            const newlyAdded: GeneratedCompetitiveQuestion[] = []
+            for (const q of received) {
+              if (currentQuestions.length + newlyAdded.length >= targetTotalQuestions) break
+              const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+              if (norm && !seenTexts.has(norm)) {
+                seenTexts.add(norm)
+                newlyAdded.push(q)
+              }
             }
+            if (newlyAdded.length > 0) {
+              currentQuestions = [...currentQuestions, ...newlyAdded].slice(0, targetTotalQuestions)
+              addedCount += newlyAdded.length
+              setGeneratedQuestions(currentQuestions)
+              setSelectedQuestionIds(new Set(currentQuestions.map((q) => q.id)))
+              const calculatedTotal = currentQuestions.reduce((sum, q) => sum + (q.marks || 1), 0)
+              setExamTotalMarks(calculatedTotal)
+              setPassMarks(Math.round(calculatedTotal * 0.4))
+            }
+          } catch (err) {
+            console.warn("[CompetitiveAI] Missing question batch failed:", batch.subject, err)
           }
-          if (newlyAdded.length > 0) {
-            currentQuestions = [...currentQuestions, ...newlyAdded].slice(0, targetTotalQuestions)
-            addedCount += newlyAdded.length
-            setGeneratedQuestions(currentQuestions)
-            setSelectedQuestionIds(new Set(currentQuestions.map((q) => q.id)))
-            const calculatedTotal = currentQuestions.reduce((sum, q) => sum + (q.marks || 1), 0)
-            setExamTotalMarks(calculatedTotal)
-            setPassMarks(Math.round(calculatedTotal * 0.4))
-          }
-        } catch (err) {
-          console.warn("[CompetitiveAI] Missing question batch failed:", batch.subject, err)
         }
       }
+
+      await Promise.all(
+        Array.from({ length: Math.min(4, Math.max(1, remainingQueue.length)) }, () => missingWorker())
+      )
 
       if (addedCount > 0) {
         toast.success(`Generated ${addedCount} remaining question(s)! Total: ${currentQuestions.length}/${targetTotalQuestions}`)
@@ -2666,7 +2697,7 @@ function AIGeneratorContent() {
   }
 
   return (
-    <div className={`min-h-screen bg-[#F8FAFC] pt-6 sm:pt-8 ${currentStep === 3 ? "pb-28 sm:pb-32" : "pb-16"}`}>
+    <div className={`min-h-screen bg-[#F8FAFC] pt-6 sm:pt-8 ${currentStep === 3 && generatedQuestions.length > 0 ? "pb-28 sm:pb-32" : "pb-16"}`}>
       <div className="mx-auto max-w-[1400px] px-3 sm:px-8 lg:px-10">
         {/* ─── Breadcrumbs ─── */}
         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-2">
@@ -4121,36 +4152,7 @@ function AIGeneratorContent() {
           {/* ─── STEP 3: QUESTIONS REVIEW & PUBLISHING WORKSPACE ─── */}
           {currentStep === 3 && (
             <div className="space-y-6">
-              {generatedQuestions.length === 0 ? (
-                isGenerating ? (
-                  <div className="bg-white rounded-3xl border border-indigo-200/80 p-8 sm:p-12 text-center shadow-xs space-y-4">
-                    <div className="w-14 h-14 rounded-2xl bg-[#26354B] text-white mx-auto flex items-center justify-center shadow-sm">
-                      <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-lg font-bold text-slate-900">
-                        AI is Auto-Generating Your {examOverviewName} Test
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
-                        {generationStep === 1
-                          ? `Analyzing ${selectedSubjects.join(", ")} syllabus chapters & exam pattern...`
-                          : generationStep === 2
-                          ? `Generating balanced ${targetTotalQuestions} questions across ${selectedSubjects.join(", ")}...`
-                          : "Validating solutions, equations, and vector diagrams — first questions appearing shortly..."}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      {selectedSubjects.map((sub) => (
-                        <span
-                          key={sub}
-                          className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200/70 text-indigo-800 text-xs font-semibold"
-                        >
-                          {sub}: {subjectDist[sub]?.questions || 0} Q
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
+              {generatedQuestions.length === 0 && !isGenerating ? (
                 /* Empty state when no questions generated yet */
                 <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center shadow-xs">
                   <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-500 mx-auto flex items-center justify-center mb-4">
@@ -4165,11 +4167,10 @@ function AIGeneratorContent() {
                     onClick={() => setCurrentStep(2)}
                     className="px-6 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-medium text-sm transition-colors cursor-pointer inline-flex items-center gap-2"
                   >
-                    <span>Go to Step 2 (Content & Blueprint)</span>
+                    <span>Go to Step 2 (Content &amp; Blueprint)</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
-                )
               ) : (
                 <>
                   {/* Action Bar Header Card */}
@@ -4246,31 +4247,7 @@ function AIGeneratorContent() {
                               </button>
                             </div>
                           )}
-                      </div>
-
-                      {/* Desktop Proceed Button */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                            if (isGenerating) return
-                          setCurrentStep(4)
-                          window.scrollTo({ top: 0, behavior: "smooth" })
-                        }}
-                          disabled={isGenerating || selectedQuestionIds.size === 0}
-                          className="hidden sm:inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs sm:text-sm font-medium shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-                        >
-                          {isGenerating ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
-                              <span>Generating ({generatedQuestions.length}/{targetTotalQuestions})...</span>
-                            </>
-                          ) : (
-                            <>
-                        <span>Proceed to Exam Details</span>
-                        <ArrowRight className="w-4 h-4" />
-                            </>
-                          )}
-                      </button>
+                        </div>
                       </div>
                     </div>
 
@@ -4291,17 +4268,18 @@ function AIGeneratorContent() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (selectedQuestionIds.size === generatedQuestions.length) {
+                          if (selectedQuestionIds.size === generatedQuestions.length && generatedQuestions.length > 0) {
                             setSelectedQuestionIds(new Set())
                           } else {
                             setSelectedQuestionIds(new Set(generatedQuestions.map((q) => q.id)))
                           }
                         }}
-                        className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        disabled={generatedQuestions.length === 0}
+                        className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Check className="w-3.5 h-3.5 text-slate-500" />
                         <span>
-                          {selectedQuestionIds.size === generatedQuestions.length ? "Deselect All" : "Select All"}
+                          {selectedQuestionIds.size === generatedQuestions.length && generatedQuestions.length > 0 ? "Deselect All" : "Select All"}
                         </span>
                       </button>
 
@@ -4340,30 +4318,6 @@ function AIGeneratorContent() {
                       >
                         <FileText className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Print Teacher Solutions</span>
-                      </button>
-
-                      {/* Mobile Proceed Button */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isGenerating) return
-                          setCurrentStep(4)
-                          window.scrollTo({ top: 0, behavior: "smooth" })
-                        }}
-                        disabled={isGenerating || selectedQuestionIds.size === 0}
-                        className="sm:hidden flex-1 px-3.5 py-2 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs font-medium shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-                      >
-                        {isGenerating ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
-                            <span>Generating ({generatedQuestions.length}/{targetTotalQuestions})...</span>
-                          </>
-                        ) : (
-                          <>
-                        <span>Next: Details</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                          </>
-                        )}
                       </button>
                     </div>
                   </div>
@@ -4434,30 +4388,30 @@ function AIGeneratorContent() {
                   )}
 
                   {isGenerating && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs font-medium text-slate-700 shadow-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#324158]/25 bg-[#eaf0f8] p-4 text-xs font-medium text-[#324158] shadow-xs">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-[#1E293B] text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                        <div className="w-8 h-8 rounded-xl bg-[#324158] text-white flex items-center justify-center shrink-0 shadow-xs">
+                          <Loader2 className="h-4 w-4 animate-spin text-white" />
                         </div>
                         <div>
-                          <p className="font-bold text-slate-900 text-xs sm:text-sm">
+                          <p className="font-bold text-[#324158] text-xs sm:text-sm">
                             Creating Questions in Progress ({generatedQuestions.length} of {targetTotalQuestions} completed)...
                           </p>
-                          <p className="text-[11px] text-slate-600 font-normal mt-0.5">
+                          <p className="text-[11px] text-[#324158]/80 font-normal mt-0.5">
                             Please wait while AI generates all questions. Proceeding to the next step will unlock once all {targetTotalQuestions} questions are ready.
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                        <div className="w-28 sm:w-36 h-2 bg-amber-200/80 rounded-full overflow-hidden">
+                        <div className="w-28 sm:w-36 h-2 bg-[#324158]/20 rounded-full overflow-hidden">
                           <div
-                            className="bg-[#1E293B] h-full rounded-full transition-all duration-300"
+                            className="bg-[#324158] h-full rounded-full transition-all duration-300"
                             style={{
                               width: `${Math.min(100, Math.round((generatedQuestions.length / Math.max(1, targetTotalQuestions)) * 100))}%`
                             }}
                           />
                         </div>
-                        <span className="text-[11px] font-bold text-slate-900 tabular-nums">
+                        <span className="text-[11px] font-bold text-[#324158] tabular-nums">
                           {Math.min(100, Math.round((generatedQuestions.length / Math.max(1, targetTotalQuestions)) * 100))}%
                         </span>
                       </div>
@@ -4764,18 +4718,21 @@ function AIGeneratorContent() {
           {currentStep === 4 && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               {/* Left Card: Exam Details */}
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-8 shadow-xs flex flex-col justify-between">
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                   <div className="mb-5">
-                    <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      STEP 4 · EXAM DETAILS
+                    </p>
+                    <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Details
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Set the key details for your exam.
+                      Set the key details, pass criteria, About overview, and guidelines for your exam.
                     </p>
                   </div>
 
-                  <div className="space-y-5">
+                  <div className="space-y-4">
                     {/* Exam Title */}
                     <div>
                       <label className="block text-[11px] font-medium text-slate-500 mb-1.5">
@@ -4809,7 +4766,7 @@ function AIGeneratorContent() {
                         <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate flex items-center justify-between">
                           <span>Total Marks</span>
                           <span className="text-[10px] text-slate-400 font-normal flex items-center gap-1">
-                            <Lock size={10} className="text-slate-400" /> Auto-calculated
+                            <Lock size={10} className="text-slate-400" /> Auto
                           </span>
                         </label>
                         <input
@@ -4823,8 +4780,13 @@ function AIGeneratorContent() {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate">
-                          Pass Marks <span className="text-red-500">*</span>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate flex items-center justify-between gap-1">
+                          <span>Pass Marks <span className="text-red-500">*</span></span>
+                          {examTotalMarks > 0 && (
+                            <span className="text-[10px] font-semibold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-md">
+                              {Math.round((passMarks / Math.max(1, examTotalMarks)) * 100)}%
+                            </span>
+                          )}
                         </label>
                         <input
                           type="number"
@@ -4837,10 +4799,10 @@ function AIGeneratorContent() {
                     </div>
 
                     {/* Row 2: Questions Per Minute */}
-                      <div>
+                    <div>
                       <label className="block text-[11px] font-medium text-slate-500 mb-1.5">
-                          Questions Per Minute <span className="text-slate-400 font-normal">(Optional)</span>
-                        </label>
+                        Questions Per Minute <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
                       <input
                         type="text"
                         value={questionsPerMinute}
@@ -4854,15 +4816,15 @@ function AIGeneratorContent() {
                     <ExamAboutField value={examAbout} onChange={setExamAbout} />
 
                     {/* Instructions Section */}
-                    <div className="pt-2">
+                    <div className="pt-1">
                       <h3 className="text-sm font-semibold text-slate-800">
                         Instructions
                       </h3>
-                      <p className="text-xs text-slate-500 mb-2.5">
+                      <p className="text-xs text-slate-500 mb-2">
                         Add important guidelines for learners.
                       </p>
 
-                      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-2">
+                      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 space-y-2">
                         {instructions.map((inst, idx) => (
                           <div key={idx} className="flex items-start gap-2.5 group">
                             <span className="text-xs sm:text-sm font-normal text-slate-500 shrink-0 mt-0.5">
@@ -4882,7 +4844,7 @@ function AIGeneratorContent() {
                               <button
                                 type="button"
                                 onClick={() => setInstructions((prev) => prev.filter((_, i) => i !== idx))}
-                                className="text-slate-300 hover:text-red-500 p-0.5 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                                className="text-slate-400 hover:text-red-500 p-0.5 transition-colors sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer shrink-0"
                                 title="Remove guideline"
                               >
                                 <X size={14} />
@@ -4906,10 +4868,13 @@ function AIGeneratorContent() {
               </div>
 
               {/* Right Card: Exam Overview */}
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-8 shadow-xs flex flex-col justify-between">
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                   <div className="mb-5">
-                    <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      PAPER OVERVIEW
+                    </p>
+                    <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Overview
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -5003,8 +4968,13 @@ function AIGeneratorContent() {
           )}
 
           {/* ─── STEP 5: EXAM SETTINGS (SCHEDULE & EVALUATION & PROCTORING) ─── */}
-          {currentStep === 5 && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+          {currentStep === 5 && (() => {
+            const startDt = startDate ? getExamStartDateTime({ startDate, startTime: startTime24 }) : null
+            const endDt = endDate ? getExamEndDateTime({ endDate, endTime: endTime24 }) : null
+            const isInvalidWindow = Boolean(startDt && endDt && endDt.getTime() <= startDt.getTime())
+
+            return (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch animate-in fade-in duration-200">
               {/* Left Card: Exam Schedule */}
               <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-8 shadow-xs relative overflow-hidden flex flex-col justify-between">
                 {/* Subtle decorative background wave in top right */}
@@ -5021,31 +4991,23 @@ function AIGeneratorContent() {
                   </div>
 
                   <div className="space-y-6 relative z-10">
-                    {/* ── Start Date & Time ── */}
                     <div>
                       <div className="flex items-center gap-2 mb-3">
                         <span className="w-1.5 h-4.5 bg-[#324158] rounded-full inline-block" />
-                        <h3 className="text-sm font-semibold text-slate-800 tracking-tight">
-                          Start Date &amp; Time
-                        </h3>
+                        <h3 className="text-sm font-semibold text-slate-800 tracking-tight">Start Date &amp; Time</h3>
                       </div>
 
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                        {/* Interactive Active Date Picker */}
                         <div
-                          onClick={() => openDatePicker(startDateInputRef)}
+                          onClick={() => openDatePicker(startDateInputRef.current)}
                           className="relative flex-1 min-w-[140px] cursor-pointer group"
                         >
                           <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-[#324158]/50 group-hover:bg-slate-50/80 transition-all shadow-2xs">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <Calendar className="w-4 h-4 text-[#324158] shrink-0" />
-                              <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">
-                                {formatDateDisplay(startDate)}
-                              </span>
+                              <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">{formatDateDisplay(startDate)}</span>
                             </div>
-                            <span className="text-[10px] font-medium text-[#324158] bg-[#eaf0f8] px-2 py-0.5 rounded-md border border-[#324158]/20 shrink-0">
-                              Select Date
-                            </span>
+                            <span className="text-[10px] font-medium text-[#324158] bg-[#eaf0f8] px-2 py-0.5 rounded-md border border-[#324158]/20 shrink-0">Select Date</span>
                           </div>
                           <input
                             ref={startDateInputRef}
@@ -5056,166 +5018,141 @@ function AIGeneratorContent() {
                           />
                         </div>
 
-                        {/* Time Controls Group */}
                         <div className="flex items-center gap-2 w-full sm:w-auto">
-                          {/* Hour Dropdown */}
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startHour}
                               onChange={(e) => setStartHour(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((h) => (
-                                <option key={h} value={h}>
-                                  {h}
-                                </option>
+                              {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((hour) => (
+                                <option key={hour} value={hour}>{hour}</option>
                               ))}
                             </select>
                             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           </div>
-
-                          {/* Minute Dropdown */}
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startMinute}
                               onChange={(e) => setStartMinute(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map((m) => (
-                                <option key={m} value={m}>
-                                  {m}
-                                </option>
+                              {getMinuteOptions(startMinute).map((minute) => (
+                                <option key={minute} value={minute}>{minute}</option>
                               ))}
                             </select>
                             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           </div>
-
-                          {/* AM / PM Segmented Toggle */}
                           <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-1 shadow-2xs shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setStartPeriod("AM")}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                startPeriod === "AM"
-                                  ? "bg-[#324158] text-white shadow-2xs"
-                                  : "text-slate-500 hover:text-slate-800"
-                              }`}
-                            >
-                              AM
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setStartPeriod("PM")}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                startPeriod === "PM"
-                                  ? "bg-[#324158] text-white shadow-2xs"
-                                  : "text-slate-500 hover:text-slate-800"
-                              }`}
-                            >
-                              PM
-                            </button>
+                            {(["AM", "PM"] as const).map((period) => (
+                              <button
+                                key={period}
+                                type="button"
+                                onClick={() => setStartPeriod(period)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                                  startPeriod === period ? "bg-[#324158] text-white shadow-2xs" : "text-slate-500 hover:text-slate-800"
+                                }`}
+                              >
+                                {period}
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* ── End Date & Time ── */}
                     <div>
                       <div className="flex items-center gap-2 mb-3">
                         <span className="w-1.5 h-4.5 bg-[#324158] rounded-full inline-block" />
-                        <h3 className="text-sm font-semibold text-slate-800 tracking-tight">
-                          End Date &amp; Time
-                        </h3>
+                        <h3 className="text-sm font-semibold text-slate-800 tracking-tight">End Date &amp; Time</h3>
                       </div>
 
                       <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                        {/* Interactive Active Date Picker */}
                         <div
-                          onClick={() => openDatePicker(endDateInputRef)}
+                          onClick={() => openDatePicker(endDateInputRef.current)}
                           className="relative flex-1 min-w-[140px] cursor-pointer group"
                         >
                           <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-[#324158]/50 group-hover:bg-slate-50/80 transition-all shadow-2xs">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <Calendar className="w-4 h-4 text-[#324158] shrink-0" />
-                              <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">
-                                {formatDateDisplay(endDate)}
-                              </span>
+                              <span className="text-xs sm:text-sm font-medium text-slate-800 truncate">{formatDateDisplay(endDate)}</span>
                             </div>
-                            <span className="text-[10px] font-medium text-[#324158] bg-[#eaf0f8] px-2 py-0.5 rounded-md border border-[#324158]/20 shrink-0">
-                              Select Date
-                            </span>
+                            <span className="text-[10px] font-medium text-[#324158] bg-[#eaf0f8] px-2 py-0.5 rounded-md border border-[#324158]/20 shrink-0">Select Date</span>
                           </div>
                           <input
                             ref={endDateInputRef}
                             type="date"
                             value={endDate}
+                            min={startDate || undefined}
                             onChange={(e) => setEndDate(e.target.value)}
                             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                           />
                         </div>
 
-                        {/* Time Controls Group */}
                         <div className="flex items-center gap-2 w-full sm:w-auto">
-                          {/* Hour Dropdown */}
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={endHour}
                               onChange={(e) => setEndHour(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((h) => (
-                                <option key={h} value={h}>
-                                  {h}
-                                </option>
+                              {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((hour) => (
+                                <option key={hour} value={hour}>{hour}</option>
                               ))}
                             </select>
                             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           </div>
-
-                          {/* Minute Dropdown */}
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={endMinute}
                               onChange={(e) => setEndMinute(e.target.value)}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
-                              {["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"].map((m) => (
-                                <option key={m} value={m}>
-                                  {m}
-                                </option>
+                              {getMinuteOptions(endMinute).map((minute) => (
+                                <option key={minute} value={minute}>{minute}</option>
                               ))}
                             </select>
                             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           </div>
-
-                          {/* AM / PM Segmented Toggle */}
                           <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-1 shadow-2xs shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setEndPeriod("AM")}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                endPeriod === "AM"
-                                  ? "bg-[#324158] text-white shadow-2xs"
-                                  : "text-slate-500 hover:text-slate-800"
-                              }`}
-                            >
-                              AM
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEndPeriod("PM")}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                endPeriod === "PM"
-                                  ? "bg-[#324158] text-white shadow-2xs"
-                                  : "text-slate-500 hover:text-slate-800"
-                              }`}
-                            >
-                              PM
-                            </button>
+                            {(["AM", "PM"] as const).map((period) => (
+                              <button
+                                key={period}
+                                type="button"
+                                onClick={() => setEndPeriod(period)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                                  endPeriod === period ? "bg-[#324158] text-white shadow-2xs" : "text-slate-500 hover:text-slate-800"
+                                }`}
+                              >
+                                {period}
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </div>
                     </div>
+
+                    {isInvalidWindow && (
+                      <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs sm:text-sm text-red-600 font-medium flex items-center gap-2">
+                        <AlertCircle size={16} className="shrink-0" />
+                        <span>End Date &amp; Time must be after Start Date &amp; Time!</span>
+                      </div>
+                    )}
+
+                    {startDt && endDt && !isInvalidWindow && (
+                      <div className="p-3.5 bg-[#eaf0f8] border border-[#324158]/25 rounded-xl text-xs sm:text-sm text-[#324158] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-2xs">
+                        <div className="flex items-center gap-2.5">
+                          <Clock size={16} className="text-[#324158] shrink-0" />
+                          <span className="leading-snug">
+                            <strong className="font-semibold text-[#324158]">Active Exam Window: </strong>
+                            {formatScheduleDateTime(startDt)} → {formatScheduleDateTime(endDt)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider bg-[#324158] text-white px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-auto">
+                          Strict Timed Access
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -5449,15 +5386,16 @@ function AIGeneratorContent() {
                 </div>
 
                 {/* Pro-Tip Note Callout */}
-                <div className="mt-6 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE]/70 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#1E40AF]">
-                  <Info className="w-4 h-4 text-[#2563EB] shrink-0" />
+                <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/25 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#324158]">
+                  <Info className="w-4 h-4 text-[#324158] shrink-0" />
                   <span className="leading-relaxed">
-                    <strong className="font-medium text-[#1E40AF]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
+                    <strong className="font-medium text-[#324158]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
                   </span>
                 </div>
               </div>
             </div>
-          )}
+            )
+          })()}
 
           {/* ─── STEP 6: PUBLISH & CONFIRMATION ─── */}
           {currentStep === 6 && (
@@ -5556,7 +5494,7 @@ function AIGeneratorContent() {
           {currentStep < 6 && (
             <div
               className={
-                currentStep === 3
+                currentStep === 3 && generatedQuestions.length > 0
                   ? "fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all"
                   : "mt-8 flex items-center justify-between gap-3 pt-2"
               }
@@ -5678,7 +5616,7 @@ function AIGeneratorContent() {
             )}
 
             {currentStep === 3 && (
-                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+                  <div className="flex items-center gap-2 sm:gap-3 justify-end">
                     {generatedQuestions.length > 0 && (
                       <span className="hidden xl:inline-flex text-xs font-semibold text-slate-500 bg-slate-100/90 px-3 py-1.5 rounded-full border border-slate-200/80 mr-1">
                         {selectedQuestionIds.size} of {generatedQuestions.length} Selected
@@ -5692,7 +5630,7 @@ function AIGeneratorContent() {
                         setPrintModalOpen(true)
                       }}
                       disabled={isGenerating || generatedQuestions.length === 0}
-                      className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="hidden lg:inline-flex px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Print question paper for aspirants (Without Solutions)"
                     >
                       <Printer className="w-4 h-4 text-blue-600 shrink-0" />
@@ -5706,7 +5644,7 @@ function AIGeneratorContent() {
                         setPrintModalOpen(true)
                       }}
                       disabled={isGenerating || generatedQuestions.length === 0}
-                      className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="hidden lg:inline-flex px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Print question paper with complete solutions and answer key"
                     >
                       <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -5736,7 +5674,7 @@ function AIGeneratorContent() {
                   window.scrollTo({ top: 0, behavior: "smooth" })
                 }}
                       disabled={isGenerating || selectedQuestionIds.size === 0}
-                      className="px-4 sm:px-7 py-2 sm:py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg active:scale-[0.99]"
+                      className="px-4 sm:px-7 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg active:scale-[0.99] shrink-0"
                     >
                       {isGenerating ? (
                         <>

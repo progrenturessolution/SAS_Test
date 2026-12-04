@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { normalizeCodingLangKey, normalizeTemplateMap } from "@/lib/codingProblem"
 
 export const CANONICAL_FORMATS = [
   "mcq_single",
@@ -41,6 +42,7 @@ export interface CanonicalBlank {
 export interface CanonicalCodingTestCase {
   input: string
   expectedOutput: string
+  hidden?: boolean
   explanation?: string
 }
 
@@ -543,15 +545,36 @@ export function normalizeStoredQuestion(raw: any, fallbackIndex = 0): CanonicalQ
   }
 
   if (format === "coding") {
+    const normalizedTemplates = normalizeTemplateMap(raw?.codeTemplates)
+    const normalizedDrivers = normalizeTemplateMap(raw?.driverCode)
+    const languages =
+      Array.isArray(raw?.languages) && raw.languages.length > 0
+        ? raw.languages.map((lang: unknown) => String(lang || "").trim()).filter(Boolean)
+        : undefined
+    const primaryKey = languages?.[0] ? normalizeCodingLangKey(languages[0]) : "python"
+    const testCases: CanonicalCodingTestCase[] | undefined = Array.isArray(raw?.testCases)
+      ? raw.testCases.map((tc: any) => ({
+          input: String(tc?.input ?? ""),
+          expectedOutput: String(tc?.expectedOutput ?? ""),
+          hidden: Boolean(tc?.hidden ?? tc?.isHidden),
+        }))
+      : undefined
+    const constraints = Array.isArray(raw?.constraints)
+      ? raw.constraints.map((c: unknown) => String(c || "").trim()).filter(Boolean)
+      : undefined
+
     return {
       ...base,
       correctAnswer: String(raw?.correctAnswer || "").trim(),
-      codeTemplate: raw?.codeTemplate,
-      codeTemplates: raw?.codeTemplates,
-      driverCode: raw?.driverCode,
-      testCases: raw?.testCases,
-      constraints: raw?.constraints,
-      languages: raw?.languages,
+      codeTemplate:
+        (typeof raw?.codeTemplate === "string" && raw.codeTemplate) ||
+        normalizedTemplates[primaryKey] ||
+        raw?.codeTemplate,
+      codeTemplates: Object.keys(normalizedTemplates).length > 0 ? normalizedTemplates : raw?.codeTemplates,
+      driverCode: Object.keys(normalizedDrivers).length > 0 ? normalizedDrivers : raw?.driverCode,
+      testCases: testCases ?? raw?.testCases,
+      constraints: constraints ?? raw?.constraints,
+      languages: languages ?? raw?.languages,
     }
   }
 

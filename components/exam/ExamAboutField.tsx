@@ -8,7 +8,7 @@ interface ExamAboutFieldProps {
 
 /**
  * Shared "About This Exam" textarea used across all exam creation/editing flows.
- * Persists to `exam.description` and replaces the default summary on the student entry page.
+ * Persists to `exam.description` and is shown on the student exam details page only when filled.
  */
 export function ExamAboutField({
   value,
@@ -28,7 +28,7 @@ export function ExamAboutField({
         className="w-full px-3.5 py-2.5 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400 resize-y min-h-[76px]"
       />
       <p className="text-[11px] text-slate-400 mt-1">
-        Shown on the student exam entry form instead of the default about text when filled.
+        Shown on the student exam details page only when filled (omitted if left empty).
       </p>
     </div>
   )

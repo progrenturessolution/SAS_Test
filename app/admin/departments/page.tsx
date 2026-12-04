@@ -10,17 +10,13 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileText,
   GraduationCap,
   KeyRound,
-  Layers,
   Loader2,
   Mail,
   Plus,
   Search,
   Trash2,
-  UserCheck,
-  Users,
   X,
   XCircle,
 } from "lucide-react"
@@ -377,9 +373,8 @@ export default function CollegeDepartmentsPage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500">
+          <div className="text-xs font-semibold text-gray-500">
             <span>Departments Used</span>
-            <Layers className="h-4 w-4 text-indigo-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#324158]">
             {quotaUsed}{" "}
@@ -388,17 +383,15 @@ export default function CollegeDepartmentsPage() {
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500">
+          <div className="text-xs font-semibold text-gray-500">
             <span>Active Departments</span>
-            <UserCheck className="h-4 w-4 text-emerald-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#324158]">{activeCount}</p>
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500">
+          <div className="text-xs font-semibold text-gray-500">
             <span>College Students</span>
-            <Users className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#324158]">
             {college?.totalStudents || 0}{" "}
@@ -407,9 +400,8 @@ export default function CollegeDepartmentsPage() {
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-gray-500">
+          <div className="text-xs font-semibold text-gray-500">
             <span>Department Exams</span>
-            <FileText className="h-4 w-4 text-amber-600" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#324158]">
             {college?.totalExams || 0}{" "}

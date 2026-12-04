@@ -46,6 +46,7 @@ interface InstituteLimits {
     pdfImport: boolean
     aspirantsManagement?: boolean
     departmentalExams?: boolean
+    teamManagement?: boolean
     customLogo?: boolean
     customThemeColor?: boolean
   }
@@ -179,6 +180,7 @@ export default function InstitutesManagementPage() {
   const [formExamTypes, setFormExamTypes] = useState<string[]>(["COMPETITIVE", "OTHER", "ASPIRANTS"])
   const [formCustomQuestionTypes, setFormCustomQuestionTypes] = useState<string[]>(ALL_CUSTOM_QUESTION_TYPES)
   const [formPdfImport, setFormPdfImport] = useState(true)
+  const [formTeamManagement, setFormTeamManagement] = useState(true)
   const [formCustomLogo, setFormCustomLogo] = useState(true)
   const [formCustomThemeColor, setFormCustomThemeColor] = useState(true)
   const [formValidUntil, setFormValidUntil] = useState("")
@@ -200,6 +202,7 @@ export default function InstitutesManagementPage() {
   const [editExamTypes, setEditExamTypes] = useState<string[]>([])
   const [editCustomQuestionTypes, setEditCustomQuestionTypes] = useState<string[]>(ALL_CUSTOM_QUESTION_TYPES)
   const [editPdfImport, setEditPdfImport] = useState(true)
+  const [editTeamManagement, setEditTeamManagement] = useState(true)
   const [editCustomLogo, setEditCustomLogo] = useState(true)
   const [editCustomThemeColor, setEditCustomThemeColor] = useState(true)
   const [editValidUntil, setEditValidUntil] = useState("")
@@ -288,6 +291,7 @@ export default function InstitutesManagementPage() {
             pdfImport: true,
             aspirantsManagement: formExamTypes.includes("ASPIRANTS"),
             departmentalExams: formOrgType === "college",
+            teamManagement: formOrgType === "coaching" ? formTeamManagement : false,
             customLogo: formCustomLogo,
             customThemeColor: formCustomThemeColor,
           },
@@ -314,6 +318,7 @@ export default function InstitutesManagementPage() {
       setFormMaxDepartments(10)
       setFormExamTypes(["COMPETITIVE", "OTHER", "ASPIRANTS"])
       setFormCustomQuestionTypes(ALL_CUSTOM_QUESTION_TYPES)
+      setFormTeamManagement(true)
       setFormCustomLogo(true)
       setFormCustomThemeColor(true)
       setFormValidUntil("")
@@ -344,6 +349,7 @@ export default function InstitutesManagementPage() {
     setEditExamTypes(normalizeExamTypes(inst.limits?.examTypes ?? [], inst.limits?.features))
     setEditCustomQuestionTypes(inst.limits?.customQuestionTypes ?? ALL_CUSTOM_QUESTION_TYPES)
     setEditPdfImport(true)
+    setEditTeamManagement(inst.limits?.features?.teamManagement !== false)
     setEditCustomLogo(inst.limits?.features?.customLogo !== false)
     setEditCustomThemeColor(inst.limits?.features?.customThemeColor !== false)
     setEditStatus(inst.status === "suspended" ? "suspended" : "active")
@@ -405,6 +411,7 @@ export default function InstitutesManagementPage() {
             pdfImport: true,
             aspirantsManagement: editExamTypes.includes("ASPIRANTS"),
             departmentalExams: editOrgType === "college",
+            teamManagement: editOrgType === "coaching" ? editTeamManagement : false,
             customLogo: editCustomLogo,
             customThemeColor: editCustomThemeColor,
           },
@@ -457,6 +464,7 @@ export default function InstitutesManagementPage() {
                     pdfImport: true,
                     aspirantsManagement: editExamTypes.includes("ASPIRANTS"),
                     departmentalExams: editOrgType === "college",
+                    teamManagement: editOrgType === "coaching" ? editTeamManagement : false,
                     customLogo: editCustomLogo,
                     customThemeColor: editCustomThemeColor,
                   },
@@ -1171,6 +1179,17 @@ export default function InstitutesManagementPage() {
                           >
                             Theme
                           </span>
+                          {inst.organizationType !== "college" && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                inst.limits?.features?.teamManagement !== false
+                                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                  : "bg-gray-100 text-gray-400 border-gray-200 line-through"
+                              }`}
+                            >
+                              Team
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1393,6 +1412,9 @@ export default function InstitutesManagementPage() {
                     ["PDF Import", selectedInstitute.limits?.features?.pdfImport],
                     ["Custom Logo", selectedInstitute.limits?.features?.customLogo !== false],
                     ["Theme Color", selectedInstitute.limits?.features?.customThemeColor !== false],
+                    ...(selectedInstitute.organizationType !== "college"
+                      ? [["Team Management", selectedInstitute.limits?.features?.teamManagement !== false]]
+                      : []),
                   ].map(([label, enabled]) => (
                     <span key={String(label)} className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${enabled ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-400"}`}>
                       {enabled ? "Enabled" : "Disabled"} · {String(label)}
@@ -1484,11 +1506,11 @@ export default function InstitutesManagementPage() {
                     }}
                     className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
                       formOrgType === "college"
-                        ? "border-indigo-600 bg-indigo-50/70 shadow-xs"
+                        ? "border-[#2D3A4A] bg-[#2D3A4A]/5 shadow-xs"
                         : "border-gray-200 bg-white hover:bg-gray-50"
                     }`}
                   >
-                    <span className="text-xs font-bold text-indigo-800 block">College / University</span>
+                    <span className="text-xs font-bold text-[#324158] block">College / University</span>
                     <span className="text-[11px] text-gray-500 block mt-0.5">
                       Multi-Department portal, direct /department/login HOD access &amp; Departmental Exams
                     </span>
@@ -1671,7 +1693,7 @@ export default function InstitutesManagementPage() {
                   </span>
                   {formOrgType === "college" ? (
                     <div className="space-y-2.5">
-                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-[11px] text-indigo-900">
+                      <div className="rounded-xl border border-[#2D3A4A]/25 bg-[#2D3A4A]/5 p-3 text-[11px] text-[#324158]">
                         <strong className="block text-xs">College Mode Active</strong>
                         <span>
                           College Admins manage Departments, Students &amp; Results. Department coordinators sign in directly at <code>/department/login</code> to create Exams and Departmental Exams (Entrance &amp; Other Exams remain hidden).
@@ -1695,7 +1717,7 @@ export default function InstitutesManagementPage() {
                       </label>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       {EXAM_ACCESS_OPTIONS.map((option) => {
                         const isChecked = formExamTypes.includes(option.value)
                         return (
@@ -1726,6 +1748,26 @@ export default function InstitutesManagementPage() {
                           </label>
                         )
                       })}
+                      <label
+                        className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
+                          formTeamManagement
+                            ? "border-[#2D3A4A] bg-[#2D3A4A]/5 shadow-xs"
+                            : "border-gray-200 bg-white hover:bg-gray-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={formTeamManagement}
+                          onChange={(e) => setFormTeamManagement(e.target.checked)}
+                          className="mt-0.5 rounded text-[#324158]"
+                        />
+                        <div className="flex-1">
+                          <span className="text-xs font-semibold text-gray-800 block">Team Management</span>
+                          <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
+                            Allow adding team members &amp; assigning section/subject access
+                          </span>
+                        </div>
+                      </label>
                     </div>
                   )}
 
@@ -2096,7 +2138,7 @@ export default function InstitutesManagementPage() {
                       </label>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       {EXAM_ACCESS_OPTIONS.map((option) => {
                         const isChecked = editExamTypes.includes(option.value)
                         return (
@@ -2131,6 +2173,28 @@ export default function InstitutesManagementPage() {
                           </label>
                         )
                       })}
+                      <label
+                        className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-all ${
+                          editTeamManagement
+                            ? "border-[#324158] bg-[#324158]/5 shadow-xs"
+                            : "border-gray-200 bg-white hover:bg-gray-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={editTeamManagement}
+                          onChange={(e) => setEditTeamManagement(e.target.checked)}
+                          className="mt-0.5 rounded text-[#324158]"
+                        />
+                        <div className="flex-1">
+                          <span className="text-xs font-semibold text-gray-800 block">
+                            Team Management
+                          </span>
+                          <span className="text-[11px] text-gray-500 block leading-tight mt-0.5">
+                            Allow adding team members &amp; assigning section/subject access
+                          </span>
+                        </div>
+                      </label>
                     </div>
                   )}
 

@@ -8,6 +8,7 @@ import Exam from "@/models/Exam"
 import { getExamSectionSource } from "@/lib/examEditHelper"
 import { capPermissionsToOrganization, getOrganizationAvailablePermissions } from "@/lib/teamAuth"
 import {
+  hasAnyTeamPermission,
   isOrganizationOwnerSession,
   isSuperAdminSession,
   normalizeCompetitiveSubjects,
@@ -21,7 +22,7 @@ function sanitizeMember(member: any, examStats?: { total: number; active: number
     name: member.name,
     email: member.email,
     designation: member.designation || "",
-    status: member.status === "suspended" || member.status === "deactivated" ? "suspended" : "active",
+    status: member.status === "suspended" || member.status === "deactivated" ? "deactivated" : "active",
     teamPassword: member.teamPassword || "",
     teamPermissions: {
       examAccess: Boolean(member.teamPermissions?.examAccess),
@@ -81,6 +82,13 @@ export async function GET(req: Request) {
     if (normalizeOrganizationType(institute.organizationType) === "college") {
       return NextResponse.json(
         { error: "Team management is only available for coaching organizations." },
+        { status: 403 }
+      )
+    }
+
+    if (!isSuperAdminSession(session) && institute.limits?.features?.teamManagement === false) {
+      return NextResponse.json(
+        { error: "Access Restricted: Team Management is not enabled in your organization plan. Contact administrator." },
         { status: 403 }
       )
     }
@@ -214,6 +222,13 @@ export async function POST(req: Request) {
       )
     }
 
+    if (!isSuperAdminSession(session) && institute.limits?.features?.teamManagement === false) {
+      return NextResponse.json(
+        { error: "Access Restricted: Team Management is not enabled in your organization plan. Contact administrator." },
+        { status: 403 }
+      )
+    }
+
     const isExpired = Boolean(
       institute.validUntil && new Date(institute.validUntil).getTime() < Date.now()
     )
@@ -225,7 +240,7 @@ export async function POST(req: Request) {
     }
 
     const cappedPermissions = capPermissionsToOrganization(body?.teamPermissions, institute)
-    if (!Object.values(cappedPermissions).some(Boolean)) {
+    if (!hasAnyTeamPermission(cappedPermissions)) {
       return NextResponse.json(
         { error: "Select at least one enabled access permission for this team member." },
         { status: 400 }

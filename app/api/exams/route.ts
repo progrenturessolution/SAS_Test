@@ -47,7 +47,7 @@ export async function GET(req: Request) {
 
     const exams = (await Exam.find(
       query,
-      "title examType subject class duration status createdAt createdBy createdByName createdByRole departmentId settings.showResults settings.resultsPublished sections.name sections.title sections.questions._id sections.questions.title"
+      "title examType subject class duration totalMarks passMarks status createdAt createdBy createdByName createdByRole departmentId proctoring.enabled proctoring.maxWarnings settings.showResults settings.resultsPublished settings.startDate settings.startTime settings.endDate settings.endTime sections.name sections.title sections.questions._id sections.questions.title"
     )
       .sort({ createdAt: -1 })
       .lean()) as any[]

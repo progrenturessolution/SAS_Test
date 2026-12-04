@@ -1,4 +1,5 @@
 import { STANDARD_ASSERTION_OPTIONS, type CanonicalDifficulty, type CanonicalFormat } from "./canonicalSchema"
+import { getCodingOutputLanguageLabel, normalizeCodingOutputLanguage } from "../codingProblem"
 
 export interface DifficultyMixCounts {
   easy: number
@@ -16,6 +17,7 @@ export interface PromptBuildInput {
   syllabusSummary?: string
   format: CanonicalFormat
   fibMode?: "blanks" | "mcq"
+  codeLanguage?: string
   count: number
   difficulty: CanonicalDifficulty | "mixed" | "balanced" | string
   difficultyCounts: DifficultyMixCounts
@@ -178,7 +180,7 @@ export function buildFormatDirectives(
   format: CanonicalFormat,
   marks: number,
   negativeMark: number,
-  opts?: { fibMode?: "blanks" | "mcq"; wordLimit?: number }
+  opts?: { fibMode?: "blanks" | "mcq"; wordLimit?: number; codeLanguage?: string }
 ): string {
   const baseFields = `
 Required shared JSON keys on EVERY item:
@@ -206,18 +208,28 @@ Format-specific schema requirements:
 - Never claim a diagram/figure is shown if you omit "questionImage".
 - Do NOT include "blanks", "modelAnswer", or "rubric".`
 
-    case "coding_mcq":
+    case "coding_mcq": {
+      const requestedLangKey = opts?.codeLanguage ? normalizeCodingOutputLanguage(opts.codeLanguage) : ""
+      const requestedLangLabel = opts?.codeLanguage ? getCodingOutputLanguageLabel(opts.codeLanguage) : ""
+      const langDirective = requestedLangKey
+        ? `- STRICT LANGUAGE REQUIREMENT: You MUST write EVERY "codeSnippet" strictly in ${requestedLangLabel} and set "codeLanguage": "${requestedLangKey}" on EVERY item. Do NOT switch to any other programming language even if another language is commonly used for this topic.`
+        : `- "codeLanguage": string naming the programming language of the snippet (e.g., "python", "cpp", "c", "java", "javascript", "sql") matching the prompt/topic`
+      const stemExample = requestedLangLabel
+        ? `e.g., "What will be the output of the following ${requestedLangLabel} code?"`
+        : `e.g., "What will be the output of the following Python code?" or "What is printed when this C++ code executes?"`
+
       return `FORMAT: Coding Output-Prediction MCQ ("questionFormat": "coding_mcq")
 ${baseFields}
 Format-specific schema requirements:
 - "questionFormat": "coding_mcq"
-- "codeLanguage": string naming the programming language of the snippet (e.g., "python", "cpp", "c", "java", "javascript", "sql") matching the prompt/topic
+${langDirective}
 - "codeSnippet": complete, cleanly indented multi-line source code snippet using \\n line breaks (DO NOT wrap in markdown \`\`\` fences and DO NOT put LaTeX $...$ inside codeSnippet). Write a self-contained, syntactically valid snippet whose exact output/behavior is unambiguous!
-- "questionText": concise prompt referencing the snippet (e.g., "What will be the output of the following Python code?" or "What is printed when this C++ code executes?") — put the code ONLY in "codeSnippet", NOT repeated inside "questionText".
+- "questionText": concise prompt referencing the snippet (${stemExample}) — put the code ONLY in "codeSnippet", NOT repeated inside "questionText".
 - "options": array of EXACTLY 4 distinct, non-empty strings representing candidate outputs, final values, or compiler/runtime errors (NO "A) " prefixes; include realistic distractors such as off-by-one, shallow-copy/reference mutation, scope shadowing, or integer-division pitfalls).
 - "correctAnswer": string matching ONE exact entry from "options" verbatim.
 - "explanation": trace execution step-by-step (variables/call stack/output) verifying why the chosen option is strictly produced.
 - CODE FORMATTING SAFETY: Inside "codeSnippet" and code-output "options", keep raw code literals as plain text (do NOT wrap variables or code outputs in $...$ LaTeX).`
+    }
 
     case "mcq_multi":
       return `FORMAT: Multiple-Correct MCQ ("questionFormat": "mcq_multi")
@@ -320,6 +332,7 @@ export function buildQuestionGenerationPrompt(input: PromptBuildInput): BuiltPro
   const formatDirectives = buildFormatDirectives(input.format, input.marks, input.negativeMark, {
     fibMode: input.fibMode,
     wordLimit: input.wordLimit,
+    codeLanguage: input.codeLanguage,
   })
 
   const chaptersText =
@@ -353,6 +366,11 @@ export function buildQuestionGenerationPrompt(input: PromptBuildInput): BuiltPro
 - Hard: ${input.difficultyCounts.hard}
 Total MUST equal EXACTLY ${input.count} questions.`
 
+  const langFocusLine =
+    input.format === "coding_mcq" && input.codeLanguage
+      ? `Target Programming Language: ${getCodingOutputLanguageLabel(input.codeLanguage)} (ALL code snippets MUST be written in ${getCodingOutputLanguageLabel(input.codeLanguage)} covering the requested topics)`
+      : ""
+
   const taskPrompt = [
     `Generate EXACTLY ${input.count} unique, verified ${input.subject} question(s) for "${input.examName}"${input.grade ? ` (${input.grade})` : ""}.`,
     "",
@@ -361,6 +379,7 @@ Total MUST equal EXACTLY ${input.count} questions.`
     "STRICT SYLLABUS BOUNDARY — Generate ONLY from these authorized chapters/topics:",
     chaptersText,
     `Target subtopics: ${topicsText}`,
+    langFocusLine,
     syllabusSection,
     input.customInstructions ? `Additional Educator Instructions: ${input.customInstructions}` : "",
     existingSection,

@@ -73,7 +73,7 @@ export async function POST(req: Request) {
 
     if (isTeamMember && (user.status === "suspended" || user.status === "deactivated")) {
       return NextResponse.json(
-        { error: "Your team member account has been suspended by the Organization administrator." },
+        { error: "Your team member account has been deactivated by the Organization administrator." },
         { status: 403 }
       )
     }
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
 
     if (user.instituteId) {
       instituteData = await Institute.findById(user.instituteId)
-        .select("name code status validUntil organizationType")
+        .select("name code status validUntil organizationType limits")
         .lean()
       if (!instituteData) {
         return NextResponse.json(
@@ -141,6 +141,13 @@ export async function POST(req: Request) {
     if (isTeamMember && organizationType === "college") {
       return NextResponse.json(
         { error: "Team member login is only available for coaching organizations." },
+        { status: 403 }
+      )
+    }
+
+    if (isTeamMember && instituteData?.limits?.features?.teamManagement === false) {
+      return NextResponse.json(
+        { error: "Team Management is currently disabled for this organization." },
         { status: 403 }
       )
     }

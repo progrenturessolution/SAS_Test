@@ -2,6 +2,7 @@ import type { CanonicalDifficulty, CanonicalFormat, CanonicalQuestion } from "./
 import { QuestionDeduplicator, type DuplicateReason } from "./deduplication"
 import { callGeminiJson, type GeminiTransportFn } from "./geminiClient"
 import { buildQuestionGenerationPrompt, computeDifficultyCounts, type DifficultyMixCounts } from "./promptBuilder"
+import { normalizeCodingOutputLanguage } from "../codingProblem"
 import { validateAndCanonicalizeQuestion, verifyQuestionsAcademically } from "./validators"
 
 export interface GenerationBatchRequest {
@@ -14,6 +15,7 @@ export interface GenerationBatchRequest {
   syllabusSummary?: string
   format: CanonicalFormat
   fibMode?: "blanks" | "mcq"
+  codeLanguage?: string
   count: number
   difficulty: CanonicalDifficulty | "mixed" | "balanced" | string
   difficultyCounts?: DifficultyMixCounts
@@ -140,6 +142,7 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
       syllabusSummary: req.syllabusSummary,
       format: req.format,
       fibMode: req.fibMode,
+      codeLanguage: req.codeLanguage,
       count: requestCount,
       difficulty: req.difficulty,
       difficultyCounts: attemptDiffCounts,
@@ -209,6 +212,10 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
           rawQuestionText: typeof raw?.questionText === "string" ? raw.questionText.slice(0, 140) : undefined,
         })
         continue
+      }
+
+      if (req.format === "coding_mcq" && req.codeLanguage && !valRes.question.codeLanguage) {
+        valRes.question.codeLanguage = normalizeCodingOutputLanguage(req.codeLanguage)
       }
 
       const dup = deduplicator.check(valRes.question)

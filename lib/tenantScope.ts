@@ -134,6 +134,17 @@ export function hasAnyExamCreationPermission(perms?: Partial<TeamPermissions> | 
   return normalized.examAccess || normalized.competitiveAccess || normalized.otherExamsAccess
 }
 
+export function hasAnyTeamPermission(perms?: Partial<TeamPermissions> | null): boolean {
+  const normalized = normalizeTeamPermissions(perms)
+  return (
+    normalized.examAccess ||
+    normalized.competitiveAccess ||
+    normalized.otherExamsAccess ||
+    normalized.aspirantsAccess ||
+    normalized.resultsAccess
+  )
+}
+
 export function canTeamPermissionsAccessExamSource(
   perms: Partial<TeamPermissions> | null | undefined,
   source: "exam" | "entrance" | "other" | "departmental"
@@ -304,6 +315,7 @@ export function resolveTenantFeatureAccess(params: {
     neetJeeGenerator?: boolean
     aspirantsManagement?: boolean
     departmentalExams?: boolean
+    teamManagement?: boolean
     customLogo?: boolean
     customThemeColor?: boolean
   } | null
@@ -385,7 +397,7 @@ export function resolveTenantFeatureAccess(params: {
     isCollegeAdmin: false,
     isTeamMember: false,
     hasDepartmentsAccess: false,
-    hasTeamAccess: !expired,
+    hasTeamAccess: !expired && features.teamManagement !== false,
     hasExamAccess: !expired,
     hasCompetitiveAccess: orgHasCompetitive,
     allowedCompetitiveSubjects: [],

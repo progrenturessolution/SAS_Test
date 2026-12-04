@@ -1,4 +1,10 @@
+import type { Metadata } from "next"
 import AdminLoginClient from "@/app/admin/login/AdminLoginClient"
+
+export const metadata: Metadata = {
+  title: "Organization Login | Testro Lab",
+  description: "Sign in to your Coaching Organization, Team Member, or College portal on Testro Lab.",
+}
 
 /**
  * Organization/Institute Login Page (/institute/login)

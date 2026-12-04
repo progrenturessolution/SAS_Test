@@ -38,7 +38,7 @@ interface TeamMemberItem {
   name: string
   email: string
   designation?: string
-  status: "active" | "suspended"
+  status: "active" | "deactivated"
   teamPassword?: string
   teamPermissions: TeamPermissions
   createdAt?: string
@@ -129,7 +129,7 @@ export default function OrganizationTeamPage() {
   const [loading, setLoading] = useState(true)
   const [accessError, setAccessError] = useState("")
   const [search, setSearch] = useState("")
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "suspended">("all")
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "deactivated">("all")
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
 
   // Create Modal state
@@ -152,7 +152,7 @@ export default function OrganizationTeamPage() {
   const [editEmail, setEditEmail] = useState("")
   const [editPassword, setEditPassword] = useState("")
   const [showEditPw, setShowEditPw] = useState(false)
-  const [editStatus, setEditStatus] = useState<"active" | "suspended">("active")
+  const [editStatus, setEditStatus] = useState<"active" | "deactivated">("active")
   const [editPermissions, setEditPermissions] = useState<TeamPermissions>(EMPTY_PERMS)
 
   // Delete confirmation modal
@@ -322,7 +322,7 @@ export default function OrganizationTeamPage() {
   }
 
   const handleToggleStatus = async (member: TeamMemberItem) => {
-    const nextStatus = member.status === "active" ? "suspended" : "active"
+    const nextStatus = member.status === "active" ? "deactivated" : "active"
     try {
       const res = await fetch(`/api/admin/team/${member._id}`, {
         method: "PATCH",
@@ -339,8 +339,8 @@ export default function OrganizationTeamPage() {
         prev.map((m) => (m._id === member._id ? { ...m, status: nextStatus } : m))
       )
       toast.success(
-        nextStatus === "suspended"
-          ? `${member.name}'s login suspended`
+        nextStatus === "deactivated"
+          ? `${member.name}'s login deactivated`
           : `${member.name}'s login activated`
       )
     } catch {
@@ -626,7 +626,7 @@ export default function OrganizationTeamPage() {
                 {activeCount} active login{activeCount === 1 ? "" : "s"}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-[#eaf0f8] flex items-center justify-center text-[#324158]">
+            <div className="w-10 h-10 rounded-xl bg-[#eaf0f8] border border-[#cbd5e1]/60 flex items-center justify-center text-[#324158]">
               <Users size={20} />
             </div>
           </div>
@@ -639,7 +639,7 @@ export default function OrganizationTeamPage() {
                 Visible under your Organization
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-amber-700">
+            <div className="w-10 h-10 rounded-xl bg-[#eaf0f8] border border-[#cbd5e1]/60 flex items-center justify-center text-[#324158]">
               <UserCheck size={20} />
             </div>
           </div>
@@ -654,7 +654,7 @@ export default function OrganizationTeamPage() {
                 Shared across owner & team
               </p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-[#324158]">
+            <div className="w-10 h-10 rounded-xl bg-[#eaf0f8] border border-[#cbd5e1]/60 flex items-center justify-center text-[#324158]">
               <FileText size={20} />
             </div>
           </div>
@@ -684,7 +684,7 @@ export default function OrganizationTeamPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {(["all", "active", "suspended"] as const).map((status) => (
+          {(["all", "active", "deactivated"] as const).map((status) => (
             <button
               key={status}
               type="button"
@@ -772,7 +772,7 @@ export default function OrganizationTeamPage() {
                       ) : (
                         <XCircle size={12} />
                       )}
-                      {member.status === "active" ? "Active" : "Suspended"}
+                      {member.status === "active" ? "Active" : "Deactivated"}
                     </span>
                   </div>
 
@@ -895,7 +895,7 @@ export default function OrganizationTeamPage() {
                           : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70"
                       }`}
                     >
-                      {member.status === "active" ? "Suspend" : "Activate"}
+                      {member.status === "active" ? "Deactivate" : "Activate"}
                     </button>
                   </div>
 
@@ -1132,11 +1132,11 @@ export default function OrganizationTeamPage() {
                 </label>
                 <select
                   value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as "active" | "suspended")}
+                  onChange={(e) => setEditStatus(e.target.value as "active" | "deactivated")}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158]"
                 >
                   <option value="active">Active (Can Sign In)</option>
-                  <option value="suspended">Suspended (Login Disabled)</option>
+                  <option value="deactivated">Deactivated (Login Disabled)</option>
                 </select>
               </div>
 

@@ -451,7 +451,127 @@ function ResultsPageInner() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-100 overflow-auto custom-scrollbar max-h-[calc(100vh-320px)] shadow-sm">
+      {loading && (
+        <div className="lg:hidden space-y-3">
+          {[1, 2, 3].map((item) => (
+            <div key={item} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs animate-pulse">
+              <div className="h-4 w-2/5 rounded bg-slate-200" />
+              <div className="mt-2 h-3 w-1/3 rounded bg-slate-100" />
+              <div className="mt-5 h-12 rounded-xl bg-slate-100" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && filteredResults.length > 0 && (
+        <div className="space-y-3 lg:hidden">
+          {filteredResults.map((r) => {
+            const warningCount = r.proctoring?.warnings || 0
+            return (
+              <article key={r._id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setProfileResult(r)}
+                      className="max-w-full text-left text-sm font-semibold text-[#324158] hover:underline cursor-pointer"
+                      title="View Candidate Profile"
+                    >
+                      <span className="block truncate">{r.studentName}</span>
+                    </button>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">{r.rollNumber}</span>
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                        {r.candidateType === "public" ? "Public Candidate" : "Enrolled"}
+                      </span>
+                    </div>
+                  </div>
+                  <ResultActionMenu result={r} onViewProfile={() => setProfileResult(r)} />
+                </div>
+
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <p className="text-xs font-semibold text-slate-800 break-words">{r.examTitle}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500">{r.examSubject}</span>
+                    {(r.departmentCode || r.departmentName) && (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#324158]">
+                        {r.departmentCode || r.departmentName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-slate-50 p-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Score</p>
+                    <p className="mt-0.5 text-sm font-bold text-[#324158]">
+                      {r.score ?? "—"} / {r.maxScore ?? "—"}
+                      <span className="ml-1 text-[11px] font-medium text-slate-500">{r.percentage ?? "—"}%</span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Result</p>
+                    <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      r.passed
+                        ? "border-emerald-100 bg-emerald-50 text-emerald-700"
+                        : "border-rose-100 bg-rose-50 text-rose-700"
+                    }`}>
+                      {r.passed ? "Pass" : "Fail"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
+                    r.isGraded
+                      ? "border-slate-200 bg-slate-100 text-slate-700"
+                      : "border-amber-200/70 bg-amber-50 text-amber-700"
+                  }`}>
+                    {r.isGraded ? "Graded" : "Pending"}
+                  </span>
+                  <span className={`text-[10px] font-semibold ${
+                    warningCount > 0 ? "text-amber-700" : "text-slate-500"
+                  }`}>
+                    {warningCount === 0 ? "No warnings" : `${warningCount} ${warningCount === 1 ? "warning" : "warnings"}`}
+                  </span>
+                  <span className="w-full text-[10px] text-slate-400">
+                    Submitted {r.submittedAt
+                      ? new Date(r.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : "—"}
+                  </span>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+
+      {!loading && filteredResults.length === 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center lg:hidden">
+          <p className="text-sm font-semibold text-slate-700">No results match your criteria</p>
+          <p className="mt-1 text-xs text-slate-400">
+            {search
+              ? `No candidates match "${search}". Try adjusting your search query.`
+              : "No candidate attempts found for the selected filter combination."}
+          </p>
+          {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("")
+                setCandidateTypeFilter("all")
+                setDepartmentFilter("")
+                if (examId || departmentFilter) router.push("/admin/results")
+              }}
+              className="mt-3 text-xs font-semibold text-primary hover:underline cursor-pointer"
+            >
+              Clear all filters
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="hidden lg:block bg-white rounded-xl border border-gray-100 overflow-auto custom-scrollbar max-h-[calc(100vh-320px)] shadow-sm">
         {loading ? (
           <AdminListSkeleton />
         ) : (
@@ -609,16 +729,19 @@ function ResultsPageInner() {
           onClick={() => setProfileResult(null)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150"
+            className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-[#131B2A] text-white flex items-center justify-between gap-3">
+            <div
+              className="px-4 sm:px-5 py-3.5 sm:py-4 text-white flex items-center justify-between gap-3"
+              style={{ backgroundColor: themeColor }}
+            >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-sm font-bold shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-sm font-bold text-white shrink-0">
                   {profileResult.studentName?.charAt(0).toUpperCase() || <User size={18} />}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm sm:text-base font-bold truncate">
+                  <h2 className="text-sm sm:text-base font-bold text-white truncate">
                     {profileResult.studentName}
                   </h2>
                   <div className="flex items-center gap-2 mt-0.5">
@@ -644,7 +767,7 @@ function ResultsPageInner() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-3.5 sm:p-5 space-y-4">
               <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 divide-y divide-slate-200/70 text-xs">
                 <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                   <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium shrink-0">
@@ -735,7 +858,7 @@ function ResultsPageInner() {
                     href={`/exam/${profileResult.examId}/result/analytics?attemptId=${profileResult._id}`}
                     target="_blank"
                     onClick={() => setProfileResult(null)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#131B2A] hover:bg-[#1f293d] text-xs font-semibold text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary hover:opacity-90 text-xs font-semibold text-white transition-colors"
                   >
                     <span>Analytics</span>
                     <ExternalLink size={12} />

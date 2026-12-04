@@ -5,9 +5,39 @@ export interface StoredAnswerItem {
   isMarkedForReview?: boolean
 }
 
-function hasNonEmptyValue(val: unknown): boolean {
+export function hasNonEmptyValue(val: unknown): boolean {
   if (Array.isArray(val)) return val.some((v) => String(v ?? "").trim().length > 0)
   return String(val ?? "").trim().length > 0
+}
+
+/**
+ * Updates or inserts a question's answer while automatically clearing `isMarkedForReview`
+ * once the student supplies a substantive answer, unless `preserveReviewIfMarked` is set
+ * (e.g., when switching untouched starter templates in coding problems).
+ */
+export function applyAnswerWithAutoClearReview<T extends StoredAnswerItem>(
+  prevAnswers: T[],
+  nextEntry: Omit<T, "isMarkedForReview"> & { isMarkedForReview?: boolean },
+  options?: { preserveReviewIfMarked?: boolean }
+): { answers: T[]; clearedReview: boolean } {
+  const idx = prevAnswers.findIndex((a) => a.questionId === nextEntry.questionId)
+  const prevMarked = idx >= 0 ? Boolean(prevAnswers[idx].isMarkedForReview) : false
+  const isSubstantiveAnswer =
+    hasNonEmptyValue(nextEntry.answer) && !options?.preserveReviewIfMarked
+  const isMarkedForReview = isSubstantiveAnswer ? false : prevMarked
+  const clearedReview = prevMarked && !isMarkedForReview
+
+  const entry = {
+    ...nextEntry,
+    isMarkedForReview,
+  } as T
+
+  const answers =
+    idx >= 0
+      ? [...prevAnswers.slice(0, idx), entry, ...prevAnswers.slice(idx + 1)]
+      : [...prevAnswers, entry]
+
+  return { answers, clearedReview }
 }
 
 /**

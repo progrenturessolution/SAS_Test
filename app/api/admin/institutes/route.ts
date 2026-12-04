@@ -232,6 +232,11 @@ export async function POST(req: Request) {
           pdfImport: features?.pdfImport ?? true,
           departmentalExams: isCollege ? features?.departmentalExams !== false : false,
           aspirantsManagement: hasAspirants,
+          teamManagement: isCollege
+            ? false
+            : features?.teamManagement !== undefined
+              ? Boolean(features.teamManagement)
+              : true,
           customLogo: features?.customLogo !== undefined ? Boolean(features.customLogo) : true,
           customThemeColor: features?.customThemeColor !== undefined ? Boolean(features.customThemeColor) : true,
         },

@@ -8,6 +8,7 @@ import { generateContentWithKeyRotation } from "@/lib/gemini"
 import { evaluateObjectiveAnswer, isObjectiveFormat } from "@/lib/ai/questionEvaluation"
 import { normalizeFormatInput } from "@/lib/ai/canonicalSchema"
 import { findAnswerForQuestion, mergeAttemptAnswers } from "@/lib/attemptHelpers"
+import { executeCodingTests } from "@/lib/codingRunner"
 
 async function evaluateDescriptiveAnswerWithAI({
   questionText,
@@ -367,6 +368,40 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     // Calculate score - load exam with lean() and select only needed fields for maximum speed
     const exam = (await Exam.findById(attempt.examId).select("duration passMarks settings sections").lean()) as any
+    if (exam) {
+      const codingQuestions = (exam.sections || []).flatMap((section: any) =>
+        (section.questions || [])
+          .filter((question: any) => question.type === "coding" && Array.isArray(question.testCases) && question.testCases.length > 0)
+          .map((question: any) => ({ question, answer: findAnswerForQuestion(attempt.answers as any[], question) }))
+          .filter(({ answer }: { answer: any }) => typeof answer?.answer === "string" && answer.answer.trim())
+      )
+
+      await Promise.all(
+        codingQuestions.map(async ({ question, answer }: { question: any; answer: any }) => {
+          const language = answer.language || question.languages?.[0] || question.codeLanguage || "Python"
+          const languageKey = String(language).toLowerCase().replace(/^c\+\+$/, "cpp")
+          const testResults = await executeCodingTests({
+            code: answer.answer,
+            language,
+            testCases: question.testCases,
+            driverCode: question.driverCode?.[languageKey] || "",
+            timeLimit: question.timeLimit || 5,
+            memoryLimit: question.memoryLimit || 128,
+          })
+          answer.testResults = testResults.map(({ caseIndex, hidden, passed, status, time, memory }) => ({
+            caseIndex,
+            hidden,
+            passed,
+            status,
+            time,
+            memory,
+          }))
+          answer.totalPassed = testResults.filter((result) => result.passed).length
+          answer.totalCases = testResults.length
+        })
+      )
+    }
+
     let score = 0
     let maxScore = 0
     const sectionResults: {

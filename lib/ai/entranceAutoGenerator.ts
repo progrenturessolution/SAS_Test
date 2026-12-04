@@ -266,7 +266,7 @@ export function buildEntranceGenerationBatches(params: {
 
       const pushGradeBatches = (gradeLabel: string, count: number, targetChapters: string[]) => {
         let rem = count
-        const chunkSize = row.formatId === "diagram" ? 2 : 5
+        const chunkSize = row.formatId === "diagram" ? 2 : 8
         const pool = targetChapters.length > 0 ? targetChapters : usableChapters
         while (rem > 0) {
           const take = Math.min(rem, chunkSize)
