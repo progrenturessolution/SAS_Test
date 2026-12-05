@@ -427,10 +427,10 @@ export default function AdminSidebar({
           {isSuperAdmin ? (
             <Link href="/" className="inline-flex items-center">
               <Image
-                src="/logo.png"
-                alt="Progrentures Testro Lab"
+                src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                alt="Progrentures TestroLab"
                 width={130}
-                height={40}
+                height={41}
                 priority
                 className="object-contain"
               />
@@ -444,14 +444,16 @@ export default function AdminSidebar({
                   className="h-8 max-w-[140px] w-auto object-contain"
                 />
               ) : (
-                <div className="flex items-center gap-1.5 font-bold text-sm text-gray-800">
-                  <div
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-white shrink-0"
-                    style={{ backgroundColor: themeColor }}
-                  >
-                    <Building2 size={15} />
-                  </div>
-                  <span className="truncate max-w-[140px] font-semibold text-gray-800">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Image
+                    src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                    alt="Progrentures TestroLab"
+                    width={150}
+                    height={47}
+                    priority
+                    className="h-7 w-auto max-w-[100px] object-contain"
+                  />
+                  <span className="max-w-[72px] truncate text-[10px] font-semibold text-gray-600">
                     {instituteName || (orgType === "college" ? "College Portal" : "Coaching Portal")}
                   </span>
                 </div>
@@ -505,8 +507,8 @@ export default function AdminSidebar({
               {isSuperAdmin ? (
                 <Link href="/" onClick={() => setMobileOpen(false)} className="inline-flex items-center">
                   <Image
-                    src="/logo.png"
-                    alt="Progrentures Testro Lab"
+                    src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                    alt="Progrentures TestroLab"
                     width={140}
                     height={44}
                     priority
@@ -522,17 +524,14 @@ export default function AdminSidebar({
                       className="h-9 max-w-[160px] w-auto object-contain"
                     />
                   ) : (
-                    <div className="flex items-center gap-2 font-bold text-sm text-gray-800">
-                      <div
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 shadow-xs"
-                        style={{ backgroundColor: themeColor }}
-                      >
-                        <Building2 size={16} />
-                      </div>
-                      <span className="truncate max-w-[150px] font-semibold text-gray-800">
-                        {instituteName || "Coaching Portal"}
-                      </span>
-                    </div>
+                    <Image
+                      src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                      alt="Progrentures TestroLab"
+                      width={180}
+                      height={57}
+                      priority
+                      className="h-8 w-auto max-w-[180px] object-contain"
+                    />
                   )}
                 </div>
               )}
@@ -751,8 +750,8 @@ export default function AdminSidebar({
           {isSuperAdmin ? (
             <Link href="/" className="group inline-flex items-center">
               <Image
-                src="/logo.png"
-                alt="Progrentures Testro Lab"
+                src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                alt="Progrentures TestroLab"
                 width={160}
                 height={50}
                 priority
@@ -768,22 +767,14 @@ export default function AdminSidebar({
                   className="max-h-12 max-w-[190px] w-auto object-contain"
                 />
               ) : (
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
-                    style={{ backgroundColor: themeColor }}
-                  >
-                    <Building2 size={22} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-gray-900 truncate leading-tight">
-                      {instituteName || "Coaching Portal"}
-                    </p>
-                    <p className="text-[10px] text-gray-400 font-mono mt-0.5">
-                      {instituteCode ? `Code: ${instituteCode}` : "Academic Center"}
-                    </p>
-                  </div>
-                </div>
+                <Image
+                  src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                  alt="Progrentures TestroLab"
+                  width={200}
+                  height={63}
+                  priority
+                  className="h-10 w-auto max-w-[190px] object-contain"
+                />
               )}
             </div>
           )}

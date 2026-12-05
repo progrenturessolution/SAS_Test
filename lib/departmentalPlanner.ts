@@ -31,6 +31,26 @@ export interface DepartmentalGenerationTask {
   codeLanguage?: string
 }
 
+export function takeUniqueDepartmentalQuestions<T>(
+  incoming: readonly T[],
+  limit: number,
+  seenKeys: Set<string>,
+  getKey: (question: T) => string
+): T[] {
+  const maxCount = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0
+  const accepted: T[] = []
+
+  for (const question of incoming) {
+    if (accepted.length >= maxCount) break
+    const key = getKey(question)
+    if (!key || seenKeys.has(key)) continue
+    seenKeys.add(key)
+    accepted.push(question)
+  }
+
+  return accepted
+}
+
 /**
  * Reconciles active format counts so their total equals `targetTotal` cleanly
  * via largest-remainder rounding when topic totals change or formats mismatch.

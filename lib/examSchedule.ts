@@ -121,6 +121,16 @@ export function getExamEndDateTime(settings?: ExamScheduleSettings): Date | null
   }
 }
 
+export function getExamEndDateTimeFromDuration(
+  settings: ExamScheduleSettings | undefined,
+  durationMinutes: number | string,
+): Date | null {
+  const startDateTime = getExamStartDateTime(settings)
+  const duration = Number(durationMinutes)
+  if (!startDateTime || !Number.isFinite(duration) || duration <= 0) return null
+  return new Date(startDateTime.getTime() + duration * 60_000)
+}
+
 /**
  * Formats seconds into human-readable countdown:
  * "1d 02h 15m" or "02:15:30" or "05:42"
@@ -156,6 +166,16 @@ export function formatScheduleDateTime(d: Date | null): string {
     minute: "2-digit",
     hour12: true,
   })
+}
+
+export function formatScheduleTime(d: Date | null): string {
+  if (!d) return ""
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+
+export function formatScheduleDateInput(d: Date | null): string {
+  if (!d) return ""
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
 /**

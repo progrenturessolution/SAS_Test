@@ -295,7 +295,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
               {/* Header */}
               <div className="p-4 px-5 border-b border-gray-200 bg-[#324158] text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-amber-400">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-slate-200">
                     <MessageSquare size={17} />
                   </div>
                   <div>
@@ -360,7 +360,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                             ? "bg-slate-100 text-slate-700"
                             : activeQuery.status === "replied"
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-amber-100 text-amber-800 border border-amber-200"
+                            : "bg-[#eaf0f8] text-[#324158] border border-[#cbd5e1]"
                         }`}
                       >
                         {activeQuery.status}
@@ -445,7 +445,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                                   {isAdmin && <ShieldCheck size={12} className="text-emerald-400" />}
                                   <span>{r.senderName || (isAdmin ? "Progrentures Support" : "Organization")}</span>
                                   {r.isAutoReply && (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide bg-white/15 text-amber-200 border border-white/20">
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide bg-white/15 text-slate-200 border border-white/20">
                                       Auto-Reply
                                     </span>
                                   )}
@@ -612,11 +612,11 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                       onClick={() => setFilterTab("pending")}
                       className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                         filterTab === "pending"
-                          ? "bg-amber-600 text-white shadow-xs"
-                          : "text-amber-800 hover:bg-amber-100/60"
+                          ? "bg-[#324158] text-white shadow-xs"
+                          : "text-[#324158] hover:bg-[#eaf0f8]"
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${filterTab === "pending" ? "bg-white" : "bg-amber-500"}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${filterTab === "pending" ? "bg-white" : "bg-[#324158]"}`} />
                       Pending ({pendingCount})
                     </button>
                     <button
@@ -654,7 +654,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                             key={q._id}
                             onClick={() => handleOpenQuery(q)}
                             className={`p-3.5 px-4 hover:bg-[#eaf0f8]/50 transition-all cursor-pointer text-left flex items-start gap-3 border-l-4 ${
-                              isUnread ? "bg-amber-50/50 border-l-amber-500" : "border-l-transparent"
+                              isUnread ? "bg-[#eaf0f8]/70 border-l-[#324158]" : "border-l-transparent"
                             }`}
                           >
                             {/* Institute Avatar */}
@@ -717,7 +717,7 @@ export default function AdminNotificationBell({ isSuperAdmin = false }: { isSupe
                                         ? "bg-slate-100 text-slate-700"
                                         : q.status === "replied"
                                         ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                        : "bg-amber-100 text-amber-800 font-bold"
+                                        : "bg-[#eaf0f8] text-[#324158] font-bold"
                                     }`}
                                   >
                                     {q.status}

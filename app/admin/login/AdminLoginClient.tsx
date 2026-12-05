@@ -92,10 +92,10 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
             {/* Logo: Progrentures TestroLab */}
             <Link href="/" className="inline-block group">
               <Image
-                src="/Progrentures TestroLab Logo (White Backroung).png"
+                src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
                 alt="Progrentures TestroLab"
                 width={260}
-                height={70}
+                height={82}
                 priority
                 className="h-14 w-auto object-contain transition-transform group-hover:scale-[1.02]"
               />
@@ -141,10 +141,10 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
             <div className="lg:hidden mb-6 flex justify-center">
               <Link href="/" className="inline-block">
                 <Image
-                  src="/Progrentures TestroLab Logo (White Backroung).png"
+                  src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
                   alt="Progrentures TestroLab"
                   width={200}
-                  height={54}
+                  height={63}
                   priority
                   className="h-10 sm:h-11 w-auto object-contain"
                 />

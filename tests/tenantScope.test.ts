@@ -30,13 +30,34 @@ import {
 import {
   buildDepartmentalTopicTasks,
   syncFormatCountsToTotal,
+  takeUniqueDepartmentalQuestions,
 } from "../lib/departmentalPlanner"
+import { getExamEndDateTimeFromDuration } from "../lib/examSchedule"
 
 test("normalizeOrganizationType distinguishes college vs coaching", () => {
   assert.equal(normalizeOrganizationType("college"), "college")
   assert.equal(normalizeOrganizationType(" COLLEGE "), "college")
   assert.equal(normalizeOrganizationType("coaching"), "coaching")
   assert.equal(normalizeOrganizationType(undefined), "coaching")
+})
+
+test("exam end time follows start time and duration across date boundaries", () => {
+  const end = getExamEndDateTimeFromDuration(
+    { startDate: "2026-12-04", startTime: "23:30" },
+    90,
+  )
+
+  assert.ok(end)
+  assert.equal(end.getFullYear(), 2026)
+  assert.equal(end.getMonth(), 11)
+  assert.equal(end.getDate(), 5)
+  assert.equal(end.getHours(), 1)
+  assert.equal(end.getMinutes(), 0)
+})
+
+test("exam end time requires a valid start and positive duration", () => {
+  assert.equal(getExamEndDateTimeFromDuration(undefined, 60), null)
+  assert.equal(getExamEndDateTimeFromDuration({ startDate: "2026-12-04" }, 0), null)
 })
 
 test("session role helpers isolate Super Admin, College Admin, Department, and Coaching", () => {
@@ -251,6 +272,23 @@ test("departmentalPlanner distributes multi-topic question counts accurately acr
   assert.equal(codingMcqTasks.reduce((sum, t) => sum + t.count, 0), 6)
   assert.ok(codingMcqTasks.every((t) => t.codeLanguage === "cpp"))
   assert.ok(codingMcqTasks.every((t) => t.count <= 4))
+})
+
+test("takeUniqueDepartmentalQuestions deduplicates results and never exceeds the remaining count", () => {
+  const seenKeys = new Set(["already-added"])
+  const incoming = [
+    { key: "already-added", id: "old" },
+    { key: "first", id: "q1" },
+    { key: "first", id: "duplicate" },
+    { key: "second", id: "q2" },
+    { key: "third", id: "extra" },
+  ]
+
+  const accepted = takeUniqueDepartmentalQuestions(incoming, 2, seenKeys, (question) => question.key)
+
+  assert.deepEqual(accepted.map((question) => question.id), ["q1", "q2"])
+  assert.equal(seenKeys.has("third"), false)
+  assert.deepEqual(takeUniqueDepartmentalQuestions(incoming, 0, seenKeys, (question) => question.key), [])
 })
 
 test("team member permissions, creator scoping, and org-plan capping work without affecting colleges", () => {

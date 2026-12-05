@@ -732,7 +732,7 @@ function AIGeneratorContent() {
   // Evaluation Options
   const [evalSettings, setEvalSettings] = useState({
     randomizeQuestions: true,
-    showResultsImmediately: true,
+    showResultsImmediately: false,
     allowReview: false,
     enableNegativeMarking: false,
     allowCalculator: false,

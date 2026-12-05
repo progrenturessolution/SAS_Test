@@ -252,8 +252,8 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        count: collected.length,
-        questions: collected.map(toExamQuestionPayload),
+        count: Math.min(totalCount, collected.length),
+        questions: collected.slice(0, totalCount).map(toExamQuestionPayload),
       })
     }
 
@@ -332,8 +332,8 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       topic: effectiveTopic,
-      count: collected.length,
-      questions: collected.map(toExamQuestionPayload),
+      count: Math.min(totalCount, collected.length),
+      questions: collected.slice(0, totalCount).map(toExamQuestionPayload),
     })
   } catch (error) {
     console.error("Exam question generation error:", error instanceof Error ? error.message : error)

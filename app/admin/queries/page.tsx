@@ -728,12 +728,12 @@ export default function AdminQueriesPage() {
   if (accessRestricted) {
     return (
       <div className="p-6">
-        <div className="mx-auto max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
-          <Lock className="mx-auto h-8 w-8 text-amber-600" />
-          <h1 className="text-base font-bold text-amber-950">
+        <div className="mx-auto max-w-xl rounded-2xl border border-[#cbd5e1] bg-[#eaf0f8] p-6 text-center space-y-3">
+          <Lock className="mx-auto h-8 w-8 text-[#324158]" />
+          <h1 className="text-base font-bold text-[#324158]">
             Contact Support Restricted
           </h1>
-          <p className="text-xs text-amber-800">
+          <p className="text-xs text-[#324158]">
             Only your College Administrator has access to Contact Support &amp; Platform Requests.
           </p>
           <Link
@@ -775,7 +775,7 @@ export default function AdminQueriesPage() {
             className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold ${
               connectionState === "connected"
                 ? "bg-emerald-50/70 border-emerald-200 text-emerald-700"
-                : "bg-amber-50 border-amber-200 text-amber-700"
+                : "bg-[#eaf0f8] border-[#cbd5e1] text-[#324158]"
             }`}
             title={
               connectionState === "connected"
@@ -785,7 +785,7 @@ export default function AdminQueriesPage() {
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                connectionState === "connected" ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                connectionState === "connected" ? "bg-emerald-500 animate-pulse" : "bg-[#324158]"
               }`}
             />
             <span>{connectionState === "connected" ? "Live" : "Polling"}</span>
@@ -862,7 +862,7 @@ export default function AdminQueriesPage() {
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 {totalPending > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#eaf0f8] text-[#324158] border border-[#cbd5e1]">
                     {totalPending} Pending
                   </span>
                 )}
@@ -987,7 +987,7 @@ export default function AdminQueriesPage() {
                       isSelected
                         ? "bg-[#eaf0f8]/80 border-l-[#324158]"
                         : hasUnread
-                        ? "bg-amber-50/40 border-l-amber-500 hover:bg-amber-50/70"
+                        ? "bg-[#eaf0f8]/70 border-l-[#324158] hover:bg-[#eaf0f8]"
                         : "border-l-transparent hover:bg-slate-50/80"
                     }`}
                   >
@@ -1002,7 +1002,7 @@ export default function AdminQueriesPage() {
                           title="Online"
                         />
                       ) : hasPending ? (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-500 border-2 border-white" />
+                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#324158] border-2 border-white" />
                       ) : null}
                     </div>
 
@@ -1049,7 +1049,7 @@ export default function AdminQueriesPage() {
                         </span>
                         <div className="flex items-center gap-1.5">
                           {hasPending ? (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800">
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#eaf0f8] text-[#324158]">
                               Pending
                             </span>
                           ) : (
@@ -1156,7 +1156,7 @@ export default function AdminQueriesPage() {
                   <span
                     className={`px-2 sm:px-2.5 py-1 rounded-full text-[9px] sm:text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
                       activeThread.pendingCount > 0
-                        ? "bg-amber-100 text-amber-800 border border-amber-200"
+                        ? "bg-[#eaf0f8] text-[#324158] border border-[#cbd5e1]"
                         : "bg-emerald-100 text-emerald-800 border border-emerald-200"
                     }`}
                   >
@@ -1224,7 +1224,7 @@ export default function AdminQueriesPage() {
                                     ? "bg-slate-100 text-slate-700"
                                     : msg.status === "replied"
                                     ? "bg-blue-50 text-blue-700"
-                                    : "bg-amber-100 text-amber-800"
+                                    : "bg-[#eaf0f8] text-[#324158]"
                                 }`}
                               >
                                 {msg.status}
@@ -1239,7 +1239,7 @@ export default function AdminQueriesPage() {
                               {msg.isAutoReply && (
                                 <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wide ${
                                   isSenderUser
-                                    ? "bg-white/15 text-amber-200 border border-white/20"
+                                    ? "bg-white/15 text-slate-200 border border-white/20"
                                     : "bg-blue-50 text-blue-700 border border-blue-200"
                                 }`}>
                                   Auto-Reply

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import { faUser } from "@fortawesome/free-solid-svg-icons"
 import {
@@ -459,31 +460,14 @@ export default function HomePage() {
         <div className="mx-auto flex h-[74px] sm:h-[84px] lg:h-[90px] max-w-[1320px] items-center justify-between px-4 sm:px-8 lg:px-16">
           {/* Logo */}
           <Link href="/" className="group flex items-center">
-            <span className="flex items-center gap-2 sm:gap-2.5 transition-transform group-hover:scale-[1.02]">
-              <svg
-                className="h-8 w-8 sm:h-[35px] sm:w-[35px] shrink-0 drop-shadow-xs"
-                viewBox="0 0 44 44"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M0 12C0 5.37258 5.37258 0 12 0H32C38.6274 0 44 5.37258 44 12V32C44 38.6274 38.6274 44 32 44H3C1.34315 44 0 42.6569 0 41V12Z"
-                  fill="#324158"
-                />
-                <path
-                  d="M15.5 13.5H28.5V17.5H24V28.5H20V17.5H15.5V13.5Z"
-                  fill="white"
-                />
-              </svg>
-              <span className="flex flex-col leading-none">
-                <span className="text-[14px] sm:text-[15px] font-bold tracking-[0.12em] text-[#324158]">
-                  TESTRO
-                </span>
-                <span className="mt-1 text-[7.5px] sm:text-[8px] font-semibold tracking-[0.24em] text-[#64748b]">
-                  LAB
-                </span>
-              </span>
-            </span>
+            <Image
+              src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+              alt="Progrentures TestroLab"
+              width={300}
+              height={95}
+              priority
+              className="h-10 w-auto object-contain transition-transform group-hover:scale-[1.02] sm:h-12"
+            />
           </Link>
 
           {/* Desktop Navigation */}
@@ -705,10 +689,16 @@ export default function HomePage() {
                     <div>
                       {/* Logo */}
                       <div className="mb-4 sm:mb-8 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
-                        <span className="flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded bg-white text-[9px] sm:text-[11px] font-black shadow-xs" style={{ color: "#324158" }}>T</span>
-                        <div className="hidden sm:block text-[9.5px] sm:text-[11px] font-extrabold tracking-widest leading-none text-white">
-                          TESTRO<br /><small className="text-[7px] tracking-[0.22em] text-[#cbd5e1] font-bold">LAB</small>
-                        </div>
+                        <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-[9px] font-black shadow-xs sm:hidden" style={{ color: "#324158" }}>T</span>
+                        <span className="hidden w-full max-w-[130px] rounded-sm bg-white p-1 sm:block">
+                          <Image
+                            src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                            alt="Progrentures TestroLab"
+                            width={240}
+                            height={76}
+                            className="h-auto w-full object-contain object-left"
+                          />
+                        </span>
                       </div>
 
                       {/* Nav Items */}
@@ -2602,11 +2592,14 @@ export default function HomePage() {
               <div className="flex min-h-[225px]">
                 {/* Mini Sidebar */}
                 <aside className="w-[72px] shrink-0 bg-[#0f172a] px-2.5 py-3 text-slate-300 border-r border-slate-800">
-                  <div className="flex items-center gap-1.5 text-[7px] font-bold text-white">
-                    <span className="flex h-3.5 w-3.5 items-center justify-center rounded bg-white text-[8px] font-black text-[#324158] shadow-xs">
-                      T
-                    </span>
-                    <span className="tracking-wider font-extrabold text-white">TESTRO</span>
+                  <div className="rounded-sm bg-white p-1">
+                    <Image
+                      src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                      alt="Progrentures TestroLab"
+                      width={240}
+                      height={76}
+                      className="h-auto w-full object-contain object-left"
+                    />
                   </div>
                   <div className="mt-4 space-y-1.5 text-[6.5px]">
                     <span className="block rounded bg-[#445872] px-1.5 py-1 font-bold text-white">Dashboard</span>
@@ -2667,30 +2660,14 @@ export default function HomePage() {
           <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1.1fr] lg:gap-10">
             {/* Brand Column */}
             <div className="col-span-2 sm:col-span-3 lg:col-span-1">
-              <div className="flex items-center gap-2.5">
-                <svg
-                  className="h-8 w-8 shrink-0"
-                  viewBox="0 0 44 44"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M0 12C0 5.37258 5.37258 0 12 0H32C38.6274 0 44 5.37258 44 12V32C44 38.6274 38.6274 44 32 44H3C1.34315 44 0 42.6569 0 41V12Z"
-                    fill="white"
-                  />
-                  <path
-                    d="M15.5 13.5H28.5V17.5H24V28.5H20V17.5H15.5V13.5Z"
-                    fill="#0c1524"
-                  />
-                </svg>
-                <div>
-                  <span className="block text-[14px] font-bold tracking-wider text-white">
-                    TESTRO
-                  </span>
-                  <span className="block text-[7.5px] font-semibold tracking-[0.3em] text-[#64748b]">
-                    LAB
-                  </span>
-                </div>
+              <div className="inline-flex rounded-lg bg-white px-2 py-1.5 shadow-sm">
+                <Image
+                  src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                  alt="Progrentures TestroLab"
+                  width={240}
+                  height={76}
+                  className="h-10 w-auto object-contain"
+                />
               </div>
               <p className="mt-4 max-w-[240px] text-[12px] leading-relaxed text-[#8c9bab]">
                 An integrated AI-powered examination and assessment management platform by Progrentures Solution Pvt. Ltd.

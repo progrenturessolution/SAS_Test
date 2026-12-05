@@ -16,7 +16,6 @@ import {
   Code2,
   Edit3,
   FileText,
-  Image as ImageIcon,
   Info,
   Layers,
   Loader2,
@@ -29,7 +28,6 @@ import {
   Shield,
   Sliders,
   Sparkles,
-  Terminal,
   Trash2,
   X,
   XCircle,
@@ -51,6 +49,7 @@ import {
 } from "@/lib/codingProblem"
 import {
   buildDepartmentalTopicTasks,
+  takeUniqueDepartmentalQuestions,
   syncFormatCountsToTotal,
   type DepartmentalFormatRowInput,
   type DepartmentalQuestionFormat,
@@ -378,12 +377,12 @@ function DepartmentalExamsStudioContent() {
 
   // Step 5: Settings & Schedule
   const [randomizeQuestions, setRandomizeQuestions] = useState(true)
-  const [showResults, setShowResults] = useState(true)
+  const [showResults, setShowResults] = useState(false)
   const [allowReview, setAllowReview] = useState(false)
   const [allowCalculator, setAllowCalculator] = useState(false)
-  const [faceDetection, setFaceDetection] = useState(true)
-  const [tabSwitch, setTabSwitch] = useState(true)
-  const [fullscreen, setFullscreen] = useState(true)
+  const [faceDetection, setFaceDetection] = useState(false)
+  const [tabSwitch, setTabSwitch] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const [aiProctoring, setAiProctoring] = useState(false)
   const [canUseAiProctoring, setCanUseAiProctoring] = useState(true)
   const [startDate, setStartDate] = useState<string>(() => {
@@ -549,7 +548,7 @@ function DepartmentalExamsStudioContent() {
 
         if (exam.settings) {
           setRandomizeQuestions(exam.settings.randomize ?? true)
-          setShowResults(exam.settings.showResults ?? true)
+          setShowResults(exam.settings.showResults ?? false)
           setAllowReview(exam.settings.allowReview ?? false)
           setAllowCalculator(
             Boolean(exam.settings.allowCalculator ?? exam.settings.enableCalculator ?? exam.allowCalculator)
@@ -558,9 +557,9 @@ function DepartmentalExamsStudioContent() {
             setNegativeMarkingEnabled(Boolean(exam.settings.negativeMarking))
           }
           if (exam.settings.proctoring) {
-            setFaceDetection(exam.settings.proctoring.faceDetection ?? true)
-            setTabSwitch(exam.settings.proctoring.tabSwitch ?? true)
-            setFullscreen(exam.settings.proctoring.fullscreen ?? true)
+            setFaceDetection(exam.settings.proctoring.faceDetection ?? false)
+            setTabSwitch(exam.settings.proctoring.tabSwitch ?? false)
+            setFullscreen(exam.settings.proctoring.fullscreen ?? false)
             setAiProctoring(Boolean(exam.settings.proctoring.aiProctoring ?? exam.settings.proctoring.aiStatusAnalysis))
           }
           if (exam.settings.startDate) {
@@ -940,6 +939,7 @@ function DepartmentalExamsStudioContent() {
     let firstError = ""
     const queue = [...tasks]
     const workersCount = Math.min(4, Math.max(1, queue.length))
+    const maxAttemptsPerTask = 3
 
     try {
       const workers = Array.from({ length: workersCount }, async () => {
@@ -947,77 +947,90 @@ function DepartmentalExamsStudioContent() {
           const task = queue.shift()
           if (!task) break
 
-          const chunkAbort = new AbortController()
-          const onMasterAbort = () => chunkAbort.abort()
-          masterController.signal.addEventListener("abort", onMasterAbort, { once: true })
-          const timeoutId = window.setTimeout(() => chunkAbort.abort(), 45000)
+          let remainingCount = task.count
+          let attempts = 0
+          while (remainingCount > 0 && attempts < maxAttemptsPerTask && !masterController.signal.aborted) {
+            attempts += 1
+            const requestedCount = remainingCount
+            const chunkAbort = new AbortController()
+            const onMasterAbort = () => chunkAbort.abort()
+            masterController.signal.addEventListener("abort", onMasterAbort, { once: true })
+            const timeoutId = window.setTimeout(() => chunkAbort.abort(), 45000)
 
-          try {
-            const res = await fetch("/api/admin/generate-exam-questions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "include",
-              signal: chunkAbort.signal,
-              body: JSON.stringify({
-                questionType: task.questionType,
-                ...(task.codeLanguage ? { codeLanguage: task.codeLanguage } : {}),
-                topic: task.topic,
-                count: task.count,
-                marks: task.marks,
-                negativeMark: task.negativeMark,
-                subject: subject.trim(),
-                grade: semester,
-                difficulty,
-                syllabusSummary: syllabusSummary.trim() || undefined,
-                customInstructions: baseInstructions,
-                existingQuestions: seenPayloads.slice(-60),
-              }),
-            })
+            try {
+              const res = await fetch("/api/admin/generate-exam-questions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                signal: chunkAbort.signal,
+                body: JSON.stringify({
+                  questionType: task.questionType,
+                  ...(task.codeLanguage ? { codeLanguage: task.codeLanguage } : {}),
+                  topic: task.topic,
+                  count: requestedCount,
+                  marks: task.marks,
+                  negativeMark: task.negativeMark,
+                  subject: subject.trim(),
+                  grade: semester,
+                  difficulty,
+                  syllabusSummary: syllabusSummary.trim() || undefined,
+                  customInstructions: baseInstructions,
+                  existingQuestions: seenPayloads.slice(-60),
+                }),
+              })
 
-            const data = await res.json().catch(() => ({}))
-            if (!res.ok) {
-              if (!firstError) firstError = data.error || `Failed generating ${task.topic}`
-            } else {
-              const incoming: GeneratedQuestion[] = Array.isArray(data.questions) ? data.questions : []
-              const uniqueBatch: GeneratedQuestion[] = []
-              for (const item of incoming) {
-                const key = makeSeenKey(item)
-                if (!key || seenKeys.has(key)) continue
-                seenKeys.add(key)
-                seenPayloads.push({
-                  id: item.id || `gen_${seenPayloads.length}`,
-                  questionText: item.questionText,
-                  ...(item.codeSnippet ? { codeSnippet: item.codeSnippet } : {}),
-                })
-                uniqueBatch.push({
+              const data = await res.json().catch(() => ({}))
+              if (!res.ok) {
+                if (!firstError) firstError = data.error || `Failed generating ${task.topic}`
+              } else {
+                const incoming: GeneratedQuestion[] = Array.isArray(data.questions) ? data.questions : []
+                const uniqueBatch = takeUniqueDepartmentalQuestions(
+                  incoming,
+                  requestedCount,
+                  seenKeys,
+                  makeSeenKey
+                )
+                for (const item of uniqueBatch) {
+                  seenPayloads.push({
+                    id: item.id || `gen_${seenPayloads.length}`,
+                    questionText: item.questionText,
+                    ...(item.codeSnippet ? { codeSnippet: item.codeSnippet } : {}),
+                  })
+                }
+                const normalizedBatch = uniqueBatch.map((item) => ({
                   ...item,
                   ...(task.questionType === "coding_mcq" && !item.codeLanguage && task.codeLanguage
                     ? { codeLanguage: task.codeLanguage }
                     : {}),
                   topic: item.topic || item.chapter || task.topic,
                   chapter: item.chapter || task.topic,
-                })
+                }))
+                if (normalizedBatch.length > 0) {
+                  remainingCount -= normalizedBatch.length
+                  addedCount += normalizedBatch.length
+                  completedTarget += normalizedBatch.length
+                  setQuestions((prev) => [...prev, ...normalizedBatch])
+                  setGenerationProgress({
+                    done: Math.min(totalRequested, completedTarget),
+                    total: totalRequested,
+                  })
+                }
               }
-              if (uniqueBatch.length > 0) {
-                addedCount += uniqueBatch.length
-                setQuestions((prev) => [...prev, ...uniqueBatch])
+            } catch (err) {
+              if (!masterController.signal.aborted && !firstError) {
+                firstError =
+                  err instanceof DOMException && err.name === "AbortError"
+                    ? "A question batch timed out."
+                    : "Network error while generating questions."
               }
+            } finally {
+              window.clearTimeout(timeoutId)
+              masterController.signal.removeEventListener("abort", onMasterAbort)
             }
-          } catch (err) {
-            if (!masterController.signal.aborted && !firstError) {
-              firstError =
-                err instanceof DOMException && err.name === "AbortError"
-                  ? "Batch timed out — remaining topic batches continued"
-                  : "Network error while generating questions."
-            }
-          } finally {
-            window.clearTimeout(timeoutId)
-            masterController.signal.removeEventListener("abort", onMasterAbort)
-            completedTarget += task.count
-            setGenerationProgress({
-              done: Math.min(totalRequested, completedTarget),
-              total: totalRequested,
-            })
+          }
+
+          if (remainingCount > 0 && !masterController.signal.aborted && !firstError) {
+            firstError = `Could only generate ${task.count - remainingCount} of ${task.count} questions for ${task.topic} after retries.`
           }
         }
       })
@@ -1028,11 +1041,17 @@ function DepartmentalExamsStudioContent() {
         if (!title.trim()) {
           setTitle(`${subject.trim()} — ${category} (${semester})`)
         }
-        toast.success(
-          masterController.signal.aborted
-            ? `Stopped generation — kept ${addedCount} generated questions.`
-            : `Generated ${addedCount} departmental questions across ${effectiveTopics.length} topic(s)!`
-        )
+        if (masterController.signal.aborted) {
+          toast.info(`Stopped generation — kept ${addedCount} of ${totalRequested} requested questions.`)
+        } else if (addedCount === totalRequested) {
+          toast.success(`Generated ${addedCount} departmental questions across ${effectiveTopics.length} topic(s)!`)
+        } else {
+          toast.error(
+            `Generated ${addedCount} of ${totalRequested} requested questions. ${
+              firstError || "Some questions could not be generated after retries."
+            }`
+          )
+        }
       } else if (masterController.signal.aborted) {
         toast.info("Question generation stopped.")
       } else {
@@ -1406,94 +1425,110 @@ function DepartmentalExamsStudioContent() {
 
       {/* ─── STEP 1: COURSE SETUP & SYLLABUS PDF ─── */}
       {currentStep === 1 && (
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-7 pb-8 shadow-xs space-y-6">
+        <div className="relative z-20 space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 pb-6 shadow-xs animate-in fade-in duration-200 sm:space-y-5 sm:p-6">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              STEP 1 · COURSE SETUP
-            </p>
-            <h2 className="mt-1 text-base sm:text-lg font-bold text-[#324158]">
-              Select Assessment Type &amp; Course Information
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">STEP 1</p>
+            <h2 className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+              Course Setup
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Choose the departmental examination category, course name, semester, and optionally attach your syllabus PDF.
+            <p className="mt-1 text-xs text-slate-500">
+              Choose an assessment category, enter course details, and optionally upload a syllabus.
             </p>
           </div>
 
-          {/* Category Cards */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-2">Assessment Category</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div className="space-y-2.5">
+            <label className="block text-xs font-semibold text-slate-700">Assessment Category</label>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
               {ASSESSMENT_CATEGORIES.map((c) => {
                 const active = category === c.value
                 return (
                   <button
                     key={c.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setCategory(c.value)}
-                    className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer ${active
-                        ? "border-[#324158] bg-[#324158] text-white shadow-sm"
-                        : "border-slate-200 bg-slate-50/60 hover:bg-white hover:border-slate-300 text-slate-800"
-                      }`}
+                    className={`group flex min-h-[72px] flex-col items-center justify-center rounded-xl px-3.5 py-3 text-center transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-800 focus-visible:ring-offset-2 ${
+                      active
+                        ? "border-2 border-slate-900 bg-slate-50/90 shadow-xs"
+                        : "border border-slate-200/90 bg-white shadow-2xs hover:border-slate-300 hover:bg-slate-50/50 hover:shadow-xs"
+                    }`}
                   >
-                    <p className="text-xs font-bold">{c.label}</p>
-                    <p className={`mt-1 text-[11px] ${active ? "text-slate-200" : "text-slate-500"}`}>
+                    <span className={`text-[11.5px] leading-tight tracking-tight sm:text-xs ${
+                      active
+                        ? "font-bold text-slate-950"
+                        : "font-medium text-slate-800 group-hover:text-slate-950"
+                    }`}>
+                      {c.label}
+                    </span>
+                    <span className={`mt-1 text-[10px] ${
+                      active ? "font-medium text-slate-700" : "font-normal text-slate-500"
+                    }`}>
                       {c.subtitle}
-                    </p>
+                    </span>
                   </button>
                 )
               })}
             </div>
           </div>
 
-          {/* Subject, Semester & Difficulty */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div className="sm:col-span-1">
-              <label className="block font-semibold text-slate-700 mb-1.5">
-                Subject / Course Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Data Structures & Algorithms"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 focus:border-[#324158] focus:outline-none"
-              />
-            </div>
+          <div className="border-t border-slate-100 pt-4 sm:pt-5">
+            <p className="mb-3 text-xs font-semibold text-slate-700">Course Information</p>
+            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
+              <div>
+                <label htmlFor="departmental-subject" className="mb-1.5 block font-semibold text-slate-700">
+                  Subject / Course Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="departmental-subject"
+                  type="text"
+                  placeholder="e.g. Data Structures & Algorithms"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
+                />
+              </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1.5">Semester / Year</label>
-              <select
-                value={semester}
-                onChange={(e) => setSemester(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 focus:border-[#324158] focus:outline-none cursor-pointer"
-              >
-                {["Sem I", "Sem II", "Sem III", "Sem IV", "Sem V", "Sem VI", "Sem VII", "Sem VIII", "FY", "SY", "TY", "Final Year"].map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <div>
+                <label htmlFor="departmental-semester" className="mb-1.5 block font-semibold text-slate-700">
+                  Semester / Year
+                </label>
+                <select
+                  id="departmental-semester"
+                  value={semester}
+                  onChange={(e) => setSemester(e.target.value)}
+                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
+                >
+                  {["Sem I", "Sem II", "Sem III", "Sem IV", "Sem V", "Sem VI", "Sem VII", "Sem VIII", "FY", "SY", "TY", "Final Year"].map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1.5">Difficulty Level</label>
-              <select
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 focus:border-[#324158] focus:outline-none cursor-pointer"
-              >
-                <option value="easy">Easy</option>
-                <option value="medium">Medium</option>
-                <option value="hard">Hard / End-Sem</option>
-              </select>
+              <div>
+                <label htmlFor="departmental-difficulty" className="mb-1.5 block font-semibold text-slate-700">
+                  Difficulty Level
+                </label>
+                <select
+                  id="departmental-difficulty"
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
+                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
+                >
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard / End-Sem</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          {/* Syllabus PDF Upload */}
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[#324158] font-semibold">
-                <span>Optional: Upload Course Syllabus PDF (Auto-detects units &amp; topics)</span>
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-semibold text-slate-800">Optional: Upload Course Syllabus PDF</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">Auto-detect units and topics to speed up your question setup.</p>
               </div>
               <input
                 ref={pdfInputRef}
@@ -1506,14 +1541,14 @@ function DepartmentalExamsStudioContent() {
                 type="button"
                 disabled={uploadingPdf}
                 onClick={() => pdfInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#324158] hover:bg-slate-100 cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#324158] shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {uploadingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                <span>{pdfFileName ? "Replace PDF" : "Upload Syllabus PDF"}</span>
+                <span>{uploadingPdf ? "Uploading..." : pdfFileName ? "Replace PDF" : "Upload Syllabus PDF"}</span>
               </button>
             </div>
             {pdfFileName && (
-              <p className="text-[11px] font-medium text-emerald-700">
+              <p className="mt-2 text-[11px] font-medium text-emerald-700">
                 Loaded: {pdfFileName} ({detectedTopics.length} units/topics detected)
               </p>
             )}
@@ -1763,8 +1798,6 @@ function DepartmentalExamsStudioContent() {
                               onClick={() => toggleFormatRow(row.format, !row.checked)}
                               className="flex items-center gap-2 text-left cursor-pointer"
                             >
-                              {row.format === "diagram" && <ImageIcon className="h-3.5 w-3.5 text-cyan-600 shrink-0" />}
-                              {row.format === "coding_mcq" && <Terminal className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
                               <span>{row.label}</span>
                               {row.badgeHint && (
                                 <span

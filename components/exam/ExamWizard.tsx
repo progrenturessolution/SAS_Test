@@ -4555,13 +4555,13 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
   })
   const [step2, setStep2] = useState<Step2Form>({
     startDate: "", startTime: "", endDate: "", endTime: "",
-    randomize: true, showResults: true, allowReview: false, negativeMarking: false,
+    randomize: true, showResults: false, allowReview: false, negativeMarking: false,
     sectionNegativeMark: 0,
     allowCalculator: false,
     proctoring: {
-      faceDetection: true,
-      tabSwitch: true,
-      fullscreen: true,
+      faceDetection: false,
+      tabSwitch: false,
+      fullscreen: false,
       aiProctoring: false
     }
   })
@@ -4651,7 +4651,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
           endDate: endDateStr,
           endTime: endTimeStr,
           randomize: exam.settings?.randomize !== undefined ? Boolean(exam.settings.randomize) : true,
-          showResults: exam.settings?.showResults !== undefined ? Boolean(exam.settings.showResults) : true,
+          showResults: exam.settings?.showResults !== undefined ? Boolean(exam.settings.showResults) : false,
           allowReview: Boolean(exam.settings?.allowReview),
           negativeMarking: Boolean(exam.settings?.negativeMarking),
           sectionNegativeMark: exam.sections?.[0]?.sectionNegativeMark || 0,

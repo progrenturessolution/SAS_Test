@@ -115,24 +115,38 @@ export function ResultPendingEvaluation({
         Results are not shown immediately for this exam. They will be generated and published by the organizer once the evaluation is complete.
       </p>
 
-      {(examTitle || studentName || formattedTime) && (
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-600">
-          {examTitle && (
-            <span className="px-3 py-1 rounded-full bg-white border border-slate-200 font-medium text-slate-700 shadow-2xs">
-              {examTitle}
-            </span>
-          )}
-          {studentName && (
-            <span className="px-3 py-1 rounded-full bg-white border border-slate-200 text-slate-600 shadow-2xs">
-              {studentName}{rollNumber ? ` (${rollNumber})` : ""}
-            </span>
-          )}
-          {formattedTime && (
-            <span className="px-3 py-1 rounded-full bg-white border border-slate-200 text-slate-500 shadow-2xs">
-              Submitted {formattedTime}
-            </span>
-          )}
-        </div>
+      {(examTitle || studentName || rollNumber || formattedTime) && (
+        <section className="mt-5 w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm">
+          <h2 className="bg-[#324158] px-4 py-2.5 text-xs font-semibold tracking-wide text-white">
+            Candidate Profile
+          </h2>
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 p-4 sm:grid-cols-2">
+            {studentName && (
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Candidate Name</dt>
+                <dd className="mt-0.5 break-words text-sm font-semibold text-slate-800">{studentName}</dd>
+              </div>
+            )}
+            {rollNumber && (
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Roll Number</dt>
+                <dd className="mt-0.5 break-words text-sm font-semibold text-slate-800">{rollNumber}</dd>
+              </div>
+            )}
+            {examTitle && (
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Exam</dt>
+                <dd className="mt-0.5 break-words text-sm font-medium text-slate-700">{examTitle}</dd>
+              </div>
+            )}
+            {formattedTime && (
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Submitted</dt>
+                <dd className="mt-0.5 break-words text-sm font-medium text-slate-700">{formattedTime}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
       )}
 
       {/* Soft Indigo Note Callout */}

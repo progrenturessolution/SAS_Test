@@ -1590,7 +1590,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             </Card>
             <Card className="bg-white border-gray-100 shadow-sm rounded-2xl">
               <CardContent className="p-4 sm:p-6 flex flex-col items-center text-center gap-1.5 sm:gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                <CheckCircle2 className="w-5 h-5 text-[#324158]" />
                 <div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Passing Score</p>
                   <p className="text-sm sm:text-lg font-black text-[#324158]">{Math.round((exam.passMarks / exam.totalMarks) * 100)}%</p>
@@ -1610,7 +1610,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                 <div className="space-y-4">
                   {rules.map((rule, i) => (
                     <div key={i} className="flex items-start gap-3 group">
-                      <div className="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full border border-emerald-200 bg-emerald-50 flex items-center justify-center text-emerald-600">
+                      <div className="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full border border-[#324158]/20 bg-[#324158]/5 flex items-center justify-center text-[#324158]">
                         <CheckCircle2 size={12} />
                       </div>
                       <p className="text-sm text-gray-600 font-medium leading-relaxed">{rule}</p>
@@ -1906,6 +1906,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => handleSelectSectionTab(tab.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer ${
                   isActive
@@ -2691,6 +2692,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       return (
                         <button
                           key={q._id}
+                          type="button"
                           onClick={() => {
                             setActiveSectionId(tab.id);
                             setCurrentQ(qi);

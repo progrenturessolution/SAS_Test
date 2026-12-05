@@ -40,7 +40,15 @@ export default function AdminRegisterPage() {
     <div className="min-h-screen bg-[#F5F6FA] flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-center mb-8">
-          <Image src="/logo.png" alt="Progrentures Solution" width={160} height={52} priority loading="eager" className="object-contain" />
+          <Image
+            src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+            alt="Progrentures TestroLab"
+            width={300}
+            height={95}
+            priority
+            loading="eager"
+            className="h-12 w-auto object-contain"
+          />
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8">
