@@ -37,7 +37,7 @@ export function SubmissionConfirmation({
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       <header className="bg-white border-b border-slate-100 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-20 sm:min-h-24 grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] items-center gap-2 sm:gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-20 sm:min-h-24 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] items-center gap-2 sm:gap-4">
           <div className="min-w-0 justify-self-start">
             <ProcrentureLogo
               small={false}
@@ -45,7 +45,7 @@ export function SubmissionConfirmation({
               alt={institute?.name}
             />
           </div>
-          <span className="min-w-0 text-center text-xs sm:text-base font-bold text-slate-700 truncate">
+          <span className="hidden min-w-0 text-center text-xs sm:block sm:text-base font-bold text-slate-700 truncate">
             {institute?.name || ""}
           </span>
           <Link

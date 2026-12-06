@@ -37,7 +37,7 @@ export function ProcrentureLogo({
   return (
     <div className="flex items-center">
       <Image
-        src="/logo.png"
+        src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
         alt="Progrentures Testro Lab"
         width={w}
         height={h}

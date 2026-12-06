@@ -994,13 +994,9 @@ export default function StudentsPage() {
   const totalCompletedSum = students.reduce((sum, s) => sum + (s.completedFees || 0), 0)
   const totalPendingSum = students.reduce((sum, s) => sum + (s.pendingFees || 0), 0)
 
-  const getStatCardClass = (isSelected = false, interactive = true) =>
-    `text-left rounded-2xl border p-3.5 sm:p-5 transition-all duration-150 focus:outline-none ${
+  const getStatCardClass = (interactive = true) =>
+    `text-left rounded-2xl border border-slate-200/80 p-3.5 sm:p-5 bg-gradient-to-br from-white to-[#f8fafd] shadow-2xs transition-all duration-150 focus:outline-none hover:bg-slate-50/60 hover:shadow-[0_0_16px_-2px_rgba(50,65,88,0.14)] ${
       interactive ? "cursor-pointer" : ""
-    } ${
-      isSelected
-        ? "bg-slate-50/90 border-slate-900 shadow-[0_0_18px_-2px_rgba(15,23,42,0.18)]"
-        : "bg-gradient-to-br from-white to-[#f8fafd] border-slate-200/80 shadow-2xs hover:border-slate-400 hover:bg-slate-50/60 hover:shadow-[0_0_16px_-2px_rgba(50,65,88,0.14)]"
     }`
 
   if (hasAspirantsAccess === false) {
@@ -1098,7 +1094,7 @@ export default function StudentsPage() {
             setStatusFilter("all")
             setFeesFilter("all")
           }}
-          className={getStatCardClass(statusFilter === "all" && feesFilter === "all")}
+          className={getStatCardClass()}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Aspirants</p>
@@ -1113,7 +1109,7 @@ export default function StudentsPage() {
         <button
           type="button"
           onClick={() => setFeesFilter(feesFilter === "completed" ? "all" : "completed")}
-          className={getStatCardClass(feesFilter === "completed")}
+          className={getStatCardClass()}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Fees Collected</p>
@@ -1133,7 +1129,7 @@ export default function StudentsPage() {
         <button
           type="button"
           onClick={() => setFeesFilter(feesFilter === "pending" ? "all" : "pending")}
-          className={getStatCardClass(feesFilter === "pending")}
+          className={getStatCardClass()}
         >
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Fees</p>
@@ -1147,7 +1143,7 @@ export default function StudentsPage() {
           <p className="text-[10px] sm:text-xs text-slate-500 mt-1">Due balance</p>
         </button>
 
-        <div className={getStatCardClass(false, false)}>
+        <div className={getStatCardClass(false)}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Exam Attempts</p>
             <div className="w-8 h-8 rounded-xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center">

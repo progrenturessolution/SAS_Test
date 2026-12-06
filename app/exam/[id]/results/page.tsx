@@ -135,42 +135,14 @@ function ResultsLookupInner({ params }: { params: Promise<{ id: string }> }) {
     <header className="relative z-20 w-full px-4 py-4 sm:px-8 sm:py-5">
       <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3">
         <Link href={examPortalHref} className="flex items-center gap-2.5 min-w-0">
-          {examInfo?.institute?.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={examInfo.institute.logo}
-              alt={examInfo.institute.name || "Institute"}
-              className="h-8 sm:h-10 max-w-[160px] object-contain"
-            />
-          ) : examInfo?.institute?.name ? (
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white shadow-xs"
-                style={{ backgroundColor: accentColor }}
-              >
-                {examInfo.institute.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <span className="block truncate text-sm sm:text-base font-bold text-[#1e293b]">
-                  {examInfo.institute.name}
-                </span>
-                <span className="hidden sm:block text-[10px] font-medium text-slate-500">
-                  Powered by Testro Lab
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2.5">
-              <Image
-                src="/logo.png"
-                alt="Testro Lab — A Progrentures Product"
-                width={130}
-                height={38}
-                priority
-                className="h-8 sm:h-9 w-auto object-contain mix-blend-multiply"
-              />
-            </div>
-          )}
+          <Image
+            src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+            alt="Progrentures TestroLab"
+            width={130}
+            height={38}
+            priority
+            className="h-8 sm:h-9 w-auto object-contain"
+          />
         </Link>
 
         <button
@@ -317,7 +289,7 @@ function ResultsLookupInner({ params }: { params: Promise<{ id: string }> }) {
                   >
                     <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
                       <ClipboardList className="h-4 w-4 text-[#27384d] shrink-0 mt-0.5 sm:mt-0" />
-                      <span className="text-xs sm:text-sm font-medium text-[#1e293b] break-words sm:truncate leading-snug">
+                      <span className="text-xs sm:text-sm font-medium break-words sm:truncate leading-snug" style={{ color: accentColor }}>
                         {examInfo?.title || id}
                       </span>
                     </div>
@@ -330,7 +302,7 @@ function ResultsLookupInner({ params }: { params: Promise<{ id: string }> }) {
 
                   {showExamDetails && examInfo && (
                     <div className="mt-2 rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-slate-800 break-words">
+                      <span className="font-medium break-words" style={{ color: accentColor }}>
                         {examInfo.title}
                       </span>
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">

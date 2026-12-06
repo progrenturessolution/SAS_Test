@@ -12,7 +12,12 @@ import {
   Star, Copy, GripVertical, Bold, Italic, Underline, ListOrdered, Image as ImageIcon, BookOpen, ArrowUp, ArrowDown,
   Calendar, Calculator, Terminal
 } from "lucide-react"
-import { getExamStartDateTime, getExamEndDateTime, formatScheduleDateTime } from "@/lib/examSchedule"
+import {
+  getExamStartDateTime,
+  getExamEndDateTime,
+  getExamEndScheduleInputFromDuration,
+  formatScheduleDateTime,
+} from "@/lib/examSchedule"
 import { ExamDateTimePicker } from "@/components/exam/ExamDateTimePicker"
 import { CompetitiveExamAIGenerator, GeneratedCompetitiveQuestion } from "@/components/exam/CompetitiveExamAIGenerator"
 import { MathRenderer } from "@/components/exam/MathRenderer"
@@ -2117,7 +2122,7 @@ function Step1({
 
 // ─── Step 2 ───────────────────────────────────────────────────────────────────
 
-function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm: React.Dispatch<React.SetStateAction<Step2Form>>; canUseAiProctoring: boolean }) {
+function Step2({ form, setForm, durationMinutes, canUseAiProctoring }: { form: Step2Form; setForm: React.Dispatch<React.SetStateAction<Step2Form>>; durationMinutes: number; canUseAiProctoring: boolean }) {
   const startDateInputRef = useRef<HTMLInputElement>(null)
   const endDateInputRef = useRef<HTMLInputElement>(null)
 
@@ -2176,13 +2181,32 @@ function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm
 
   const updateStartTime = (h: string, m: string, p: "AM" | "PM") => {
     const time24 = format12hTo24h(h, m, p)
-    setForm(f => ({ ...f, startTime: time24 }))
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate: form.startDate, startTime: time24 },
+      durationMinutes,
+    )
+    setForm((current) => ({ ...current, startTime: time24, ...(endSchedule || {}) }))
   }
 
   const updateEndTime = (h: string, m: string, p: "AM" | "PM") => {
     const time24 = format12hTo24h(h, m, p)
     setForm(f => ({ ...f, endTime: time24 }))
   }
+
+  useEffect(() => {
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate: form.startDate, startTime: form.startTime || "10:00" },
+      durationMinutes,
+    )
+    if (!endSchedule) return
+
+    setForm((current) => {
+      if (current.endDate === endSchedule.endDate && current.endTime === endSchedule.endTime) {
+        return current
+      }
+      return { ...current, ...endSchedule }
+    })
+  }, [form.startDate, form.startTime, durationMinutes, setForm])
 
   const MINUTE_OPTIONS = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
   const getMinuteOptions = (currMin: string) => {
@@ -2244,11 +2268,20 @@ function Step2({ form, setForm, canUseAiProctoring }: { form: Step2Form; setForm
                     ref={startDateInputRef}
                     type="date"
                     value={form.startDate}
-                    onChange={(e) => setForm(f => ({
-                      ...f,
-                      startDate: e.target.value,
-                      startTime: f.startTime || "10:00"
-                    }))}
+                    onChange={(e) => {
+                      const startDate = e.target.value
+                      const startTime = form.startTime || "10:00"
+                      const endSchedule = getExamEndScheduleInputFromDuration(
+                        { startDate, startTime },
+                        durationMinutes,
+                      )
+                      setForm((current) => ({
+                        ...current,
+                        startDate,
+                        startTime,
+                        ...(endSchedule || {}),
+                      }))
+                    }}
                     className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                   />
                 </div>
@@ -5171,7 +5204,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
             />
           )}
           {step === 2 && <Step1 form={step1} setForm={setStep1} questions={questions} />}
-          {step === 3 && <Step2 form={step2} setForm={setStep2} canUseAiProctoring={instituteFeatures.aiProctoring} />}
+          {step === 3 && <Step2 form={step2} setForm={setStep2} durationMinutes={Number(step1.duration)} canUseAiProctoring={instituteFeatures.aiProctoring} />}
 
           {/* ─── Bottom Navigation Bar ─── */}
           <div className="flex items-center justify-between pt-6 border-t border-slate-200/80 mt-8">

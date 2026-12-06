@@ -131,6 +131,19 @@ export function getExamEndDateTimeFromDuration(
   return new Date(startDateTime.getTime() + duration * 60_000)
 }
 
+export function getExamEndScheduleInputFromDuration(
+  settings: ExamScheduleSettings | undefined,
+  durationMinutes: number | string,
+): { endDate: string; endTime: string } | null {
+  const endDateTime = getExamEndDateTimeFromDuration(settings, durationMinutes)
+  if (!endDateTime) return null
+
+  return {
+    endDate: `${endDateTime.getFullYear()}-${String(endDateTime.getMonth() + 1).padStart(2, "0")}-${String(endDateTime.getDate()).padStart(2, "0")}`,
+    endTime: `${String(endDateTime.getHours()).padStart(2, "0")}:${String(endDateTime.getMinutes()).padStart(2, "0")}`,
+  }
+}
+
 /**
  * Formats seconds into human-readable countdown:
  * "1d 02h 15m" or "02:15:30" or "05:42"

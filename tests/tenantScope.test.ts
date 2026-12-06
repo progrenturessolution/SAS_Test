@@ -32,7 +32,10 @@ import {
   syncFormatCountsToTotal,
   takeUniqueDepartmentalQuestions,
 } from "../lib/departmentalPlanner"
-import { getExamEndDateTimeFromDuration } from "../lib/examSchedule"
+import {
+  getExamEndDateTimeFromDuration,
+  getExamEndScheduleInputFromDuration,
+} from "../lib/examSchedule"
 
 test("normalizeOrganizationType distinguishes college vs coaching", () => {
   assert.equal(normalizeOrganizationType("college"), "college")
@@ -58,6 +61,16 @@ test("exam end time follows start time and duration across date boundaries", () 
 test("exam end time requires a valid start and positive duration", () => {
   assert.equal(getExamEndDateTimeFromDuration(undefined, 60), null)
   assert.equal(getExamEndDateTimeFromDuration({ startDate: "2026-12-04" }, 0), null)
+})
+
+test("exam end schedule inputs follow start time and duration across date boundaries", () => {
+  assert.deepEqual(
+    getExamEndScheduleInputFromDuration(
+      { startDate: "2026-12-04", startTime: "23:30" },
+      90,
+    ),
+    { endDate: "2026-12-05", endTime: "01:00" },
+  )
 })
 
 test("session role helpers isolate Super Admin, College Admin, Department, and Coaching", () => {

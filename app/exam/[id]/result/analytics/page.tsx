@@ -100,7 +100,7 @@ interface AttemptResult {
   maxScore: number
   percentage: number
   passed: boolean
-  timeSpent: number
+  timeSpent?: number
   submittedAt: string
   startedAt?: string
   status: "in-progress" | "submitted" | "auto-submitted" | "graded"
@@ -569,8 +569,19 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
   const formattedDate = submittedDate
     ? `Completed on ${submittedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
     : "Completed"
-  const timeTakenMin = Math.floor((attempt.timeSpent || 0) / 60)
-  const timeTakenSec = (attempt.timeSpent || 0) % 60
+  const savedTimeSpent = Number(attempt.timeSpent)
+  const elapsedTimeSpent =
+    attempt.startedAt && attempt.submittedAt
+      ? (new Date(attempt.submittedAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000
+      : 0
+  const timeTakenSeconds =
+    Number.isFinite(savedTimeSpent) && savedTimeSpent > 0
+      ? Math.floor(savedTimeSpent)
+      : Number.isFinite(elapsedTimeSpent) && elapsedTimeSpent > 0
+        ? Math.floor(elapsedTimeSpent)
+        : 0
+  const timeTakenMin = Math.floor(timeTakenSeconds / 60)
+  const timeTakenSec = timeTakenSeconds % 60
   const timeTakenStr = `${timeTakenMin > 0 ? timeTakenMin + "m " : ""}${timeTakenSec > 0 ? timeTakenSec + "s" : timeTakenMin > 0 ? "" : "0s"}`
   const passMarksDiff = displayScore - exam.passMarks
   const totalScore = attempt.maxScore || exam.totalMarks
@@ -990,20 +1001,9 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
       {/* ─── Top Header ───────────────────────────────────────────────────────── */}
       <header className="bg-white border-b border-slate-100 px-3.5 sm:px-8 py-3 sm:py-3.5 flex items-center justify-between sticky top-0 z-30 print:hidden shadow-2xs">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          {examFull?.institute?.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={examFull.institute.logo}
-              alt={examFull.institute.name || "Institute"}
-              className="h-7 sm:h-8 max-w-[120px] sm:max-w-[150px] object-contain shrink-0"
-            />
-          ) : examFull?.institute?.name ? (
-            <span className="font-bold text-xs sm:text-sm text-slate-900 truncate">{examFull.institute.name}</span>
-          ) : (
-            <div className="scale-85 sm:scale-100 origin-left">
-              <ProcrentureLogo />
-            </div>
-          )}
+          <div className="scale-85 sm:scale-100 origin-left">
+            <ProcrentureLogo />
+          </div>
           <span className="text-xs font-semibold text-slate-400 pl-2 border-l border-slate-200 hidden md:inline">
             Comprehensive Analysis
           </span>
@@ -1041,7 +1041,10 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
                     {formattedDate}
                   </span>
                 </div>
-                <h1 className="text-sm sm:text-lg font-bold text-slate-900 mt-2 leading-snug break-words">
+                <h1
+                  className="text-sm sm:text-lg font-bold mt-2 leading-snug break-words"
+                  style={{ color: examFull?.institute?.themeColor || "#324158" }}
+                >
                   {exam.title}
                 </h1>
                 <p className="text-[11px] sm:text-xs text-slate-400 font-medium mt-0.5">

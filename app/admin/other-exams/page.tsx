@@ -44,7 +44,12 @@ import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
-import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
+import {
+  formatScheduleDateTime,
+  getExamEndDateTime,
+  getExamEndScheduleInputFromDuration,
+  getExamStartDateTime,
+} from "@/lib/examSchedule"
 import { toast } from "sonner"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
@@ -500,6 +505,36 @@ function OtherExamsContent() {
     if (period === "AM" && h === 12) h = 0
     const m = minStr ? minStr.padStart(2, "0") : "00"
     return `${String(h).padStart(2, "0")}:${m}`
+  }
+
+  const startTime = to24HourTime(startHour, startMinute, startPeriod)
+
+  useEffect(() => {
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate, startTime },
+      examDuration,
+    )
+    if (!endSchedule) return
+
+    setEndDate(endSchedule.endDate)
+    const [hour, minute] = endSchedule.endTime.split(":").map(Number)
+    setEndHour(String(hour % 12 || 12).padStart(2, "0"))
+    setEndMinute(String(minute).padStart(2, "0"))
+    setEndPeriod(hour >= 12 ? "PM" : "AM")
+  }, [startDate, startTime, examDuration])
+
+  const syncEndSchedule = (date: string, time: string, duration: number) => {
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate: date, startTime: time },
+      duration,
+    )
+    if (!endSchedule) return
+
+    setEndDate(endSchedule.endDate)
+    const [hour, minute] = endSchedule.endTime.split(":").map(Number)
+    setEndHour(String(hour % 12 || 12).padStart(2, "0"))
+    setEndMinute(String(minute).padStart(2, "0"))
+    setEndPeriod(hour >= 12 ? "PM" : "AM")
   }
 
   const getMinuteOptions = (currentMinute: string) => {
@@ -2920,7 +2955,11 @@ function OtherExamsContent() {
                           type="number"
                           min={5}
                           value={examDuration}
-                          onChange={(e) => setExamDuration(Number(e.target.value) || 0)}
+                          onChange={(e) => {
+                            const duration = Number(e.target.value) || 0
+                            setExamDuration(duration)
+                            syncEndSchedule(startDate, startTime, duration)
+                          }}
                           className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all"
                         />
                       </div>
@@ -3200,7 +3239,11 @@ function OtherExamsContent() {
                             ref={startDateInputRef}
                             type="date"
                             value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
+                            onChange={(e) => {
+                              const date = e.target.value
+                              setStartDate(date)
+                              syncEndSchedule(date, startTime, examDuration)
+                            }}
                             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                           />
                         </div>
@@ -3211,7 +3254,11 @@ function OtherExamsContent() {
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startHour}
-                              onChange={(e) => setStartHour(e.target.value)}
+                              onChange={(e) => {
+                                const hour = e.target.value
+                                setStartHour(hour)
+                                syncEndSchedule(startDate, to24HourTime(hour, startMinute, startPeriod), examDuration)
+                              }}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
                               {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((h) => (
@@ -3227,7 +3274,11 @@ function OtherExamsContent() {
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startMinute}
-                              onChange={(e) => setStartMinute(e.target.value)}
+                              onChange={(e) => {
+                                const minute = e.target.value
+                                setStartMinute(minute)
+                                syncEndSchedule(startDate, to24HourTime(startHour, minute, startPeriod), examDuration)
+                              }}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
                               {getMinuteOptions(startMinute).map((m) => (
@@ -3243,7 +3294,10 @@ function OtherExamsContent() {
                           <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50/70 p-1 shadow-2xs shrink-0">
                             <button
                               type="button"
-                              onClick={() => setStartPeriod("AM")}
+                              onClick={() => {
+                                setStartPeriod("AM")
+                                syncEndSchedule(startDate, to24HourTime(startHour, startMinute, "AM"), examDuration)
+                              }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                                 startPeriod === "AM"
                                   ? "bg-[#324158] text-white shadow-2xs"
@@ -3254,7 +3308,10 @@ function OtherExamsContent() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setStartPeriod("PM")}
+                              onClick={() => {
+                                setStartPeriod("PM")
+                                syncEndSchedule(startDate, to24HourTime(startHour, startMinute, "PM"), examDuration)
+                              }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                                 startPeriod === "PM"
                                   ? "bg-[#324158] text-white shadow-2xs"

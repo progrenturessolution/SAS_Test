@@ -66,7 +66,12 @@ import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
-import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
+import {
+  formatScheduleDateTime,
+  getExamEndDateTime,
+  getExamEndScheduleInputFromDuration,
+  getExamStartDateTime,
+} from "@/lib/examSchedule"
 import { toast } from "sonner"
 
 export interface GeneratedCompetitiveQuestion {
@@ -728,6 +733,34 @@ function AIGeneratorContent() {
 
   const startTime24 = to24hTime(startHour, startMinute, startPeriod)
   const endTime24 = to24hTime(endHour, endMinute, endPeriod)
+
+  useEffect(() => {
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate, startTime: startTime24 },
+      duration,
+    )
+    if (!endSchedule) return
+
+    setEndDate(endSchedule.endDate)
+    const [hour, minute] = endSchedule.endTime.split(":").map(Number)
+    setEndHour(String(hour % 12 || 12).padStart(2, "0"))
+    setEndMinute(String(minute).padStart(2, "0"))
+    setEndPeriod(hour >= 12 ? "PM" : "AM")
+  }, [startDate, startTime24, duration])
+
+  const syncEndSchedule = (date: string, time: string, durationMinutes: number) => {
+    const endSchedule = getExamEndScheduleInputFromDuration(
+      { startDate: date, startTime: time },
+      durationMinutes,
+    )
+    if (!endSchedule) return
+
+    setEndDate(endSchedule.endDate)
+    const [hour, minute] = endSchedule.endTime.split(":").map(Number)
+    setEndHour(String(hour % 12 || 12).padStart(2, "0"))
+    setEndMinute(String(minute).padStart(2, "0"))
+    setEndPeriod(hour >= 12 ? "PM" : "AM")
+  }
 
   // Evaluation Options
   const [evalSettings, setEvalSettings] = useState({
@@ -4757,7 +4790,11 @@ function AIGeneratorContent() {
                           type="number"
                           min={5}
                           value={duration}
-                          onChange={(e) => setDuration(Number(e.target.value) || 0)}
+                          onChange={(e) => {
+                            const durationMinutes = Number(e.target.value) || 0
+                            setDuration(durationMinutes)
+                            syncEndSchedule(startDate, startTime24, durationMinutes)
+                          }}
                           className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all"
                         />
                       </div>
@@ -5013,7 +5050,11 @@ function AIGeneratorContent() {
                             ref={startDateInputRef}
                             type="date"
                             value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
+                            onChange={(e) => {
+                              const date = e.target.value
+                              setStartDate(date)
+                              syncEndSchedule(date, startTime24, duration)
+                            }}
                             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                           />
                         </div>
@@ -5022,7 +5063,11 @@ function AIGeneratorContent() {
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startHour}
-                              onChange={(e) => setStartHour(e.target.value)}
+                              onChange={(e) => {
+                                const hour = e.target.value
+                                setStartHour(hour)
+                                syncEndSchedule(startDate, to24hTime(hour, startMinute, startPeriod), duration)
+                              }}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
                               {["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map((hour) => (
@@ -5034,7 +5079,11 @@ function AIGeneratorContent() {
                           <div className="relative flex-1 sm:w-20 sm:flex-none">
                             <select
                               value={startMinute}
-                              onChange={(e) => setStartMinute(e.target.value)}
+                              onChange={(e) => {
+                                const minute = e.target.value
+                                setStartMinute(minute)
+                                syncEndSchedule(startDate, to24hTime(startHour, minute, startPeriod), duration)
+                              }}
                               className="w-full appearance-none px-3.5 py-2.5 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer pr-7 shadow-2xs"
                             >
                               {getMinuteOptions(startMinute).map((minute) => (
@@ -5048,7 +5097,10 @@ function AIGeneratorContent() {
                               <button
                                 key={period}
                                 type="button"
-                                onClick={() => setStartPeriod(period)}
+                                onClick={() => {
+                                  setStartPeriod(period)
+                                  syncEndSchedule(startDate, to24hTime(startHour, startMinute, period), duration)
+                                }}
                                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                                   startPeriod === period ? "bg-[#324158] text-white shadow-2xs" : "text-slate-500 hover:text-slate-800"
                                 }`}

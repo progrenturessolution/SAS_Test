@@ -96,7 +96,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     fetch(`/api/attempts/${attemptId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, autoSubmit: true }),
+      body: JSON.stringify({ answers, autoSubmit: true, timeLeft }),
     })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}))
@@ -112,7 +112,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
         setRunError(error instanceof Error ? error.message : "Unable to submit the coding answers.")
         setActiveTab("tests")
       })
-  }, [attemptId, exam, codes, codeLanguages, id, router])
+  }, [attemptId, exam, codes, codeLanguages, id, router, timeLeft])
 
   const { state: procState, requestFullscreen, logEvent } = useProctoring({
     attemptId,

@@ -79,14 +79,14 @@ export function ExamHeader({
   return (
     <header className="bg-white border-b border-gray-200 px-2 sm:px-6 py-1.5 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 h-14 sm:h-20 relative select-none overflow-hidden">
       {/* Left section: Logo and Title */}
-      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink lg:max-w-[30%]">
+      <div className="flex flex-1 items-center gap-1.5 sm:gap-3 min-w-0 lg:max-w-[30%]">
         {instituteLogo ? (
-          <div className="flex items-center min-w-0">
+          <div className="flex shrink-0 items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={instituteLogo}
               alt={instituteName || "Institute Logo"}
-              className="h-6 sm:h-9 max-w-[68px] sm:max-w-[160px] object-contain"
+              className="h-6 sm:h-9 max-w-[68px] sm:max-w-[160px] shrink-0 object-contain"
             />
           </div>
         ) : instituteName ? (
@@ -112,7 +112,7 @@ export function ExamHeader({
           </>
         )}
         <div className="hidden lg:block h-8 border-l border-gray-200 mx-1 shrink-0" />
-        <div className="hidden lg:block min-w-0">
+        <div className="hidden lg:block min-w-0 flex-1">
           <p className="text-xs sm:text-sm font-bold text-foreground truncate">{title}</p>
           <p className="text-[10px] sm:text-xs text-gray-400 truncate">{section}</p>
         </div>

@@ -29,6 +29,15 @@ import {
   School,
   Briefcase,
   Check,
+  LayoutGrid,
+  ListChecks,
+  Scale,
+  SlidersHorizontal,
+  Upload,
+  Palette,
+  IdCard,
+  ChevronDown,
+  Play,
 } from "lucide-react"
 
 function ScrollReveal({
@@ -394,10 +403,13 @@ export default function HomePage() {
   const [activePlatformTab, setActivePlatformTab] = useState(0)
   const [platformWindowFilter, setPlatformWindowFilter] = useState("All")
   const [pricingBilling, setPricingBilling] = useState<"monthly" | "yearly">("yearly")
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0)
+  const [demoNoticeOpen, setDemoNoticeOpen] = useState(false)
   const [aiPreviewOption, setAiPreviewOption] = useState("B")
   const [aiPreviewApproved, setAiPreviewApproved] = useState(false)
   const [candidatePreviewSearch, setCandidatePreviewSearch] = useState("")
   const [candidatePreviewStatus, setCandidatePreviewStatus] = useState<"All" | "Active" | "Inactive">("All")
+  const [brandingPreviewColor, setBrandingPreviewColor] = useState("#324158")
   const [settingToggles, setSettingToggles] = useState({
     faceDetection: true,
     tabSwitch: true,
@@ -1734,708 +1746,1164 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ─── 3. Professional Features Grid ─── */}
-      <section id="features" className="relative overflow-hidden bg-white py-16 sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
-          <ScrollReveal direction="up" className="mx-auto mb-10 max-w-3xl space-y-3 text-center sm:mb-11">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">
-              Platform Capabilities
-            </span>
-            <h2 className="text-3xl font-bold leading-tight tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              Everything Your Examination
-              <br />
-              <span className="font-semibold italic">Process Needs.</span>
-            </h2>
-            <p className="text-sm sm:text-base text-[#718096]">
-              One integrated platform to create, conduct, secure and evaluate examinations.
+      {/* Question types and assessment blueprint */}
+      <section className="bg-white py-14 sm:py-16 lg:py-20">
+        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[680px] text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Question Types &amp; Advanced Assessment
             </p>
-          </ScrollReveal>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              [Sparkles, "AI Question Generation", "Create structured questions and answer sets from topics or learning material."],
-              [Laptop, "Coding Assessments", "Evaluate programming knowledge with purpose-built technical question formats."],
-              [Shield, "Advanced Exam Proctoring", "Configure controls that promote a focused and fair testing environment."],
-              [ScanFace, "Face Detection Monitoring", "Monitor candidate presence throughout an online assessment session."],
-              [FileText, "Automatic Result Generation", "Generate organized outcomes instantly for supported question types."],
-              [BarChart2, "Performance Analytics", "Turn examination data into clear, actionable aspirant performance insights."],
-            ].map(([Icon, title, description], index) => {
-              const FeatureIcon = Icon as typeof Sparkles
-              return (
-                <ScrollReveal key={title as string} direction="up" delay={index * 60}>
-                  <article className="group relative flex min-h-[224px] flex-col rounded-[15px] border border-[#dce3e9] bg-white p-6 shadow-[0_8px_24px_rgba(47,64,87,0.04)] transition-all duration-300 hover:-translate-y-1 hover:border-[#9eafc0] hover:shadow-[0_14px_30px_rgba(47,64,87,0.1)]">
-                    <span className="absolute left-5 top-0 h-px w-3 bg-[#8da0b3]" />
-                    <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-[#f0f3f6] text-[#324158]">
-                      <FeatureIcon className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-[18px] font-medium tracking-tight text-[#324158]">{title as string}</h3>
-                    <p className="mt-2 max-w-[290px] text-[14px] leading-relaxed text-[#718096]">{description as string}</p>
-                    <ArrowRight className="mt-auto ml-auto h-4 w-4 text-[#8fa0b0] transition-transform group-hover:translate-x-1" />
-                  </article>
-                </ScrollReveal>
-              )
-            })}
+            <h2 className="mt-3 text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Ten Question Types. One Flexible
+              <br className="hidden sm:block" /> Blueprint.
+            </h2>
+            <p className="mx-auto mt-3 max-w-[650px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Mix formats in a single paper and control marks, negative marking and evaluation for every section.
+            </p>
           </div>
-        </div>
-      </section>
 
-      {/* ─── 5. End-to-End Exam Management ─── */}
-      <section id="workflow" className="relative overflow-hidden border-y border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
-          <ScrollReveal direction="up" className="mx-auto max-w-3xl space-y-4 text-center">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">
-              End-to-End Exam Management
-            </span>
-            <h2 className="text-3xl font-bold leading-[1.08] tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              From Exam Creation to Results.
-              <br />
-              All in One Place.
-            </h2>
-            <p className="text-[14px] sm:text-[15px] text-[#718096]">
-              Manage every stage of your examination process through a single centralized dashboard.
-            </p>
-          </ScrollReveal>
-
-          <div className="relative mt-12 grid gap-8 md:grid-cols-4 md:gap-0">
-            <div className="pointer-events-none absolute left-[12%] right-[12%] top-[42px] hidden border-t border-dashed border-[#d6dee6] md:block" />
-            {[
-              [FileText, "Create Exam", "Configure title, duration, marks and instructions."],
-              [Sparkles, "Add Questions", "Generate with AI, upload PDFs or add manually."],
-              [Clock, "Schedule & Share", "Set timing, security and share access links."],
-              [BarChart2, "Evaluate & Analyze", "Evaluate supported answers and access results."],
-            ].map(([Icon, title, description], index) => {
-              const StepIcon = Icon as typeof FileText
-              return (
-                <ScrollReveal key={title as string} direction="up" delay={index * 80}>
-                  <article className="relative z-10 flex flex-col items-center text-center">
-                    <span className="mb-1 text-[10px] font-bold text-[#9aa8b6]">0{index + 1}</span>
-                    <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#dce3e9] bg-white text-[#526982] shadow-[0_5px_15px_rgba(47,64,87,0.06)]">
-                      <StepIcon className="h-5 w-5" />
-                    </div>
-                    <h3 className="mt-5 text-[16px] font-medium text-[#324158]">{title as string}</h3>
-                    <p className="mt-2 max-w-[185px] text-[13px] leading-relaxed text-[#8190a0]">{description as string}</p>
-                  </article>
-                </ScrollReveal>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* ─── 6. Exam Security & Proctoring ─── */}
-      <section id="security" className="relative overflow-hidden bg-[#1f2e43] py-16 text-white sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-20" style={{ backgroundImage: "linear-gradient(rgba(165,188,212,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(165,188,212,.14) 1px, transparent 1px)", backgroundSize: "40px 40px" }} />
-        <div className="relative mx-auto grid max-w-[1115px] items-center gap-10 px-5 sm:px-8 lg:grid-cols-[0.72fr_1.28fr] lg:gap-16">
-          <ScrollReveal direction="up">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#c2ccda]">
-              Exam Security &amp; Proctoring
-            </span>
-            <h2 className="mt-5 max-w-[390px] text-3xl font-bold leading-[1.08] tracking-[-0.035em] sm:text-5xl">
-              Examination Security,
-              <br />
-              <span className="font-semibold italic">Built Into Every</span>
-              <br />
-              <span className="font-semibold italic">Assessment.</span>
-            </h2>
-            <p className="mt-5 max-w-[390px] text-[14px] sm:text-[15px] leading-relaxed text-[#c4cedb]">
-              Advanced monitoring tools help institutions conduct more controlled and reliable online examinations.
-            </p>
-
-            {/* Left Column Controls List */}
-            <div className="mt-6 max-w-[420px]">
-              {SECURITY_CONTROLS.map((ctrl, index) => {
-                const isActive = activeSecurityTab === index
-                return (
-                  <button
-                    key={ctrl.title}
-                    type="button"
-                    onClick={() => setActiveSecurityTab(index)}
-                    className={`w-full text-left transition-all duration-200 cursor-pointer flex items-center gap-4 border-t border-[#52657b]/50 py-4 ${
-                      isActive
-                        ? "border-l-2 border-l-white bg-[#2c3e55] pl-3"
-                        : "pl-3 hover:bg-[#253549]/60 hover:pl-4 text-[#aebdcb]"
-                    }`}
-                  >
-                    <span className={`w-4 text-[9px] font-mono transition-colors ${isActive ? "text-white font-bold" : "text-[#94a8bc]"}`}>
-                      0{index + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-[12px] font-semibold transition-colors ${isActive ? "text-white" : "text-[#dce4ec]"}`}>
-                        {ctrl.title}
-                      </p>
-                      {ctrl.description && (
-                        <p className="mt-1 text-[9px] leading-relaxed text-[#aebdcb]">
-                          {ctrl.description}
-                        </p>
-                      )}
-                    </div>
-                    <ArrowRight className={`h-3.5 w-3.5 transition-transform ${isActive ? "text-white translate-x-1" : "text-[#8fa4b8]"}`} />
-                  </button>
-                )
-              })}
-              <div className="flex items-center gap-2 border-t border-[#52657b]/50 pt-4 text-[10px] text-[#aebdcb]">
-                <Shield className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Configurable security controls. Greater examination integrity.</span>
-              </div>
-            </div>
-          </ScrollReveal>
-
-          <ScrollReveal direction="up" delay={150} className="relative">
-            {/* Scoped CSS for Face Scanner Animation */}
-            <style dangerouslySetInnerHTML={{ __html: `
-              @keyframes scanning {
-                0% {
-                  transform: translateY(8px);
-                }
-                50% {
-                  transform: translateY(102px);
-                }
-                100% {
-                  transform: translateY(8px);
-                }
-              }
-              .scan-line-anim {
-                position: absolute;
-                left: 5px;
-                right: 5px;
-                height: 1px;
-                top: 0px;
-                background: #b6c4d1;
-                box-shadow: 0 0 6px #dce8ff80;
-                will-change: transform;
-                animation: scanning 2.6s ease-in-out infinite !important;
-              }
-            `}} />
-
-            {/* Outer card */}
-            {(() => {
-              const currentControl = SECURITY_CONTROLS[activeSecurityTab] || SECURITY_CONTROLS[0]
-              const ControlIcon = currentControl.icon
-
-              return (
-                <div className="w-full rounded-xl border border-[#344151] bg-[#192331] p-[10px] shadow-[0_15px_40px_rgba(0,0,0,0.25)] transition-all">
-
-                  {/* Top header */}
-                  <div className="flex items-center justify-between px-[7px] pb-[16px] pt-[9px] text-[9px]">
-                    <div className="flex items-center gap-[7px]">
-                      <span className="h-[6px] w-[6px] rounded-full bg-[#a6b7c8]" style={{ boxShadow: "0 0 8px #a6b7c8" }} />
-                      <strong className="tracking-wide text-white">{currentControl.headerTitle}</strong>
-                    </div>
-                    <div className="flex items-center gap-3 text-[#8c9bad]">
-                      <span>{currentControl.subHeader}</span>
-                      <span className="rounded-full border border-[#344151] px-[9px] py-[5px] text-[#dce7f2]">
-                        {currentControl.statusBadge}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Monitor panel */}
-                  <div className="relative overflow-hidden rounded-[9px] border border-[#344151]">
-
-                    {/* Monitor header */}
-                    <div className="flex h-[33px] items-center justify-between border-b border-[#344151] bg-[#17212e] px-3 text-[9px] font-bold">
-                      <span className="flex items-center gap-1.5 text-white">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        <span>{currentControl.headerTitle}</span>
-                      </span>
-                      <span className="font-normal text-[#8c9bad]">{currentControl.subHeader}</span>
-                    </div>
-
-                    {/* Security Display Area */}
-                    <div
-                      className="relative h-[265px] overflow-hidden bg-[#202c3b]"
-                      style={{
-                        backgroundImage: "linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px)",
-                        backgroundSize: "25px 25px",
-                      }}
-                    >
-                      {/* TAB 0: Face Detection Monitoring */}
-                      {activeSecurityTab === 0 && (
-                        <div className="relative h-full w-full">
-                          {/* Face detection frame — single box, all 4 corners + scan line */}
-                          <div className="absolute left-1/2 top-[18px] h-[116px] w-[110px] -translate-x-1/2">
-                            <span className="absolute left-0 top-0 h-[19px] w-[19px] border-l-2 border-t-2 border-[#f2f5fa]" />
-                            <span className="absolute right-0 top-0 h-[19px] w-[19px] border-r-2 border-t-2 border-[#f2f5fa]" />
-                            <span className="absolute bottom-0 left-0 h-[19px] w-[19px] border-b-2 border-l-2 border-[#f2f5fa]" />
-                            <span className="absolute bottom-0 right-0 h-[19px] w-[19px] border-b-2 border-r-2 border-[#f2f5fa]" />
-                            
-                            {/* Animated Scanning Line */}
-                            <div className="scan-line-anim" />
-                          </div>
-
-                          {/* Person silhouette — CSS head + shoulders */}
-                          <div className="absolute bottom-0 left-1/2 flex -translate-x-1/2 flex-col items-center">
-                            <div
-                              className="h-[60px] w-[50px] bg-[#596779]"
-                              style={{ borderRadius: "45% 45% 48% 48%", boxShadow: "inset 0 0 15px #ffffff12" }}
-                            />
-                            <div className="mt-[5px] h-[45px] w-[112px] rounded-t-[65px] bg-[#465467]" />
-                          </div>
-
-                          {/* Face status — bottom left */}
-                          <div
-                            className="absolute bottom-3 left-3 flex items-center gap-[7px] rounded-[7px] border border-[#39485a] px-[10px] py-[7px] text-[9px]"
-                            style={{ background: "rgba(23,33,46,0.92)" }}
-                          >
-                            <ScanFace className="h-3.5 w-3.5 text-[#8aaac8]" />
-                            <span>Face positioned correctly</span>
-                          </div>
-
-                          {/* Camera status — inside camera area, positioned top right */}
-                          <div
-                            className="absolute right-[-1px] top-[30px] w-[92px] rounded-l-[9px] border border-[#3a4858] bg-[#192431] p-[10px] text-[8px]"
-                            style={{ boxShadow: "0 5px 15px #0003" }}
-                          >
-                            <span>● &nbsp; Camera</span>
-                            <strong className="mt-1 block font-bold text-white">Connected</strong>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* TAB 1: Tab-Switch Prevention */}
-                      {activeSecurityTab === 1 && (
-                        <div className="relative h-full w-full flex flex-col justify-between p-3.5">
-                          {/* Browser Tab Bar Mockup */}
-                          <div className="flex items-center gap-2 border-b border-[#354354] pb-2 text-[8px]">
-                            <div className="flex items-center gap-1.5 rounded-md bg-[#2d3d52] px-2.5 py-1 text-white border border-[#48596f]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                              <span className="font-semibold">Live Test Portal (Focused)</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 rounded-md bg-[#192330]/70 px-2.5 py-1 text-[#6f8295] border border-[#2b3746]">
-                              <Lock className="h-2.5 w-2.5" />
-                              <span>External App (Restricted)</span>
-                            </div>
-                          </div>
-
-                          {/* Central Focus Security Display */}
-                          <div className="my-auto text-center space-y-2">
-                            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#28384b] border border-[#44566c] text-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.15)] mx-auto">
-                              <Shield className="w-6 h-6" />
-                            </div>
-                            <div>
-                              <div className="text-[12px] font-bold text-white tracking-wide">
-                                Browser Focus Active
-                              </div>
-                              <p className="text-[9px] text-[#9bb0c4] max-w-[260px] mx-auto mt-0.5">
-                                Candidate is actively interacting with the examination window.
-                              </p>
-                            </div>
-                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[8px] font-semibold">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                              <span>0 Tab Switches Detected · 3 Max Allowed</span>
-                            </div>
-                          </div>
-
-                          {/* Live Event Log ticker */}
-                          <div className="rounded-lg bg-[#182330] border border-[#303f51] p-2 text-[8px] font-mono text-[#899cb0] flex items-center justify-between">
-                            <span className="flex items-center gap-1.5">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                              <span>Window state: Foreground locked</span>
-                            </span>
-                            <span className="text-[#a5b6c7]">Clipboard: Disabled</span>
-                          </div>
-
-                          {/* Top Right Status Badge */}
-                          <div
-                            className="absolute right-[-1px] top-[30px] w-[92px] rounded-l-[9px] border border-[#3a4858] bg-[#192431] p-[10px] text-[8px]"
-                            style={{ boxShadow: "0 5px 15px #0003" }}
-                          >
-                            <span>● &nbsp; Focus</span>
-                            <strong className="mt-1 block font-bold text-emerald-400">Locked</strong>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* TAB 2: Fullscreen Enforcement */}
-                      {activeSecurityTab === 2 && (
-                        <div className="relative h-full w-full flex flex-col justify-between p-3.5">
-                          {/* Fullscreen corner brackets overlay */}
-                          <div className="pointer-events-none absolute inset-2.5 border border-dashed border-[#44556a]/60 rounded-lg">
-                            <span className="absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 border-cyan-400" />
-                            <span className="absolute -top-1 -right-1 w-3 h-3 border-t-2 border-r-2 border-cyan-400" />
-                            <span className="absolute -bottom-1 -left-1 w-3 h-3 border-b-2 border-l-2 border-cyan-400" />
-                            <span className="absolute -bottom-1 -right-1 w-3 h-3 border-b-2 border-r-2 border-cyan-400" />
-                          </div>
-
-                          {/* Top Banner */}
-                          <div className="flex items-center justify-between text-[8px] text-[#9cb0c2] border-b border-[#354354] pb-1.5">
-                            <span className="flex items-center gap-1">
-                              <Maximize2 className="w-2.5 h-2.5 text-cyan-400" />
-                              <span>Resolution: 1920 × 1080 (100% Viewport)</span>
-                            </span>
-                            <span className="text-cyan-300 font-mono">KIOSK MODE</span>
-                          </div>
-
-                          {/* Center Fullscreen Shield */}
-                          <div className="my-auto text-center space-y-2 relative z-1">
-                            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#233547] border border-[#3a5068] text-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.15)] mx-auto">
-                              <Maximize2 className="w-6 h-6" />
-                            </div>
-                            <div>
-                              <div className="text-[12px] font-bold text-white tracking-wide">
-                                True Fullscreen Kiosk Enforced
-                              </div>
-                              <p className="text-[9px] text-[#9bb0c4] max-w-[270px] mx-auto mt-0.5">
-                                System shortcuts, Escape key, and Alt+Tab combinations are automatically trapped.
-                              </p>
-                            </div>
-                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-[8px] font-semibold">
-                              <Lock className="w-3 h-3 text-cyan-400" />
-                              <span>Single Monitor Verified · 0 Displays Added</span>
-                            </div>
-                          </div>
-
-                          {/* Bottom bar status */}
-                          <div className="rounded-lg bg-[#182330] border border-[#303f51] p-2 text-[8px] font-mono text-[#899cb0] flex items-center justify-between">
-                            <span>Taskbar / Dock: Hidden</span>
-                            <span className="text-cyan-400">Violations: 0</span>
-                          </div>
-
-                          {/* Top Right Status Badge */}
-                          <div
-                            className="absolute right-[-1px] top-[30px] w-[92px] rounded-l-[9px] border border-[#3a4858] bg-[#192431] p-[10px] text-[8px]"
-                            style={{ boxShadow: "0 5px 15px #0003" }}
-                          >
-                            <span>● &nbsp; Viewport</span>
-                            <strong className="mt-1 block font-bold text-cyan-400">100% Full</strong>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* TAB 3: AI-Assisted Status Analysis */}
-                      {activeSecurityTab === 3 && (
-                        <div className="relative h-full w-full flex flex-col justify-between p-3.5">
-                          {/* Top analysis metrics */}
-                          <div className="flex items-center justify-between text-[8px] text-[#9cb0c2] border-b border-[#354354] pb-1.5">
-                            <span className="flex items-center gap-1.5 text-purple-300 font-semibold">
-                              <Sparkles className="w-3 h-3 text-purple-400" />
-                              <span>Neural Vision Engine v2.4</span>
-                            </span>
-                            <span className="font-mono text-purple-400">60 FPS Inference</span>
-                          </div>
-
-                          {/* Central AI Radar / Behavioral Analysis Matrix */}
-                          <div className="my-auto space-y-2.5">
-                            {/* Trust Index Meter */}
-                            <div className="bg-[#182330] border border-[#334458] rounded-xl p-2.5 space-y-1.5">
-                              <div className="flex items-center justify-between text-[9px]">
-                                <span className="text-[#a4b5c7] font-medium">Session Integrity Score</span>
-                                <span className="text-emerald-400 font-bold font-mono">99.4% (Safe)</span>
-                              </div>
-                              <div className="w-full bg-[#273648] h-1.5 rounded-full overflow-hidden">
-                                <div className="bg-gradient-to-r from-emerald-500 to-cyan-400 h-full rounded-full w-[99.4%]" />
-                              </div>
-                            </div>
-
-                            {/* 2-column live AI detectors */}
-                            <div className="grid grid-cols-2 gap-2 text-[8px]">
-                              <div className="bg-[#182330]/80 border border-[#2e3e52] rounded-lg p-2">
-                                <span className="text-[#8496a9] block mb-0.5">Candidate Presence</span>
-                                <strong className="text-white font-semibold">1 Face (Match Confirmed)</strong>
-                              </div>
-                              <div className="bg-[#182330]/80 border border-[#2e3e52] rounded-lg p-2">
-                                <span className="text-[#8496a9] block mb-0.5">Gaze Alignment</span>
-                                <strong className="text-white font-semibold">Center Display (98.6%)</strong>
-                              </div>
-                            </div>
-
-                            {/* Behavior Log */}
-                            <div className="flex items-center justify-between rounded-lg bg-[#253243]/60 px-2.5 py-1.5 text-[8px] text-[#a4b5c7]">
-                              <span>Unauthorized Devices: None</span>
-                              <span className="text-emerald-400 font-semibold">Low Anomaly Risk</span>
-                            </div>
-                          </div>
-
-                          {/* Bottom bar */}
-                          <div className="rounded-lg bg-[#182330] border border-[#303f51] p-2 text-[8px] font-mono text-[#899cb0] flex items-center justify-between">
-                            <span>Multiple faces: 0 detected</span>
-                            <span className="text-purple-300">Continuous AI Active</span>
-                          </div>
-
-                          {/* Top Right Status Badge */}
-                          <div
-                            className="absolute right-[-1px] top-[30px] w-[92px] rounded-l-[9px] border border-[#3a4858] bg-[#192431] p-[10px] text-[8px]"
-                            style={{ boxShadow: "0 5px 15px #0003" }}
-                          >
-                            <span>● &nbsp; AI Status</span>
-                            <strong className="mt-1 block font-bold text-purple-400">Normal</strong>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Status grid — 3 columns */}
-                    <div className="grid grid-cols-3 gap-[6px] bg-[#17212e] p-2">
-                      {currentControl.stats.map((stat) => (
-                        <div key={stat.label} className="rounded-[7px] border border-[#3b495a] bg-[#202b3a] px-[7px] py-[9px]">
-                          <p className="mb-[5px] text-[7px] text-[#a6b2c0]">{stat.label}</p>
-                          <p className="text-[9px] font-medium text-white">{stat.value}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Footer */}
-                  <div className="flex items-center gap-[10px] pb-[7px] pt-[19px] px-1">
-                    <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[8px] border border-[#435267] text-[#8aaac8]">
-                      <ControlIcon className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <p className="text-[7px] text-[#8b9bae]">{currentControl.tagline}</p>
-                      <h3 className="my-1 text-[14px] font-semibold text-white">{currentControl.title}</h3>
-                      <p className="text-[9px] text-[#a3afbd]">{currentControl.summary}</p>
-                    </div>
-                  </div>
-
-                </div>
-              )
-            })()}
-          </ScrollReveal>
-        </div>
-      </section>
-
-      {/* ─── 7. Competitive Exam Preparation ─── */}
-      <section id="exams" className="relative overflow-hidden border-y border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto grid max-w-[1115px] items-center gap-10 px-5 sm:px-8 lg:grid-cols-[0.72fr_1.28fr] lg:gap-16">
-          <ScrollReveal direction="up">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">
-              Specialized Test Creation
-            </span>
-            <h2 className="mt-5 max-w-[390px] text-3xl font-bold leading-[1.05] tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              Built for
-              <br />
-              Competitive
-              <br />
-              Exam Preparation.
-            </h2>
-            <p className="mt-5 max-w-[390px] text-[14px] sm:text-[15px] leading-relaxed text-[#718096]">
-              Give organizations a structured way to create practice tests and mock examinations for Class 11th and 12th aspirants.
-            </p>
-            <div className="mt-6 flex max-w-[420px] flex-wrap gap-2 text-[11px] text-[#718096]">
-              {["Chapter-wise tests", "Subject-wise assessments", "Revision tests", "Practice examinations", "Full-length mock tests"].map((item) => (
-                <span key={item} className="flex items-center gap-2 rounded-md border border-[#dce3e9] bg-white px-3 py-2">
-                  <CheckCircle2 className="h-3 w-3 text-[#718096]" />
-                  {item}
-                </span>
-              ))}
-            </div>
-          </ScrollReveal>
-
-          <ScrollReveal direction="up" delay={150} className="rounded-2xl border border-[#dce3e9] bg-white p-5 shadow-[0_16px_40px_rgba(47,64,87,0.1)] sm:p-6">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-[16px] font-bold text-[#324158]">Create competitive test</h3>
-                <p className="mt-1 text-[9px] text-[#9aa8b6]">Configure examination</p>
-              </div>
-              <span className="rounded-full border border-[#dce3e9] px-3 py-1 text-[9px] text-[#718096]">Step 3 of 6</span>
-            </div>
-            <div className="mt-7 flex gap-1">
-              {[1, 2, 3, 4, 5, 6].map((step) => <span key={step} className={`h-[3px] flex-1 rounded-full ${step <= 3 ? "bg-[#526982]" : "bg-[#e2e7ec]"}`} />)}
-            </div>
-            <div className="mt-5 space-y-4 text-[9px] text-[#899aaa]">
-              <div>
-                <p className="mb-1">Select class</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {["Class 11", "Class 12"].map((item, index) => <div key={item} className={`rounded-md border px-3 py-3 text-center text-[10px] ${index === 1 ? "border-[#526982] bg-[#f3f5f7] font-medium text-[#324158]" : "border-[#dce3e9] text-[#526982]"}`}>{item}</div>)}
-                </div>
-              </div>
-              <div>
-                <p className="mb-1">Select course</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {["JEE", "MHT-CET", "NEET"].map((item, index) => <div key={item} className={`rounded-md border px-3 py-3 text-center text-[10px] ${index === 0 ? "border-[#526982] bg-[#f3f5f7] font-medium text-[#324158]" : "border-[#dce3e9] text-[#526982]"}`}>{item}</div>)}
-                </div>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div><p className="mb-1">Subject</p><div className="rounded-md border border-[#dce3e9] px-3 py-3 text-[10px] text-[#526982]">Physics⌄</div></div>
-                <div><p className="mb-1">Chapters</p><div className="rounded-md border border-[#dce3e9] px-3 py-3 text-[10px] text-[#526982]">3 selected⌄</div></div>
-              </div>
-            </div>
-            <div className="mt-5 flex items-center justify-between rounded-lg bg-[#f0f3f6] px-3 py-3">
-              <div className="flex gap-7 text-[#324158]">
-                <span><small className="block text-[8px] text-[#899aaa]">Questions</small><b className="text-[14px]">60</b></span>
-                <span><small className="block text-[8px] text-[#899aaa]">Duration</small><b className="text-[14px]">180 min</b></span>
-              </div>
-              <button type="button" className="rounded-md bg-[#304058] px-4 py-2.5 text-[10px] font-semibold text-white">Continue　→</button>
-            </div>
-          </ScrollReveal>
-        </div>
-      </section>
-
-      {/* ─── 8. Coding Assessments ─── */}
-      <section id="coding" className="relative overflow-hidden bg-[#172335] py-12 text-white sm:py-14 lg:py-16">
-        <div className="pointer-events-none absolute inset-0 opacity-20" style={{ backgroundImage: "linear-gradient(rgba(165,188,212,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(165,188,212,.12) 1px, transparent 1px)", backgroundSize: "40px 40px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
-          <ScrollReveal direction="up" className="max-w-[720px]">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#c2ccda]">
-              Coding Assessments
-            </span>
-            <h2 className="mt-5 text-3xl font-bold leading-[1.08] tracking-[-0.035em] sm:text-5xl">
-              Go Beyond Traditional
-              <br />
-              Multiple-Choice Tests.
-            </h2>
-            <p className="mt-5 max-w-[650px] text-[14px] sm:text-[15px] leading-relaxed text-[#c4cedb]">
-              Assess programming knowledge through dedicated coding question formats and technical assessments.
-            </p>
-          </ScrollReveal>
-
-          <ScrollReveal direction="up" delay={150} className="mt-10 overflow-hidden rounded-xl border border-[#52657b] bg-[#1d2b3d] shadow-[0_20px_50px_rgba(7,15,27,0.35)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#52657b] bg-[#2b3d55] px-4 sm:px-5 py-3 sm:py-4 text-[10px]">
-              <div className="flex items-center gap-3 font-semibold"><span className="rounded bg-[#3a4d66] px-2 py-1">T</span> Technical Assessment</div>
-              <div className="flex items-center gap-3 sm:gap-5 text-[#b8c5d2]">Question 2 of 5 <span className="rounded bg-[#172335] px-3 py-1.5 font-semibold text-white">42:18 remaining</span></div>
-            </div>
-            <div className="grid lg:grid-cols-[0.68fr_1.32fr]">
-              <div className="border-b border-[#52657b] p-5 sm:p-8 lg:border-b-0 lg:border-r">
-                <p className="text-[9px] uppercase tracking-[0.14em] text-[#9fb1c3]">Problem 02 · 20 marks</p>
-                <h3 className="mt-4 sm:mt-5 max-w-[310px] text-xl sm:text-2xl font-medium leading-tight">Find the first non-repeating character</h3>
-                <p className="mt-4 sm:mt-5 text-[12px] leading-relaxed text-[#b9c6d3]">
-                  Given a string of lowercase characters, return the first character that does not repeat. Return -1 if no such character exists.
-                </p>
-                <p className="mt-5 sm:mt-6 text-[9px] font-semibold text-white">Example input</p>
-                <div className="mt-2 rounded bg-[#2b3d55] px-3 py-2.5 font-mono text-[10px] text-[#d0dbe5]">assessment</div>
-                <p className="mt-4 sm:mt-5 text-[9px] font-semibold text-white">Expected output</p>
-                <div className="mt-2 rounded bg-[#2b3d55] px-3 py-2.5 font-mono text-[10px] text-[#d0dbe5]">a</div>
-                <p className="mt-4 sm:mt-5 text-[9px] font-semibold text-white">Constraints</p>
-                <p className="mt-2 text-[10px] text-[#9fb1c3]">1 ≤ string length ≤ 10⁵</p>
-              </div>
-              <div className="flex flex-col bg-[#121d2c]">
-                <div className="flex items-center justify-between border-b border-[#34465c] px-4 sm:px-5 py-3 text-[10px]">
-                  <span className="font-semibold">Solution</span>
-                  <span className="rounded bg-[#2b3d55] px-3 py-1.5 text-[8px]">JavaScript⌄</span>
-                </div>
-                <div className="flex-1 space-y-2 p-4 sm:p-5 font-mono text-[10px] leading-relaxed text-[#c6d4e2] overflow-x-auto">
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">1</span><span className="text-[#d78cff]">function</span> <span className="text-[#7dd3fc]">firstUniqueChar</span>(<span className="text-[#f6c177]">str</span>) &#123;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">2</span>  <span className="text-[#d78cff]">const</span> <span className="text-[#7dd3fc]">frequency</span> = &#123;&#125;;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">3</span>  <span className="text-[#d78cff]">for</span> (<span className="text-[#d78cff]">const</span> <span className="text-[#f6c177]">char</span> <span className="text-[#d78cff]">of</span> <span className="text-[#f6c177]">str</span>) &#123;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">4</span>    <span className="text-[#7dd3fc]">frequency</span>[<span className="text-[#f6c177]">char</span>] = (<span className="text-[#7dd3fc]">frequency</span>[<span className="text-[#f6c177]">char</span>] || <span className="text-[#f6c177]">0</span>) + <span className="text-[#f6c177]">1</span>;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">5</span>  &#125;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">6</span>  <span className="text-[#d78cff]">return</span> <span className="text-[#f6c177]">str</span>.<span className="text-[#7dd3fc]">split</span>(<span className="text-[#9ee493]">&quot;&quot;</span>).<span className="text-[#7dd3fc]">find</span>(<span className="text-[#f6c177]">char</span> =&gt;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">7</span>    <span className="text-[#7dd3fc]">frequency</span>[<span className="text-[#f6c177]">char</span>] === <span className="text-[#f6c177]">1</span>) || <span className="text-[#f6c177]">-1</span>;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">8</span>&#125;</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">9</span></p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">10</span><span className="text-[#8ea2b6]">// Find the first unique character</span></p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">11</span><span className="text-[#d78cff]">const</span> result = <span className="text-[#7dd3fc]">firstUniqueChar</span>(<span className="text-[#9ee493]">&quot;assessment&quot;</span>);</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">12</span><span className="text-[#7dd3fc]">console</span>.<span className="text-[#7dd3fc]">log</span>(result);</p>
-                  <p><span className="mr-4 sm:mr-5 text-[#71869d]">13</span><span className="text-[#8ea2b6]">// Output: a</span></p>
-                </div>
-                <div className="flex items-center justify-between border-t border-[#34465c] px-4 sm:px-5 py-2.5 text-[9px]">
-                  <span className="text-[#8ea2b6]">Saved just now</span>
-                  <button type="button" className="rounded bg-white px-3 sm:px-4 py-1.5 sm:py-2 font-semibold text-[#324158]">Submit code　→</button>
-                </div>
-              </div>
-            </div>
-          </ScrollReveal>
-        </div>
-      </section>
-
-      {/* ─── 9. Automated Results & Analytics ─── */}
-      <section id="analytics" className="relative overflow-hidden border-y border-[#e7ebef] bg-[#f7f9fb] py-16 sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
-          <ScrollReveal direction="up" className="mx-auto max-w-3xl space-y-4 text-center">
-            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#718096]">Automated Results &amp; Analytics</span>
-            <h2 className="text-3xl font-bold leading-[1.08] tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              Every Result. Every Aspirant.
-              <br />
-              <span className="font-semibold italic">Every Insight.</span>
-            </h2>
-            <p className="text-[14px] sm:text-[15px] leading-relaxed text-[#718096]">
-              Reduce manual evaluation and understand aspirant performance through organized examination
-              <br className="hidden sm:block" /> results and analytics.
-            </p>
-          </ScrollReveal>
-
-          <ScrollReveal direction="up" delay={150} className="mt-10 overflow-hidden rounded-2xl border border-[#dce3e9] bg-white shadow-[0_16px_40px_rgba(47,64,87,0.1)]">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5eaee] px-5 sm:px-6 py-4 sm:py-5">
-              <div>
-                <h3 className="text-[14px] sm:text-[15px] font-bold text-[#324158]">JEE Mock Test — Results</h3>
-                <p className="mt-0.5 sm:mt-1 text-[9px] text-[#9aa8b6]">Published on 24 May 2025</p>
-              </div>
-              <button type="button" className="rounded border border-[#dce3e9] bg-white px-3 py-2 text-[9px] font-medium text-[#526982]">Export report</button>
-            </div>
-            <div className="grid grid-cols-2 gap-4 sm:gap-5 border-b border-[#e5eaee] px-5 sm:px-6 py-4 sm:py-5 sm:grid-cols-4">
-              {[
-                ["Class average", "76.4%", "82%"],
-                ["Highest score", "94%", "94%"],
-                ["Pass rate", "88.2%", "88%"],
-                ["Aspirants", "152", "65%"],
-              ].map(([label, value, width]) => (
-                <div key={label}>
-                  <div className="flex items-end justify-between gap-2"><p className="text-[9px] text-[#899aaa]">{label}</p><b className="text-xl sm:text-2xl text-[#324158]">{value}</b></div>
-                  <div className="mt-2 h-[3px] rounded-full bg-[#e6ebef]"><div className="h-full bg-[#526982]" style={{ width }} /></div>
-                </div>
-              ))}
-            </div>
-            {/* Responsive Table Wrapper */}
-            <div className="w-full overflow-x-auto">
-              <div className="min-w-[700px]">
-                <div className="grid grid-cols-[1.6fr_0.7fr_0.7fr_0.8fr_0.8fr_0.7fr_1fr] border-b border-[#e5eaee] px-5 py-3 text-[8px] text-[#899aaa]">
-                  <span>Aspirant</span><span>Obtained</span><span>Total</span><span>Percentage</span><span>Result</span><span>Grade</span><span>Exam date</span>
-                </div>
+          <div className="mt-10 grid items-start gap-8 lg:mt-12 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
+            <div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {[
-                  ["AS", "Aarav Sharma", "282", "94%", "A+", "24 May 2025"],
-                  ["IK", "Isha Kulkarni", "264", "88%", "A", "24 May 2025"],
-                  ["RP", "Rohan Patil", "231", "77%", "B+", "24 May 2025"],
-                  ["MJ", "Meera Joshi", "198", "66%", "B", "24 May 2025"],
-                ].map(([initials, name, obtained, percentage, grade, date]) => (
-                  <div key={name} className="grid grid-cols-[1.6fr_0.7fr_0.7fr_0.8fr_0.8fr_0.7fr_1fr] items-center border-b border-[#edf0f3] px-5 py-3 text-[9px] text-[#526982]">
-                    <span className="flex items-center gap-2 font-semibold text-[#324158]"><b className="flex h-6 w-6 items-center justify-center rounded-full bg-[#edf1f4] text-[7px] font-normal">{initials}</b>{name}</span>
-                    <span>{obtained}</span><span>300</span><span>{percentage}</span><span><b className="rounded-md bg-[#e7f5ef] px-2 py-1 text-[8px] font-medium text-[#56977b]">Pass</b></span><span>{grade}</span><span>{date}</span>
+                  "MCQ - Single Correct",
+                  "MCQ - Multiple Correct",
+                  "Assertion & Reason",
+                  "True / False",
+                  "Fill in the Blanks",
+                  "Short Answer",
+                  "Long Answer / Descriptive",
+                  "Case Study / Passage-based",
+                  "Diagram / Visual Questions",
+                  "Coding / Programming",
+                ].map((type, index) => (
+                  <div
+                    key={type}
+                    className="flex min-h-9 items-center gap-2.5 rounded-xl border border-[#dfe5ec] px-3 py-2"
+                  >
+                    <span className="text-[10px] font-medium tabular-nums text-[#8391a3]">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="text-[12px] font-medium text-[#324158]">{type}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6 grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+                {[
+                  { icon: Sparkles, label: "AI-powered Question Generation" },
+                  { icon: CheckCircle2, label: "Automatic Evaluation (where supported)" },
+                  { icon: ListChecks, label: "Custom Marks Allocation" },
+                  { icon: Scale, label: "Negative Marking Configuration" },
+                  { icon: SlidersHorizontal, label: "Subject-wise Question Configuration" },
+                  { icon: LayoutGrid, label: "Flexible Examination Blueprint" },
+                ].map(({ icon: Icon, label }) => (
+                  <div key={label} className="flex items-center gap-2.5 text-[12px] text-[#324158]">
+                    <Icon className="h-4 w-4 shrink-0 text-[#64748b]" />
+                    <span>{label}</span>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="flex items-center gap-2 bg-[#f5f7f9] px-5 sm:px-6 py-3 text-[8px] sm:text-[9px] text-[#899aaa]">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              Instant results are available for supported automatically evaluated question types when enabled.
+
+            <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.08)]">
+              <div className="flex h-[39px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="ml-3 text-[11px] text-[#64748b]">
+                  Exam Blueprint · Class 12 Board Prep
+                </span>
+              </div>
+
+              <div className="overflow-x-auto px-4 pt-3">
+                <div className="min-w-[490px] text-[10px] text-[#64748b]">
+                  <div className="grid grid-cols-[48px_minmax(130px,1fr)_38px_80px_72px] items-center border-b border-[#e8edf2] px-1 pb-2 font-medium">
+                    <span>Section</span>
+                    <span>Type</span>
+                    <span>Qty</span>
+                    <span>Marks</span>
+                    <span>Eval</span>
+                  </div>
+                  {[
+                    { section: "A", type: "MCQ - Single", qty: "20", marks: "+1 / -0.25", eval: "Auto", automatic: true },
+                    { section: "B", type: "Assertion & Reason", qty: "5", marks: "+2 / -0.5", eval: "Auto", automatic: true },
+                    { section: "C", type: "Short Answer", qty: "6", marks: "3", eval: "Review", automatic: false },
+                    { section: "D", type: "Case Study", qty: "2", marks: "4", eval: "Review", automatic: false },
+                    { section: "E", type: "Long Answer", qty: "3", marks: "5", eval: "Review", automatic: false },
+                  ].map((row) => (
+                    <div
+                      key={row.section}
+                      className="grid min-h-[29px] grid-cols-[48px_minmax(130px,1fr)_38px_80px_72px] items-center border-b border-[#e8edf2] px-1 text-[#324158]"
+                    >
+                      <span>{row.section}</span>
+                      <span>{row.type}</span>
+                      <span>{row.qty}</span>
+                      <span>{row.marks}</span>
+                      <span>
+                        <span
+                          className={`rounded-full px-2 py-1 text-[9px] ${
+                            row.automatic ? "bg-[#eaf5ef] text-[#478466]" : "bg-[#f0f3f6] text-[#64748b]"
+                          }`}
+                        >
+                          {row.eval}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-[#f4f6f8] px-2.5 py-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-medium text-[#324158]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Fill Section C with AI
+                </span>
+                <span className="rounded-full border border-[#e1e6ec] bg-white px-2.5 py-1 text-[10px] font-medium text-[#324158]">
+                  Generate
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between px-4 py-3 text-[10px] text-[#718096]">
+                <span>36 questions · 70 marks</span>
+                <span>Negative marking: ON</span>
+              </div>
             </div>
-          </ScrollReveal>
+          </div>
         </div>
       </section>
 
-      {/* ─── 10. Multiple Educational Needs ─── */}
-      <section id="solutions" className="relative overflow-hidden border-y border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
-        <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-        <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
-          <ScrollReveal direction="up" className="mx-auto max-w-3xl space-y-4 text-center">
-            <h2 className="text-3xl font-bold leading-[1.08] tracking-[-0.035em] text-[#324158] sm:text-5xl">
-              One Platform. Multiple
-              <br />
-              Educational Needs.
-            </h2>
-            <p className="text-[14px] sm:text-[15px] leading-relaxed text-[#718096]">
-              Flexible examination capabilities designed for different learning environments and institutional
-              <br className="hidden sm:block" /> requirements.
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[760px] text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              How It Works
             </p>
-          </ScrollReveal>
+            <h2 className="mt-3 text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              From Exam Creation to Performance
+              <br className="hidden sm:block" /> Analysis.
+            </h2>
+          </div>
 
-          <div className="mt-10 grid gap-3 lg:grid-cols-2">
+          <div className="relative mt-10 sm:mt-12">
+            <div
+              aria-hidden="true"
+              className="absolute bottom-4 left-4 top-4 w-px bg-[#dfe5ec] lg:bottom-auto lg:left-4 lg:right-4 lg:top-4 lg:h-px lg:w-auto"
+            />
+            <ol className="relative grid grid-cols-1 gap-y-6 lg:grid-cols-7 lg:gap-x-5 lg:gap-y-0">
+              {[
+                {
+                  title: "Create Examination",
+                  description: "Configure exam title, subjects, duration and instructions.",
+                },
+                {
+                  title: "Build Question Paper",
+                  description: "Add questions manually, use AI assistance or upload supported questions.",
+                },
+                {
+                  title: "Configure Blueprint",
+                  description: "Select question formats, quantity, marks and evaluation rules.",
+                },
+                {
+                  title: "Schedule Examination",
+                  description: "Set examination dates, duration and access settings.",
+                },
+                {
+                  title: "Invite Candidates",
+                  description: "Share the appropriate examination access link.",
+                },
+                {
+                  title: "Conduct & Evaluate",
+                  description: "Candidates attempt the exam; supported types are evaluated automatically.",
+                },
+                {
+                  title: "Analyse Results",
+                  description: "Review candidate performance, question-wise insights and reports.",
+                },
+              ].map((step, index) => (
+                <li key={step.title} className="relative flex items-start gap-4 lg:block">
+                  <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#64748b] bg-[#f5f7fa] text-[11px] font-medium tabular-nums text-[#324158] lg:mb-4">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <div className="pt-0.5 lg:pt-0">
+                    <h3 className="text-[13px] font-semibold leading-snug text-[#182b43] sm:text-[14px]">
+                      {step.title}
+                    </h3>
+                    <p className="mt-1.5 text-[12px] leading-[1.55] text-[#64748b] sm:text-[13px]">
+                      {step.description}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-start gap-8 px-5 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Entrance Exam Studio
+            </p>
+            <h2 className="mt-3 max-w-[590px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Designed for Competitive &amp;
+              <br className="hidden sm:block" /> Entrance Exam Preparation.
+            </h2>
+            <p className="mt-3 max-w-[620px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Category-based workflows with class, subject and chapter-wise configuration, question quantity, marks and custom blueprints.
+            </p>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              {["JEE", "MHT-CET", "NEET", "UPSC", "MPSC", "CAT", "Banking", "SSC"].map((exam) => (
+                <span
+                  key={exam}
+                  className="rounded-full bg-[#324158] px-3 py-1 text-[10px] font-semibold text-white"
+                >
+                  {exam}
+                </span>
+              ))}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#52647a] sm:text-[13px]">
+              <span>Select Category</span>
+              <span aria-hidden="true" className="text-[#8290a1]">→</span>
+              <span>Select Exam</span>
+              <span aria-hidden="true" className="text-[#8290a1]">→</span>
+              <span>Configure Blueprint</span>
+              <span aria-hidden="true" className="text-[#8290a1]">→</span>
+              <span>Create Examination</span>
+            </div>
+
+            <div className="mt-7 grid grid-cols-1 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                "Engineering Entrance",
+                "Medical & Health Entrance",
+                "Management Entrance",
+                "Law Entrance",
+                "Defence Exams",
+                "Banking & Financial",
+                "UPSC & Civil Services",
+                "MPSC & State PSC",
+                "SSC & Central Govt.",
+                "Teaching & Eligibility",
+                "Scholarship Exams",
+                "Other Competitive Exams",
+              ].map((category) => (
+                <div
+                  key={category}
+                  className="border-l border-[#d9e0e8] pl-2.5 text-[12px] leading-relaxed text-[#64748b]"
+                >
+                  {category}
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-6 max-w-[620px] text-[11px] leading-relaxed text-[#64748b] sm:text-[12px]">
+              The Other Exams section covers a broad range of competitive categories, with manual exam entry when an exam isn&apos;t listed.
+            </p>
+          </div>
+
+          <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.08)]">
+            <div className="flex h-[39px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[11px] text-[#64748b]">Entrance Exam Studio</span>
+            </div>
+
+            <div className="p-4">
+              <div className="flex flex-wrap gap-1.5">
+                {["1. Category", "2. Exam", "3. Blueprint", "4. Create"].map((step, index) => (
+                  <span
+                    key={step}
+                    className={`rounded-full px-2.5 py-1 text-[9px] font-medium ${
+                      index < 3 ? "bg-[#324158] text-white" : "bg-[#f0f3f6] text-[#8a97a7]"
+                    }`}
+                  >
+                    {step}
+                  </span>
+                ))}
+              </div>
+
+              <div className="mt-3 flex gap-2">
+                {["JEE", "MHT-CET", "NEET"].map((exam, index) => (
+                  <span
+                    key={exam}
+                    className={`rounded-xl border px-3 py-1.5 text-[10px] ${
+                      index === 0
+                        ? "border-[#64748b] bg-[#f8fafc] font-medium text-[#324158]"
+                        : "border-[#e1e6ec] text-[#324158]"
+                    }`}
+                  >
+                    {exam}
+                  </span>
+                ))}
+              </div>
+
+              <p className="mt-3 text-[10px] text-[#64748b]">
+                Class 12 · Physics, Chemistry, Mathematics
+              </p>
+
+              <div className="mt-3 text-[10px]">
+                <div className="grid grid-cols-[minmax(0,1fr)_56px_112px] border-b border-[#e8edf2] px-1 pb-2 font-medium text-[#718096]">
+                  <span>Chapter</span>
+                  <span>Qty</span>
+                  <span>Marks</span>
+                </div>
+                {[
+                  { chapter: "Electrostatics", quantity: "8" },
+                  { chapter: "Chemical Kinetics", quantity: "6" },
+                  { chapter: "Integrals", quantity: "10" },
+                  { chapter: "Modern Physics", quantity: "6" },
+                ].map((row) => (
+                  <div
+                    key={row.chapter}
+                    className="grid min-h-[30px] grid-cols-[minmax(0,1fr)_56px_112px] items-center border-b border-[#e8edf2] px-1 text-[#324158]"
+                  >
+                    <span>{row.chapter}</span>
+                    <span>{row.quantity}</span>
+                    <span>+4 / -1</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-3 text-[10px]">
+                <span className="text-[#718096]">30 questions · 120 marks</span>
+                <span className="rounded-full bg-[#324158] px-3 py-1.5 font-semibold text-white">
+                  Create Examination
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#303e53] py-16 text-white sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-start gap-8 px-5 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#c2ccd8] sm:text-[11px]">
+              Other Exams
+            </p>
+            <h2 className="mt-3 max-w-[590px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-white sm:text-[36px]">
+              Not Just Exams. Create Any
+              <br className="hidden sm:block" /> Examination You Can
+              <br className="hidden sm:block" /> Imagine.
+            </h2>
+            <p className="mt-3 max-w-[620px] text-[14px] leading-relaxed text-[#d0d8e2] sm:text-[15px]">
+              Create and manage examinations across competitive, government, professional, academic and institution-specific categories.
+            </p>
+
+            <ul className="mt-5 space-y-2.5">
+              {[
+                "Create examinations for virtually any exam category",
+                "UPSC, MPSC, SSC, Banking, Defence, Law, Scholarship and other competitive exams",
+                "Create custom examinations by entering the exam name manually",
+                "Flexible question blueprint and subject-wise configuration",
+                "Multiple question formats",
+                "Customizable marks and negative marking",
+              ].map((feature) => (
+                <li key={feature} className="flex items-start gap-2.5 text-[12px] leading-relaxed text-[#edf1f5] sm:text-[13px]">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#edf1f5]" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-7 rounded-[14px] border border-white/10 px-4 py-4">
+              <p className="text-[12px] font-bold leading-relaxed text-white sm:text-[13px]">
+                Built for Coaching Institutes, Educational Institutions and Government Examination Requirements.
+              </p>
+              <p className="mt-2 text-[11px] leading-relaxed text-[#d0d8e2] sm:text-[12px]">
+                No predefined list to hold you back — configure each organization&apos;s examination exactly as it needs to run.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white text-[#324158] shadow-[0_12px_30px_rgba(15,23,42,0.16)]">
+            <div className="flex h-[39px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[11px] text-[#64748b]">Other Exams · Create Examination</span>
+            </div>
+
+            <div className="p-4">
+              <p className="text-[10px] text-[#64748b]">Category</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {["UPSC", "MPSC", "SSC", "Banking", "Defence", "Law", "Scholarship", "+ Custom"].map((category, index) => (
+                  <span
+                    key={category}
+                    className={`rounded-full border px-2.5 py-1 text-[9px] ${
+                      index === 7
+                        ? "border-[#324158] bg-[#324158] font-semibold text-white"
+                        : "border-[#e1e6ec] bg-white text-[#324158]"
+                    }`}
+                  >
+                    {category}
+                  </span>
+                ))}
+              </div>
+
+              <div className="mt-3 rounded-xl border border-[#64748b] px-2.5 py-2">
+                <p className="text-[9px] text-[#718096]">Exam name (entered manually)</p>
+                <p className="mt-0.5 text-[10px] font-medium text-[#182b43]">
+                  District Cooperative Bank Clerk Recruitment 2026
+                </p>
+              </div>
+
+              <div className="mt-3 text-[9px] sm:text-[10px]">
+                <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_34px_66px] border-b border-[#e8edf2] px-1 pb-2 font-medium text-[#718096]">
+                  <span>Subject</span>
+                  <span>Format</span>
+                  <span>Qty</span>
+                  <span>Marks</span>
+                </div>
+                {[
+                  { subject: "Reasoning", format: "MCQ - Single", quantity: "30", marks: "+2 / -0.5" },
+                  { subject: "Quantitative Aptitude", format: "MCQ - Single", quantity: "30", marks: "+2 / -0.5" },
+                  { subject: "English Language", format: "Passage-based", quantity: "20", marks: "+1 / -0.25" },
+                  { subject: "Banking Awareness", format: "True / False", quantity: "20", marks: "+1 / 0" },
+                ].map((row) => (
+                  <div
+                    key={row.subject}
+                    className="grid min-h-[30px] grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_34px_66px] items-center border-b border-[#e8edf2] px-1 text-[#324158]"
+                  >
+                    <span>{row.subject}</span>
+                    <span>{row.format}</span>
+                    <span>{row.quantity}</span>
+                    <span>{row.marks}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-3 text-[10px]">
+                <span className="text-[#718096]">100 questions · 160 marks · 120 min</span>
+                <span className="shrink-0 rounded-full bg-[#324158] px-3 py-1.5 font-semibold text-white">
+                  Create Examination
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Branding &amp; Customization
+            </p>
+            <h2 className="mt-3 max-w-[560px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Make Your Examination Portal
+              <br className="hidden sm:block" /> Truly Yours.
+            </h2>
+            <p className="mt-3 max-w-[570px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Your logo, your colours, your identity — across every screen your team and candidates see.
+            </p>
+
+            <div className="mt-7 space-y-4">
+              {[
+                {
+                  icon: Upload,
+                  title: "Custom Organization Logo",
+                  description: "Upload your institute or organization's own logo.",
+                },
+                {
+                  icon: Palette,
+                  title: "Custom Brand Colours",
+                  description: "Personalize the portal theme using your organization's brand colours.",
+                },
+                {
+                  icon: IdCard,
+                  title: "Personalized Portal Identity",
+                  description: "Give your examination portal a consistent organizational identity.",
+                },
+                {
+                  icon: Building2,
+                  title: "Organization Profile Management",
+                  description: "Manage your institute details and portal branding.",
+                },
+                {
+                  icon: Laptop,
+                  title: "Customized Examination Experience",
+                  description: "Provide candidates with a portal experience that reflects your organization.",
+                },
+              ].map(({ icon: Icon, title, description }) => (
+                <div key={title} className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e1e6ec] bg-white text-[#52647a]">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="pt-0.5">
+                    <h3 className="text-[13px] font-semibold text-[#182b43] sm:text-[14px]">{title}</h3>
+                    <p className="mt-0.5 text-[12px] leading-relaxed text-[#718096] sm:text-[13px]">{description}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.1)]">
+              <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">
+                  testrolab.testrolab.com / portal
+                </span>
+              </div>
+
+              <div className="grid grid-cols-[88px_minmax(0,1fr)] sm:grid-cols-[132px_minmax(0,1fr)]">
+                <aside
+                  className="min-h-[236px] px-2 py-3 text-white sm:px-3"
+                  style={{ backgroundColor: brandingPreviewColor }}
+                >
+                  <div className="flex items-center gap-1.5 border-b border-white/15 pb-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-[8px] font-bold">
+                      TL
+                    </span>
+                    <span className="text-[8px] font-semibold sm:text-[9px]">Testro Lab</span>
+                  </div>
+                  <div className="mt-3 space-y-1 text-[8px] sm:text-[9px]">
+                    {["Dashboard", "Exams", "Questions", "Aspirants", "Results"].map((item, index) => (
+                      <div
+                        key={item}
+                        className={`rounded px-1.5 py-1.5 ${index === 0 ? "font-semibold text-white" : "text-white/80"}`}
+                        style={index === 0 ? { backgroundColor: "rgba(255,255,255,0.16)" } : undefined}
+                      >
+                        {item}
+                      </div>
+                    ))}
+                  </div>
+                </aside>
+
+                <div className="min-w-0 bg-[#f7f8fa] p-2.5 sm:p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="truncate text-[10px] font-semibold text-[#182b43] sm:text-[12px]">
+                      Welcome to Testro Lab
+                    </h3>
+                    <span
+                      className="shrink-0 rounded-full px-2 py-1 text-[8px] font-semibold text-white sm:px-2.5 sm:text-[9px]"
+                      style={{ backgroundColor: brandingPreviewColor }}
+                    >
+                      New Exam
+                    </span>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-3 gap-1.5 sm:gap-2">
+                    {[
+                      { label: "Exams", value: "42" },
+                      { label: "Aspirants", value: "318" },
+                      { label: "Avg. Score", value: "71%" },
+                    ].map((stat) => (
+                      <div key={stat.label} className="rounded-xl border border-[#e1e6ec] bg-white px-2 py-2 sm:px-3">
+                        <p className="text-[8px] text-[#718096] sm:text-[9px]">{stat.label}</p>
+                        <p className="mt-0.5 text-[13px] font-bold text-[#324158] sm:text-[16px]">{stat.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-3 rounded-xl border border-[#e1e6ec] bg-white p-2.5 sm:p-3">
+                    <p className="mb-2 text-[9px] font-medium text-[#324158] sm:text-[10px]">
+                      Candidate exam screen
+                    </p>
+                    <div
+                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[8px] text-white sm:text-[9px]"
+                      style={{ backgroundColor: brandingPreviewColor }}
+                    >
+                      <span className="truncate">Testro Lab · Mock Test 05</span>
+                      <span className="shrink-0">01:24:10</span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-10 gap-1">
+                      {Array.from({ length: 10 }, (_, index) => (
+                        <span
+                          key={index + 1}
+                          className={`flex h-5 items-center justify-center rounded text-[7px] font-medium sm:text-[8px] ${
+                            index < 6 ? "text-white" : "bg-[#f0f3f6] text-[#64748b]"
+                          }`}
+                          style={index < 6 ? { backgroundColor: brandingPreviewColor } : undefined}
+                        >
+                          {index + 1}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-[12px] text-[#718096]">Try a theme:</span>
+              {[
+                { name: "Testro Navy", color: "#324158" },
+                { name: "Emerald", color: "#21785b" },
+                { name: "Maroon", color: "#82384b" },
+                { name: "Royal Blue", color: "#2856a3" },
+              ].map((theme) => {
+                const isSelected = brandingPreviewColor === theme.color
+                return (
+                  <button
+                    key={theme.name}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setBrandingPreviewColor(theme.color)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] transition-colors ${
+                      isSelected
+                        ? "border-[#64748b] bg-white text-[#324158]"
+                        : "border-[#e1e6ec] bg-transparent text-[#52647a] hover:bg-white"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: theme.color }}
+                    />
+                    {theme.name}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Aspirant Management
+            </p>
+            <h2 className="mt-3 max-w-[570px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Manage Your Candidates.
+              <br className="hidden sm:block" /> Track Every Detail.
+            </h2>
+            <p className="mt-3 max-w-[570px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Registration, fees, attempts and results for every aspirant — in one dashboard.
+            </p>
+
+            <ul className="mt-5 space-y-2.5">
+              {[
+                "Candidate Registration and Management",
+                "Bulk Candidate Upload through Excel",
+                "Candidate Profile Management",
+                "Fee Collection and Pending Fee Tracking",
+                "Exam Attempt History",
+                "Individual Performance Tracking",
+                "Candidate-wise Results and Reports",
+              ].map((feature) => (
+                <li key={feature} className="flex items-start gap-2.5 text-[12px] leading-relaxed text-[#324158] sm:text-[13px]">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#52647a]" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.1)]">
+            <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">Aspirants</span>
+            </div>
+
+            <div className="p-3 sm:p-4">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
+                {[
+                  { label: "Total Aspirants", value: "318" },
+                  { label: "Active", value: "296" },
+                  { label: "Fees Collected", value: "₹4.2L" },
+                  { label: "Pending Fees", value: "₹38,500" },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-xl border border-[#e1e6ec] bg-white px-2.5 py-2 sm:px-3">
+                    <p className="text-[8px] text-[#718096] sm:text-[9px]">{stat.label}</p>
+                    <p className="mt-0.5 text-[12px] font-bold text-[#182b43] sm:text-[15px]">{stat.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <div className="min-w-[140px] flex-1 rounded-lg border border-[#e1e6ec] px-2.5 py-2 text-[9px] text-[#98a3b1] sm:text-[10px]">
+                  Search aspirants...
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-lg border border-[#e1e6ec] px-2 py-2 text-[8px] text-[#52647a] sm:px-2.5 sm:text-[9px]">
+                  <Upload className="h-3 w-3" />
+                  Import Excel
+                </span>
+                <span className="rounded-lg bg-[#324158] px-2.5 py-2 text-[8px] font-semibold text-white sm:px-3 sm:text-[9px]">
+                  Add Aspirant
+                </span>
+              </div>
+
+              <div className="mt-3 overflow-x-auto">
+                <div className="min-w-[510px] text-[9px] sm:text-[10px]">
+                  <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_60px_46px_minmax(90px,0.9fr)] border-b border-[#e8edf2] px-1 pb-2 font-medium text-[#718096]">
+                    <span>Name</span>
+                    <span>Batch</span>
+                    <span>Attempts</span>
+                    <span>Avg.</span>
+                    <span>Fee status</span>
+                  </div>
+                  {[
+                    { name: "Aarav Sharma", batch: "JEE Batch A", attempts: "6", average: "78%", status: "Paid", kind: "paid" },
+                    { name: "Priya Patil", batch: "NEET Batch B", attempts: "9", average: "84%", status: "Paid", kind: "paid" },
+                    { name: "Rohan Desai", batch: "MPSC Prelims", attempts: "4", average: "61%", status: "Pending ₹2,500", kind: "pending" },
+                    { name: "Sneha Kulkarni", batch: "JEE Batch A", attempts: "7", average: "72%", status: "Partial", kind: "partial" },
+                  ].map((candidate) => (
+                    <div
+                      key={candidate.name}
+                      className="grid min-h-[33px] grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_60px_46px_minmax(90px,0.9fr)] items-center border-b border-[#e8edf2] px-1 text-[#324158]"
+                    >
+                      <span className="font-medium">{candidate.name}</span>
+                      <span>{candidate.batch}</span>
+                      <span>{candidate.attempts}</span>
+                      <span>{candidate.average}</span>
+                      <span>
+                        <span
+                          className={`rounded-full px-2 py-1 text-[8px] ${
+                            candidate.kind === "paid"
+                              ? "bg-[#eaf5ef] text-[#478466]"
+                              : candidate.kind === "pending"
+                                ? "bg-[#fff0ef] text-[#c74f48]"
+                                : "bg-[#fff4e5] text-[#9a6a22]"
+                          }`}
+                        >
+                          {candidate.status}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10">
+          <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.1)]">
+            <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">Exam Session Monitoring</span>
+            </div>
+
+            <div className="grid gap-3 p-3 sm:grid-cols-[1fr_1fr] sm:p-4">
+              <div className="relative flex min-h-[170px] flex-col justify-between rounded-xl bg-[#324158] p-3 text-white">
+                <div className="flex items-center gap-1.5 text-[9px] font-medium">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#35b779]" />
+                  Camera connected
+                </div>
+                <div className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-dashed border-[#35b779] text-[#dce4ec]">
+                  <ScanFace className="h-6 w-6" />
+                </div>
+                <span className="text-[9px] text-[#dce4ec]">Face positioned correctly</span>
+              </div>
+
+              <div className="space-y-2">
+                <p className="truncate text-[10px] font-semibold text-[#182b43]">
+                  JEE Mock Test 08 · Aarav Sharma
+                </p>
+                {[
+                  { icon: CheckCircle2, label: "Session", status: "Active" },
+                  { icon: ScanFace, label: "Camera", status: "Connected" },
+                  { icon: Maximize2, label: "Fullscreen", status: "Enforced" },
+                  { icon: CheckCircle2, label: "Candidate", status: "Present" },
+                ].map(({ icon: Icon, label, status }) => (
+                  <div
+                    key={label}
+                    className="flex min-h-[33px] items-center justify-between gap-2 rounded-lg border border-[#e1e6ec] px-2"
+                  >
+                    <span className="flex items-center gap-1.5 text-[10px] text-[#324158]">
+                      <Icon className="h-3.5 w-3.5 text-[#64748b]" />
+                      {label}
+                    </span>
+                    <span className="rounded-full bg-[#eaf5ef] px-2 py-1 text-[9px] font-medium text-[#478466]">
+                      {status}
+                    </span>
+                  </div>
+                ))}
+
+                <div className="rounded-lg bg-[#f5f7f9] px-2.5 py-2">
+                  <p className="text-[9px] font-medium text-[#324158]">Security events</p>
+                  <p className="mt-1 text-[8px] leading-relaxed text-[#64748b]">
+                    10:42 · Tab switch detected — warning 1/3
+                    <br />
+                    10:15 · Fullscreen resumed
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Examination Security
+            </p>
+            <h2 className="mt-3 max-w-[590px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              A More Controlled Examination
+              <br className="hidden sm:block" /> Environment.
+            </h2>
+            <p className="mt-3 max-w-[590px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Security settings can be configured per examination, depending on its requirements.
+            </p>
+
+            <ul className="mt-5 space-y-2.5">
+              {[
+                "Face Detection Monitoring",
+                "Tab-Switch Detection / Prevention",
+                "Fullscreen Enforcement",
+                "Configurable Examination Security",
+                "Exam Session Monitoring",
+              ].map((feature) => (
+                <li key={feature} className="flex items-start gap-2.5 text-[12px] leading-relaxed text-[#324158] sm:text-[13px]">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#52647a]" />
+                  <span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Coding Assessments
+            </p>
+            <h2 className="mt-3 max-w-[570px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[34px] lg:text-[32px]">
+              Assess Technical Skills Beyond
+              <br className="hidden sm:block" /> MCQs.
+            </h2>
+            <p className="mt-3 max-w-[570px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Evaluate programming knowledge through dedicated coding question formats and technical assessments.
+            </p>
+
+            <div className="mt-6 rounded-[14px] border border-[#e1e6ec] bg-white px-4 py-4">
+              <p className="text-[12px] font-semibold text-[#182b43] sm:text-[13px]">Available now</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-[#718096] sm:text-[13px]">
+                Coding question format with problem statement, language selection, sample input/output and code submission.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.1)]">
+            <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">
+                Coding Assessment · Question 3 of 5
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-2">
+              <div className="p-3.5 sm:p-4">
+                <h3 className="text-[11px] font-semibold text-[#182b43] sm:text-[12px]">
+                  Reverse Words in a String
+                </h3>
+                <p className="mt-2 text-[10px] leading-relaxed text-[#64748b] sm:text-[11px]">
+                  Given a string s, return the words in reverse order separated by a single space.
+                </p>
+                <div className="mt-3 rounded-xl bg-[#f5f7f9] px-2.5 py-2.5 font-mono text-[9px] leading-relaxed text-[#324158]">
+                  <p>Input: &quot;exam ready are you&quot;</p>
+                  <p>Output: &quot;you are ready exam&quot;</p>
+                </div>
+              </div>
+
+              <div className="min-w-0 bg-[#303e53] p-3.5 text-white sm:p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[9px] text-white/90">
+                    Python 3 <span aria-hidden="true">⌄</span>
+                  </span>
+                  <span className="rounded-md bg-white px-2.5 py-1 text-[9px] font-medium text-[#324158]">
+                    Submit Code
+                  </span>
+                </div>
+                <div className="mt-3 space-y-1 font-mono text-[9px] leading-[1.8] text-[#f1f5f9] sm:text-[10px]">
+                  {[
+                    { number: "1", code: "def reverse_words(s):", indent: false },
+                    { number: "2", code: "words = s.split()", indent: true },
+                    { number: "3", code: 'return " ".join(words[::-1])', indent: true },
+                    { number: "4", code: "", indent: false },
+                    { number: "5", code: "print(reverse_words(input()))", indent: false },
+                  ].map((line) => (
+                    <div key={line.number} className="grid grid-cols-[12px_minmax(0,1fr)] gap-1">
+                      <span className="text-white/45">{line.number}</span>
+                      <code className={line.indent ? "pl-2" : ""}>{line.code}</code>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
+          <div className="mx-auto max-w-[760px] text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Results &amp; Analytics
+            </p>
+            <h2 className="mt-3 text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Every Result. Every Candidate. Every
+              <br className="hidden sm:block" /> Insight.
+            </h2>
+          </div>
+
+          <div className="mt-9 grid items-stretch gap-4 sm:mt-11 lg:grid-cols-[1.6fr_1fr] lg:gap-5">
+            <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.08)]">
+              <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">Results &amp; Analytics</span>
+              </div>
+
+              <div className="p-3 sm:p-4">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5 sm:gap-2">
+                  {[
+                    { label: "Total Attempts", value: "152" },
+                    { label: "Passed / Failed", value: "128 / 24" },
+                    { label: "Average Score", value: "64.2%" },
+                    { label: "Highest Score", value: "96%" },
+                    { label: "Accuracy", value: "72%" },
+                  ].map((stat) => (
+                    <div key={stat.label} className="rounded-xl border border-[#e1e6ec] px-2.5 py-2.5 sm:px-3">
+                      <p className="text-[8px] text-[#718096] sm:text-[9px]">{stat.label}</p>
+                      <p className="mt-1 text-[13px] font-bold text-[#182b43] sm:text-[15px]">{stat.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-[#e1e6ec] p-2.5 sm:p-3">
+                    <h3 className="text-[9px] font-medium text-[#324158] sm:text-[10px]">
+                      Correct / Incorrect / Skipped
+                    </h3>
+                    <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-[#edf0f3]">
+                      <span className="bg-[#35a06a]" style={{ width: "64%" }} />
+                      <span className="bg-[#e47777]" style={{ width: "22%" }} />
+                      <span className="bg-[#cfd4d9]" style={{ width: "14%" }} />
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[8px] text-[#718096]">
+                      <span>64% correct</span>
+                      <span>22% incorrect</span>
+                      <span>14% skipped</span>
+                    </div>
+
+                    <h3 className="mt-4 text-[9px] font-medium text-[#324158] sm:text-[10px]">
+                      Section-wise Performance
+                    </h3>
+                    <div className="mt-2 flex h-[76px] items-end justify-around border-b border-[#e8edf2] bg-[linear-gradient(to_bottom,transparent_32%,#edf1f5_33%,transparent_34%,transparent_65%,#edf1f5_66%,transparent_67%)] pb-1 text-[8px] text-[#718096]">
+                      <span>Phy</span>
+                      <span>Chem</span>
+                      <span>Math</span>
+                      <span>Bio</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#e1e6ec] p-2.5 sm:p-3">
+                    <h3 className="text-[9px] font-medium text-[#324158] sm:text-[10px]">
+                      Question-wise Analysis
+                    </h3>
+                    <div className="mt-2 grid grid-cols-10 gap-1">
+                      {Array.from({ length: 40 }, (_, index) => {
+                        const questionNumber = index + 1
+                        const incorrectQuestions = [2, 9, 12, 19, 22, 29, 32, 39]
+                        const skippedQuestions = [5, 8, 15, 18, 25, 28, 35, 38]
+                        const resultClass = incorrectQuestions.includes(questionNumber)
+                          ? "bg-[#f7dada] text-[#9b4444]"
+                          : skippedQuestions.includes(questionNumber)
+                            ? "bg-[#eef2f6] text-[#64748b]"
+                            : "bg-[#d7eee4] text-[#39765b]"
+
+                        return (
+                          <span
+                            key={questionNumber}
+                            className={`flex aspect-square items-center justify-center rounded text-[7px] font-medium ${resultClass}`}
+                          >
+                            {questionNumber}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.08)]">
+              <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+                <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">Candidate Report</span>
+              </div>
+
+              <div className="p-3.5 sm:p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-[11px] font-semibold text-[#182b43] sm:text-[12px]">Priya Patil</h3>
+                    <p className="mt-0.5 text-[8px] text-[#718096] sm:text-[9px]">
+                      NEET Full Mock 04 · 24 Nov 2026
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#eaf5ef] px-2.5 py-1 text-[8px] font-medium text-[#478466] sm:text-[9px]">
+                    Passed
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-3 gap-1.5 sm:gap-2">
+                  {[
+                    { label: "Score", value: "586/720" },
+                    { label: "Time Taken", value: "2h 41m" },
+                    { label: "Solved / Total", value: "168/180" },
+                  ].map((stat) => (
+                    <div key={stat.label} className="rounded-xl border border-[#e1e6ec] px-2.5 py-2.5 sm:px-3">
+                      <p className="text-[8px] text-[#718096] sm:text-[9px]">{stat.label}</p>
+                      <p className="mt-1 text-[12px] font-bold text-[#182b43] sm:text-[15px]">{stat.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-3">
+                  <p className="text-[9px] font-medium text-[#324158] sm:text-[10px]">Performance summary</p>
+                  <p className="mt-1 text-[9px] leading-relaxed text-[#718096] sm:text-[10px]">
+                    Strong in Biology; Physics numericals need revision. Accuracy 81%.
+                  </p>
+                </div>
+
+                <div className="mt-3 space-y-2.5">
+                  {[
+                    { subject: "Biology", score: "88%", progress: "88%" },
+                    { subject: "Chemistry", score: "76%", progress: "76%" },
+                    { subject: "Physics", score: "63%", progress: "63%" },
+                  ].map((subject) => (
+                    <div key={subject.subject}>
+                      <div className="flex items-center justify-between text-[9px] text-[#52647a]">
+                        <span>{subject.subject}</span>
+                        <span>{subject.score}</span>
+                      </div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf0f3]">
+                        <div className="h-full rounded-full bg-[#324158]" style={{ width: subject.progress }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-7 flex justify-center">
+            <span className="inline-flex items-center gap-2 rounded-lg bg-[#324158] px-5 py-3 text-[12px] font-semibold text-white">
+              See How Results Work
+              <ArrowRight className="h-4 w-4" />
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] gap-8 px-5 sm:px-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Why Testro Lab
+            </p>
+            <h2 className="mt-3 max-w-[430px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Everything Connected.
+              <br /> Nothing Complicated.
+            </h2>
+            <p className="mt-4 max-w-[470px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Testro Lab is built by Progrentures Solution Pvt. Ltd. to replace scattered spreadsheets, paper workflows and disconnected tools with one examination platform.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 border-l border-t border-[#e1e6ec] sm:grid-cols-2">
             {[
-              ["01", "JEE / CET / NEET Organizations", "Create chapter-wise practice tests, subject assessments and full-length competitive examination simulations."],
-              ["02", "Schools", "Conduct regular academic assessments, unit tests and structured aspirant evaluations."],
-              ["03", "Colleges & Universities", "Manage technical assessments, aptitude tests, coding examinations and internal evaluations."],
-              ["04", "Training & Assessment Organizations", "Evaluate knowledge, technical capabilities and candidate performance through structured online assessments."],
-            ].map(([number, title, description], index) => (
-              <ScrollReveal key={title} direction="up" delay={index * 70}>
-                <article className="relative min-h-[260px] sm:min-h-[245px] overflow-hidden rounded-xl border border-[#dce3e9] bg-white p-5 shadow-[0_8px_24px_rgba(47,64,87,0.04)]">
-                  <span className="absolute left-5 top-0 h-px w-3 bg-[#8da0b3]" />
-                  <div className="pr-0 pb-36 sm:pb-0 sm:pr-[46%] h-full">
-                    <p className="text-[10px] font-bold tracking-[0.14em] text-[#899aaa]">{number}</p>
-                    <h3 className="mt-3 sm:mt-4 text-[16px] sm:text-[18px] font-medium leading-tight text-[#324158]">{title}</h3>
-                    <p className="mt-2 sm:mt-3 text-[12px] sm:text-[13px] leading-relaxed text-[#718096]">{description}</p>
-                    <span className="absolute bottom-5 left-5 text-[11px] font-semibold text-[#526982]">Learn more　→</span>
-                  </div>
-                  <div className="absolute bottom-2 right-2 sm:top-2 w-[88%] sm:w-[43%] h-[125px] sm:h-auto rounded-lg border border-[#dce3e9] bg-[#f3f6f8] p-3 overflow-hidden">
-                    {index === 0 && <><div className="mb-3 h-3 w-24 rounded bg-[#304058]" /><div className="space-y-2">{["Electrostatics", "Current electricity"].map((item) => <div key={item} className="rounded border border-[#dce3e9] bg-white p-2 text-[8px] text-[#718096]">□ {item}</div>)}</div></>}
-                    {index === 1 && <><div className="mb-4 h-3 w-20 rounded bg-[#304058]" /><p className="text-[9px] font-semibold text-[#324158]">Which organelle is known as the powerhouse of the cell?</p><div className="mt-3 space-y-2">{["Nucleus", "Mitochondria", "Ribosome"].map((item) => <div key={item} className="rounded border border-[#cbd6df] bg-white p-2 text-[8px] text-[#718096]">{item}</div>)}</div></>}
-                    {index === 2 && <div className="h-full rounded bg-[#1d2b3d] p-3 font-mono text-[8px] leading-relaxed text-[#9ee493]"><p>1 function findResult(data) &#123;</p><p>2 const values = data.map</p><p>3 item.score();</p><p>4 return Math.max(...values)</p><p>5 &#125;</p></div>}
-                    {index === 3 && <><p className="text-2xl font-bold text-[#324158]">82%</p><p className="text-[8px] text-[#899aaa]">Average score</p><div className="mt-8 flex h-16 items-end gap-1">{[35, 55, 42, 68, 52, 78, 60].map((height, bar) => <span key={bar} className="flex-1 bg-[#718198]" style={{ height: `${height}%` }} />)}</div><p className="mt-2 text-[8px] text-[#899aaa]">Completed　　　　　　 124 candidates</p></>}
-                  </div>
-                </article>
-              </ScrollReveal>
+              {
+                title: "Centralized Examination Management",
+                description: "Exams, questions, candidates and results in one dashboard.",
+              },
+              {
+                title: "AI-Assisted Question Creation",
+                description: "Draft questions from topics and material, then review.",
+              },
+              {
+                title: "Flexible Question Formats",
+                description: "Ten formats including case study, coding and diagram questions.",
+              },
+              {
+                title: "Competitive Exam Workflows",
+                description: "Blueprints for JEE, NEET, MHT-CET and more.",
+              },
+              {
+                title: "Candidate Management",
+                description: "Profiles, access and status in one place.",
+              },
+              {
+                title: "Automated Objective Evaluation",
+                description: "Supported objective answers are scored instantly.",
+              },
+              {
+                title: "Detailed Performance Reports",
+                description: "Section and question-wise insight per candidate.",
+              },
+              {
+                title: "Organization-Level Management",
+                description: "Organization-based access for your institution.",
+              },
+            ].map((feature) => (
+              <div key={feature.title} className="border-b border-r border-[#e1e6ec] px-4 py-4 sm:px-5 sm:py-5">
+                <h3 className="text-[12px] font-semibold text-[#182b43] sm:text-[13px]">{feature.title}</h3>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[#718096] sm:text-[12px]">
+                  {feature.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+            Roadmap
+          </p>
+          <h2 className="mt-3 text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+            Continuously Evolving with Your Needs.
+          </h2>
+          <p className="mt-3 text-[13px] leading-relaxed text-[#718096] sm:text-[14px]">
+            The following are upcoming or in development and are not yet available.
+          </p>
+
+          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              "Enhanced Explanation-Based Question Workflows",
+              "Advanced Candidate Management",
+              "Additional Entrance Exam Categories",
+              "Team Creation & Collaboration",
+              "Dedicated MPSC / UPSC Workflows",
+              "Enhanced Examination Security Controls",
+              "Application-Based Access",
+            ].map((item) => (
+              <article
+                key={item}
+                className="min-h-[96px] rounded-xl border border-dashed border-[#d6dee7] bg-white px-4 py-4"
+              >
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#f0f3f6] px-2 py-1 text-[9px] text-[#718096]">
+                  <Clock className="h-3 w-3" />
+                  In development
+                </span>
+                <h3 className="mt-3 text-[12px] font-medium leading-relaxed text-[#182b43] sm:text-[13px]">
+                  {item}
+                </h3>
+              </article>
             ))}
           </div>
         </div>
@@ -2562,204 +3030,354 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ─── 12. Institutional CTA Section ─── */}
-      <section id="institutes" className="relative overflow-hidden border-t border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-60"
-          style={{
-            backgroundImage: "linear-gradient(#e9eef3 1px, transparent 1px), linear-gradient(90deg, #e9eef3 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-          }}
-        />
-        <div className="relative mx-auto grid max-w-[1140px] items-center gap-10 px-6 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-14">
-          <ScrollReveal direction="up">
-            <span className="text-[12px] font-bold uppercase tracking-[0.16em] text-[#64748b]">
-              Start Your Transformation
-            </span>
-            <h2 className="mt-5 text-3xl sm:text-5xl lg:text-[50px] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#324158]">
-              Ready to Transform the Way
-              <br />
-              You Conduct Examinations?
-            </h2>
-            <p className="mt-6 max-w-[500px] text-[15px] leading-relaxed text-[#64748b] sm:text-base">
-              Experience a smarter, more secure and efficient examination management platform built for modern educational organizations.
+      <section className="bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] gap-8 px-5 sm:px-8 lg:grid-cols-[0.7fr_1.3fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              FAQ
             </p>
-          </ScrollReveal>
+            <h2 className="mt-3 max-w-[390px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              Frequently Asked
+              <br /> Questions.
+            </h2>
+          </div>
 
-          {/* 3D Dashboard Mockup Card */}
-          <ScrollReveal direction="up" delay={150} className="relative flex items-center justify-center py-4">
-            <div className="relative w-full max-w-[390px] -rotate-[3.5deg] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_25px_50px_-12px_rgba(15,23,42,0.18),0_0_0_1px_rgba(226,232,240,0.9)] transition-transform duration-300 hover:rotate-0">
-              <div className="flex min-h-[225px]">
-                {/* Mini Sidebar */}
-                <aside className="w-[72px] shrink-0 bg-[#0f172a] px-2.5 py-3 text-slate-300 border-r border-slate-800">
-                  <div className="rounded-sm bg-white p-1">
-                    <Image
-                      src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
-                      alt="Progrentures TestroLab"
-                      width={240}
-                      height={76}
-                      className="h-auto w-full object-contain object-left"
+          <div className="overflow-hidden rounded-[16px] border border-[#e1e6ec] bg-white">
+            {[
+              {
+                question: "What is Testro Lab?",
+                answer: "An online examination and assessment management platform to create exams, generate questions with AI, conduct assessments and analyse results.",
+              },
+              {
+                question: "Who can use Testro Lab?",
+                answer: "Coaching institutes, schools, colleges, universities and organizations that conduct training, recruitment or other assessments.",
+              },
+              {
+                question: "Can I create my own examinations?",
+                answer: "Yes. Create examinations for your chosen category, configure subjects, question formats, marks, duration and schedule.",
+              },
+              {
+                question: "Does Testro Lab support AI question generation?",
+                answer: "Yes. Generate draft questions from topics or learning material, then review and edit them before adding them to an exam.",
+              },
+              {
+                question: "Which question formats are supported?",
+                answer: "MCQ single and multiple correct, Assertion & Reason, True / False, Fill in the Blanks, Short and Long Answer, Case Study / Passage-based, Diagram / Visual and Coding / Programming questions.",
+              },
+              {
+                question: "Can I conduct JEE, NEET and MHT-CET mock tests?",
+                answer: "Yes. Create practice exams and mock tests for JEE, NEET, MHT-CET and similar entrance examinations.",
+              },
+              {
+                question: "Can I create other competitive exam tests?",
+                answer: "Yes. Create exams for categories such as UPSC, MPSC, SSC, Banking, Defence and Law, or enter a custom exam name when needed.",
+              },
+              {
+                question: "Does the platform generate results automatically?",
+                answer: "Supported objective question types can be evaluated automatically. Subjective responses can be reviewed and evaluated as configured.",
+              },
+              {
+                question: "Can I manage candidates from one dashboard?",
+                answer: "Yes. Manage candidate registrations, profiles, statuses, fees, attempts and results from one dashboard.",
+              },
+              {
+                question: "Is a product demo available?",
+                answer: "Yes. Use Schedule Demo to contact our team and request a product walkthrough.",
+              },
+              {
+                question: "Are custom packages available?",
+                answer: "Yes. Custom packages are available for organizations with specific exam volumes, candidate capacity or other requirements.",
+              },
+            ].map((faq, index) => {
+              const isOpen = openFaqIndex === index
+              const questionId = `faq-question-${index}`
+              const answerId = `faq-answer-${index}`
+
+              return (
+                <div key={faq.question} className="border-b border-[#e1e6ec] last:border-b-0">
+                  <button
+                    id={questionId}
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={answerId}
+                    onClick={() => setOpenFaqIndex((current) => (current === index ? null : index))}
+                    className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left sm:px-5"
+                  >
+                    <span className="text-[12px] font-semibold text-[#182b43] sm:text-[13px]">
+                      {faq.question}
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-[#64748b] transition-transform ${isOpen ? "rotate-180" : ""}`}
                     />
+                  </button>
+                  <div
+                    id={answerId}
+                    role="region"
+                    aria-labelledby={questionId}
+                    hidden={!isOpen}
+                    className="px-4 pb-4 text-[11px] leading-relaxed text-[#718096] sm:px-5 sm:text-[12px]"
+                  >
+                    {faq.answer}
                   </div>
-                  <div className="mt-4 space-y-1.5 text-[6.5px]">
-                    <span className="block rounded bg-[#445872] px-1.5 py-1 font-bold text-white">Dashboard</span>
-                    <span className="block px-1.5 py-0.5 text-slate-300 font-medium hover:text-white">Exams</span>
-                    <span className="block px-1.5 py-0.5 text-slate-300 font-medium hover:text-white">Questions</span>
-                    <span className="block px-1.5 py-0.5 text-slate-300 font-medium hover:text-white">Aspirants</span>
-                    <span className="block px-1.5 py-0.5 text-slate-300 font-medium hover:text-white">Analytics</span>
-                  </div>
-                </aside>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
 
-                {/* Mini Content Area */}
-                <div className="flex-1 bg-[#f8fafc] p-3 text-[#324158]">
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-2 text-[7px] text-slate-600">
-                    <b className="font-extrabold text-[#324158]">Dashboard</b>
-                    <span className="font-medium text-[#324158]">Good morning, Admin</span>
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#324158]" />
-                  </div>
+      <section className="bg-white py-16 sm:py-20 lg:py-24">
+        <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
+              Product Demo
+            </p>
+            <h2 className="mt-3 max-w-[540px] text-[29px] font-bold leading-[1.12] tracking-[-0.035em] text-[#182b43] sm:text-[36px]">
+              See Testro Lab in Action.
+            </h2>
+            <p className="mt-3 max-w-[560px] text-[14px] leading-relaxed text-[#718096] sm:text-[15px]">
+              Explore how Testro Lab helps organizations create examinations, manage candidates, conduct assessments and analyse results.
+            </p>
 
-                  {/* Metric Tiles */}
-                  <div className="mt-2.5 grid grid-cols-4 gap-1.5">
-                    {["248", "12", "4,826", "1,842"].map((val) => (
-                      <span key={val} className="rounded border border-slate-200 bg-white p-1.5 text-center text-[9px] font-black text-[#324158] shadow-2xs">
-                        {val}
-                      </span>
-                    ))}
-                  </div>
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDemoNoticeOpen(true)}
+                className="rounded-lg bg-[#324158] px-4 py-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#243246]"
+              >
+                Watch Product Demo
+              </button>
+              <button
+                type="button"
+                onClick={() => window.open("https://wa.me/919309470958", "_blank")}
+                className="rounded-lg border border-[#dce3e9] bg-white px-4 py-3 text-[12px] font-semibold text-[#324158] transition-colors hover:bg-[#f8fafc]"
+              >
+                Schedule a Personal Demo
+              </button>
+            </div>
+            {demoNoticeOpen && (
+              <p role="status" className="mt-3 text-[12px] text-[#64748b]">
+                Product walkthrough video coming soon. Schedule a personal demo to see Testro Lab in action.
+              </p>
+            )}
+          </div>
 
-                  {/* 2-Col Widgets */}
-                  <div className="mt-2.5 grid grid-cols-[1.4fr_1fr] gap-2">
-                    {/* Left: Recent Contributions / Exams */}
-                    <div className="rounded border border-slate-200 bg-white p-2 shadow-2xs">
-                      <span className="block text-[6.5px] font-bold text-[#324158]">Recent examinations</span>
-                      <div className="mt-2 space-y-1.5">
-                        <span className="block h-1 w-full rounded-full bg-[#324158]/70" />
-                        <span className="block h-1 w-[80%] rounded-full bg-[#324158]/40" />
-                        <span className="block h-1 w-[60%] rounded-full bg-slate-300" />
+          <div className="relative overflow-hidden rounded-[14px] border border-[#e1e6ec] bg-white shadow-[0_12px_30px_rgba(47,64,87,0.12)]">
+            <div className="flex h-[38px] items-center gap-2 border-b border-[#e8edf2] bg-[#f5f7f9] px-4">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#dfe4e9]" />
+              <span className="ml-3 text-[10px] text-[#64748b] sm:text-[11px]">
+                app.testrolab.com / dashboard
+              </span>
+            </div>
+
+            <div className="grid min-h-[300px] grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[132px_minmax(0,1fr)]">
+              <aside className="bg-[#324158] px-2 py-3 text-white sm:px-3">
+                <p className="border-b border-white/10 pb-3 text-center text-[8px] font-bold tracking-[0.08em] sm:text-[9px]">
+                  TESTRO LAB
+                </p>
+                <div className="mt-3 space-y-1 text-[8px] sm:text-[9px]">
+                  {["Dashboard", "Exams", "Entrance Studio", "Questions", "Candidates", "Results", "Settings"].map(
+                    (item, index) => (
+                      <div
+                        key={item}
+                        className={`rounded px-1.5 py-1.5 ${index === 0 ? "bg-white/15 font-semibold text-white" : "text-white/75"}`}
+                      >
+                        {item}
                       </div>
-                    </div>
+                    )
+                  )}
+                </div>
+              </aside>
 
-                    {/* Right: Circular Progress Ring */}
-                    <div className="flex flex-col items-center justify-center rounded border border-slate-200 bg-white p-2 shadow-2xs">
-                      <span className="text-[6.5px] font-bold text-[#324158]">Result overview</span>
-                      <div className="relative mt-1 flex h-10 w-10 items-center justify-center rounded-full border-[3.5px] border-slate-200 border-t-[#324158] border-r-[#324158] text-[8px] font-black text-[#324158]">
+              <div className="min-w-0 bg-[#f7f8fa] p-2.5 text-[#324158] sm:p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[8px] text-[#718096] sm:text-[9px]">Dashboard</p>
+                    <p className="mt-0.5 text-[10px] font-bold text-[#182b43] sm:text-[12px]">Good morning, Admin</p>
+                  </div>
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#324158] text-[7px] font-semibold text-white">
+                    AS
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
+                  {[
+                    { label: "Total Exams", value: "248" },
+                    { label: "Active Exams", value: "12" },
+                    { label: "Total Questions", value: "4,826" },
+                    { label: "Total Candidates", value: "1,842" },
+                  ].map((stat) => (
+                    <div key={stat.label} className="rounded-lg border border-[#e1e6ec] bg-white px-2 py-2">
+                      <p className="truncate text-[7px] text-[#718096] sm:text-[8px]">{stat.label}</p>
+                      <p className="mt-1 text-[11px] font-bold sm:text-[13px]">{stat.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-2 grid gap-2 sm:grid-cols-[1.3fr_0.9fr]">
+                  <div className="rounded-lg border border-[#e1e6ec] bg-white p-2">
+                    <p className="text-[8px] font-semibold sm:text-[9px]">Recent examinations</p>
+                    <div className="mt-1.5 space-y-1.5 text-[7px] sm:text-[8px]">
+                      {[
+                        { name: "JEE Mock Test 08", status: "Live" },
+                        { name: "Biology: Human Physiology", status: "Scheduled" },
+                        { name: "MHT-CET Practice Set", status: "Completed" },
+                        { name: "Aptitude Assessment · Batch B", status: "Draft" },
+                      ].map((exam) => (
+                        <div key={exam.name} className="flex items-center justify-between gap-1">
+                          <span className="truncate">{exam.name}</span>
+                          <span className="shrink-0 rounded-full bg-[#eef2f6] px-1.5 py-0.5 text-[#64748b]">
+                            {exam.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#e1e6ec] bg-white p-2">
+                    <p className="text-[8px] font-semibold sm:text-[9px]">Results Overview</p>
+                    <div className="mt-2 flex items-center justify-center gap-2">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full border-[4px] border-[#dbe2e9] border-t-[#324158] text-[9px] font-bold">
                         84%
                       </div>
+                      <div className="text-[7px] leading-relaxed text-[#718096] sm:text-[8px]">
+                        <p>● Passed 128</p>
+                        <p>● Needs review 24</p>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex h-5 items-end gap-1">
+                      {[45, 70, 52, 82, 61, 90, 72].map((height, index) => (
+                        <span
+                          key={index}
+                          className="flex-1 rounded-t bg-[#64748b]"
+                          style={{ height: `${height}%` }}
+                        />
+                      ))}
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </ScrollReveal>
+
+            <div className="absolute inset-0 bg-[#263449]/55 backdrop-blur-[1px]" />
+            <button
+              type="button"
+              aria-label="Watch product walkthrough"
+              onClick={() => setDemoNoticeOpen(true)}
+              className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-[#324158] shadow-lg transition-transform hover:scale-105"
+            >
+              <Play className="ml-1 h-6 w-6 fill-current" />
+            </button>
+            <p className="absolute bottom-3 left-4 text-[10px] font-medium text-white sm:text-[12px]">
+              Product walkthrough · Demo video coming soon
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* ─── Modern Deep Dark Footer ─── */}
-      <footer className="border-t border-[#182333] bg-[#0c1524] pt-16 pb-12 text-[#8c9bab]">
-        <div className="mx-auto max-w-[1140px] px-6 sm:px-8">
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1.1fr] lg:gap-10">
-            {/* Brand Column */}
-            <div className="col-span-2 sm:col-span-3 lg:col-span-1">
-              <div className="inline-flex rounded-lg bg-white px-2 py-1.5 shadow-sm">
-                <Image
-                  src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
-                  alt="Progrentures TestroLab"
-                  width={240}
-                  height={76}
-                  className="h-10 w-auto object-contain"
-                />
+      <section className="bg-[#324158] px-5 pb-16 pt-12 text-center sm:px-8 sm:pb-20 sm:pt-14">
+        <div className="mx-auto max-w-[760px]">
+          <h2 className="text-[26px] font-bold leading-[1.2] tracking-[-0.025em] text-white sm:text-[30px]">
+            Your Institution Deserves More Than Just an
+            <br className="hidden sm:block" /> Examination Portal.
+          </h2>
+          <p className="mt-4 text-[13px] leading-relaxed text-[#c2ccda] sm:text-[14px]">
+            Create, customize and manage your entire examination ecosystem with Testro Lab.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href="https://wa.me/919309470958"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg bg-white px-5 py-3 text-[12px] font-semibold text-[#324158] transition-colors hover:bg-[#eef2f6]"
+            >
+              Schedule a Demo
+            </a>
+            <Link
+              href="/institute/login"
+              className="rounded-lg border border-white/20 px-5 py-3 text-[12px] font-semibold text-white transition-colors hover:bg-white/10"
+            >
+              Get Started
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-white/10 bg-[#324158] pb-6 pt-12 text-[#c2ccda] sm:pt-14">
+        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-3 lg:grid-cols-[1.35fr_1fr_1.1fr_1fr_1.25fr] lg:gap-10">
+            <div className="col-span-2 sm:col-span-1">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[10px] font-bold text-[#324158]">
+                  TL
+                </span>
+                <div>
+                  <p className="text-[12px] font-bold tracking-[0.13em] text-white">TESTRO LAB</p>
+                  <p className="text-[9px] text-[#aebacc]">A Progrentures Product</p>
+                </div>
               </div>
-              <p className="mt-4 max-w-[240px] text-[12px] leading-relaxed text-[#8c9bab]">
-                An integrated AI-powered examination and assessment management platform by Progrentures Solution Pvt. Ltd.
+              <p className="mt-4 max-w-[190px] text-[12px] leading-relaxed text-[#c2ccda]">
+                One Platform for Every Assessment.
               </p>
             </div>
 
-            {/* Platform */}
             <div>
-              <h3 className="text-[12px] font-bold tracking-wider text-white">Platform</h3>
-              <div className="mt-4 space-y-2.5 text-[11px]">
-                <Link href="#features" className="block text-[#8c9bab] transition-colors hover:text-white">Features</Link>
-                <Link href="#workflow" className="block text-[#8c9bab] transition-colors hover:text-white">AI Question Generation</Link>
-                <Link href="#workflow" className="block text-[#8c9bab] transition-colors hover:text-white">Exam Management</Link>
-                <Link href="#coding" className="block text-[#8c9bab] transition-colors hover:text-white">Online Assessments</Link>
-                <Link href="#security" className="block text-[#8c9bab] transition-colors hover:text-white">Proctoring &amp; Security</Link>
-                <Link href="#analytics" className="block text-[#8c9bab] transition-colors hover:text-white">Analytics</Link>
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aebacc]">Platform</h3>
+              <div className="mt-4 space-y-2.5 text-[12px]">
+                <Link href="#platform" className="block transition-colors hover:text-white">Features</Link>
+                <Link href="#platform" className="block transition-colors hover:text-white">Exam Management</Link>
+                <Link href="#platform" className="block transition-colors hover:text-white">AI Question Generation</Link>
+                <Link href="#who-its-for" className="block transition-colors hover:text-white">Entrance Exams</Link>
+                <Link href="#platform" className="block transition-colors hover:text-white">Results &amp; Analytics</Link>
               </div>
             </div>
 
-            {/* Solutions */}
             <div>
-              <h3 className="text-[12px] font-bold tracking-wider text-white">Solutions</h3>
-              <div className="mt-4 space-y-2.5 text-[11px]">
-                <Link href="#exams" className="block text-[#8c9bab] transition-colors hover:text-white">Organizations</Link>
-                <Link href="#solutions" className="block text-[#8c9bab] transition-colors hover:text-white">Schools</Link>
-                <Link href="#solutions" className="block text-[#8c9bab] transition-colors hover:text-white">Colleges</Link>
-                <Link href="#exams" className="block text-[#8c9bab] transition-colors hover:text-white">JEE / CET / NEET</Link>
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aebacc]">Solutions</h3>
+              <div className="mt-4 space-y-2.5 text-[12px]">
+                <Link href="#who-its-for" className="block transition-colors hover:text-white">Coaching Institutes</Link>
+                <Link href="#who-its-for" className="block transition-colors hover:text-white">Schools</Link>
+                <Link href="#who-its-for" className="block transition-colors hover:text-white">Colleges &amp; Universities</Link>
+                <Link href="#who-its-for" className="block transition-colors hover:text-white">Training Organisations</Link>
               </div>
             </div>
 
-            {/* Company */}
             <div>
-              <h3 className="text-[12px] font-bold tracking-wider text-white">Company</h3>
-              <div className="mt-4 space-y-2.5 text-[11px]">
-                <Link href="#about" className="block text-[#8c9bab] transition-colors hover:text-white">About Us</Link>
-                <Link href="#pricing" className="block text-[#8c9bab] transition-colors hover:text-white">Pricing</Link>
-                <Link href="https://progrentures.com/#contact" target="_blank" className="block text-[#8c9bab] transition-colors hover:text-white">Contact</Link>
-                <button
-                  type="button"
-                  onClick={() => window.open("https://wa.me/919309470958", "_blank")}
-                  className="block text-[#8c9bab] transition-colors hover:text-white cursor-pointer"
-                >
-                  Schedule a Demo
-                </button>
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aebacc]">Company</h3>
+              <div className="mt-4 space-y-2.5 text-[12px]">
+                <a href="https://www.progrentures.com" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">About Us</a>
+                <a href="https://progrentures.com/#contact" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">Contact</a>
+                <Link href="#pricing" className="block transition-colors hover:text-white">Pricing</Link>
+                <a href="https://wa.me/919309470958" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">Schedule a Demo</a>
               </div>
             </div>
 
-            {/* Contact */}
             <div>
-              <h3 className="text-[12px] font-bold tracking-wider text-white">Contact</h3>
-              <div className="mt-4 space-y-3 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => window.open("https://wa.me/919309470958", "_blank")}
-                  className="flex items-center gap-2 text-[#8c9bab] transition-colors hover:text-white cursor-pointer"
-                >
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#8c9bab]" />
-                  <span>9309470958</span>
-                </button>
-                <a
-                  href="mailto:hello@progrentures.com"
-                  className="flex items-center gap-2 text-[#8c9bab] transition-colors hover:text-white"
-                >
-                  <Mail className="h-3.5 w-3.5 shrink-0 text-[#8c9bab]" />
+              <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aebacc]">Contact</h3>
+              <div className="mt-4 space-y-3 text-[12px]">
+                <a href="tel:+919309470958" className="flex items-center gap-2 transition-colors hover:text-white">
+                  <Phone className="h-3.5 w-3.5 shrink-0" />
+                  <span>+91 9309470958</span>
+                </a>
+                <a href="mailto:hello@progrentures.com" className="flex items-center gap-2 transition-colors hover:text-white">
+                  <Mail className="h-3.5 w-3.5 shrink-0" />
                   <span>hello@progrentures.com</span>
                 </a>
-                <a
-                  href="https://www.progrentures.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 text-[#8c9bab] transition-colors hover:text-white"
-                >
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-[#8c9bab]" />
+                <a href="https://www.progrentures.com" target="_blank" rel="noreferrer" className="flex items-center gap-2 transition-colors hover:text-white">
+                  <Globe className="h-3.5 w-3.5 shrink-0" />
                   <span>www.progrentures.com</span>
                 </a>
               </div>
             </div>
           </div>
 
-          {/* Divider Line */}
-          <div className="mt-14 border-t border-[#1a2638]" />
-
-          {/* Bottom Copyright & Legal Links */}
-          <div className="mt-6 flex flex-col items-center justify-between gap-3 text-[11px] text-[#6b7c93] sm:flex-row">
-            <p>© 2026 Progrentures Solution Pvt. Ltd. All rights reserved.</p>
-            <div className="flex items-center gap-6">
-              <a href="#" className="transition-colors hover:text-white">Privacy Policy</a>
-              <a href="#" className="transition-colors hover:text-white">Terms &amp; Conditions</a>
-            </div>
+          <div className="mt-10 border-t border-white/10 pt-5 text-center text-[11px] text-[#aebacc] sm:mt-12">
+            © 2026 Progrentures Solution Pvt. Ltd. All rights reserved.
           </div>
         </div>
       </footer>
+
     </div>
   )
 }

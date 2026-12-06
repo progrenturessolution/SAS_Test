@@ -737,7 +737,7 @@ function ResultsPageInner() {
               style={{ backgroundColor: themeColor }}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-sm font-bold text-white shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-sm font-bold shrink-0" style={{ color: themeColor }}>
                   {profileResult.studentName?.charAt(0).toUpperCase() || <User size={18} />}
                 </div>
                 <div className="min-w-0">
