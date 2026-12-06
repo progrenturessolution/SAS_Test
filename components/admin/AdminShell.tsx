@@ -64,7 +64,7 @@ export default function AdminShell({
             initialThemeColor={themeColor}
           />
         </div>
-        <main className="min-w-0 flex-1 overflow-y-auto print:overflow-visible print:h-auto print:p-0 print:m-0">
+        <main className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] print:overflow-visible print:h-auto print:p-0 print:m-0">
           {children}
         </main>
       </div>

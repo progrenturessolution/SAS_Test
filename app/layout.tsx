@@ -14,6 +14,11 @@ export const metadata: Metadata = {
   title: 'Progrentures - Online Assessment Platform',
   description: 'Ace your exams with smart online testing. Take practice tests, mock exams, and skill assessments anytime, anywhere.',
   generator: 'v0.app',
+  icons: {
+    icon: [{ url: '/favicon.png', type: 'image/png' }],
+    shortcut: '/favicon.png',
+    apple: '/apple-icon.png',
+  },
 }
 
 export default function RootLayout({

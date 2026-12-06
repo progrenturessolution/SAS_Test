@@ -736,11 +736,60 @@ function DepartmentalExamsStudioContent() {
   const estimatedBlueprintMarks = useMemo(
     () =>
       formatRows.reduce(
-        (sum, f) => (f.checked ? sum + Math.max(0, Number(f.count) || 0) * Math.max(1, Number(f.marks) || 1) : sum),
+        (sum, f) => (f.checked ? sum + Math.max(0, Number(f.count) || 0) * Math.max(0, Number(f.marks) || 0) : sum),
         0
       ),
     [formatRows]
   )
+
+  const expectedStep2TopicTotal = useMemo(() => {
+    if (validTopicRows.length > 0) return totalTopicQuestions
+    if (syllabusSummary.trim()) return Math.max(1, allRowsCountSum || 10)
+    return totalTopicQuestions
+  }, [validTopicRows.length, totalTopicQuestions, syllabusSummary, allRowsCountSum])
+
+  const step2ValidationErrors = useMemo(() => {
+    const errors: string[] = []
+    const hasTopicInput = validTopicRows.length > 0 || Boolean(syllabusSummary.trim())
+    if (!hasTopicInput) {
+      errors.push("Add at least one topic with a question count (or upload a syllabus PDF).")
+    }
+    if (expectedStep2TopicTotal <= 0) {
+      errors.push("Allocate at least 1 question across your topics.")
+    } else if (expectedStep2TopicTotal > 40) {
+      errors.push("Maximum 40 AI questions can be generated per batch across topics.")
+    }
+
+    const checkedFormats = formatRows.filter((f) => f.checked)
+    if (checkedFormats.length === 0) {
+      errors.push("Select at least one Question Format in Question Format Mix & Marks.")
+    }
+
+    if (expectedStep2TopicTotal > 0 && checkedFormats.length > 0 && activeFormatTotal !== expectedStep2TopicTotal) {
+      errors.push(
+        `Question count mismatch: Topics total is ${expectedStep2TopicTotal} question${expectedStep2TopicTotal === 1 ? "" : "s"}, but Question Format Mix total is ${activeFormatTotal}.`
+      )
+    }
+
+    if (checkedFormats.some((f) => (Number(f.count) || 0) > 0 && (Number(f.marks) || 0) < 1)) {
+      errors.push("Each active question format must have at least 1 mark per question.")
+    }
+
+    if (checkedFormats.length > 0 && activeFormatTotal > 0 && estimatedBlueprintMarks <= 0) {
+      errors.push("Total marks across selected formats must be greater than 0.")
+    }
+
+    return errors
+  }, [
+    validTopicRows.length,
+    syllabusSummary,
+    expectedStep2TopicTotal,
+    formatRows,
+    activeFormatTotal,
+    estimatedBlueprintMarks,
+  ])
+
+  const isStep2Valid = step2ValidationErrors.length === 0
 
   const totalQuestionMarks = useMemo(
     () => questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0),
@@ -783,9 +832,18 @@ function DepartmentalExamsStudioContent() {
       .filter(({ q }) => getFormatFilterKey(q) === activeQuestionFilter)
   }, [questions, activeQuestionFilter])
 
+  const resolvedSubject = useMemo(
+    () =>
+      subject.trim() ||
+      validTopicRows[0]?.topic ||
+      (pdfFileName ? pdfFileName.replace(/\.pdf$/i, "") : "") ||
+      category,
+    [subject, validTopicRows, pdfFileName, category]
+  )
+
   const printableQuestions = useMemo(
-    () => toPrintableQuestions(questions, subject.trim()),
-    [questions, subject]
+    () => toPrintableQuestions(questions, resolvedSubject),
+    [questions, resolvedSubject]
   )
 
   const handleSyllabusUpload = async (file: File | undefined) => {
@@ -877,13 +935,13 @@ function DepartmentalExamsStudioContent() {
   }
 
   const handleSyncFormatsToTopicTotal = () => {
-    if (totalTopicQuestions <= 0) {
+    if (expectedStep2TopicTotal <= 0) {
       toast.error("Enter at least one topic with a question count first.")
       return
     }
     setFormatCountsCustomized(false)
-    setFormatRows((prev) => syncFormatCountsToTotal(prev, totalTopicQuestions) as FormatRow[])
-    toast.success(`Balanced formats to match ${totalTopicQuestions} topic questions!`)
+    setFormatRows((prev) => syncFormatCountsToTotal(prev, expectedStep2TopicTotal) as FormatRow[])
+    toast.success(`Balanced formats to match ${expectedStep2TopicTotal} topic questions!`)
   }
 
   const handleStopGeneration = () => {
@@ -897,9 +955,8 @@ function DepartmentalExamsStudioContent() {
       toast.error(`Exam quota reached (${examCount}/${maxExams}). Contact College Admin.`)
       return
     }
-    if (!subject.trim()) {
-      toast.error("Please enter the Subject / Course name.")
-      setCurrentStep(1)
+    if (!isStep2Valid) {
+      toast.error(step2ValidationErrors[0] || "Fix Question & Marks configuration before generating.")
       return
     }
 
@@ -907,7 +964,7 @@ function DepartmentalExamsStudioContent() {
       validTopicRows.length > 0
         ? validTopicRows.map((r) => ({ topic: r.topic, count: r.count }))
         : syllabusSummary.trim()
-          ? [{ topic: `${subject.trim()} — Syllabus Assessment`, count: Math.max(1, allRowsCountSum || 10) }]
+          ? [{ topic: `${resolvedSubject} — Syllabus Assessment`, count: Math.max(1, allRowsCountSum || 10) }]
           : []
 
     if (effectiveTopics.length === 0) {
@@ -926,6 +983,12 @@ function DepartmentalExamsStudioContent() {
     }
     if (!formatRows.some((f) => f.checked)) {
       toast.error("Select at least one Question Format.")
+      return
+    }
+    if (activeFormatTotal !== totalRequested) {
+      toast.error(
+        `Question count mismatch: Topic total (${totalRequested}) must equal Question Format Mix total (${activeFormatTotal}).`
+      )
       return
     }
 
@@ -1003,7 +1066,7 @@ function DepartmentalExamsStudioContent() {
                   count: requestedCount,
                   marks: task.marks,
                   negativeMark: task.negativeMark,
-                  subject: subject.trim(),
+                  subject: resolvedSubject,
                   grade: semester,
                   difficulty,
                   syllabusSummary: syllabusSummary.trim() || undefined,
@@ -1098,11 +1161,6 @@ function DepartmentalExamsStudioContent() {
   }
 
   const handleOpenCodingStudio = (editIdx: number | null = null) => {
-    if (!subject.trim()) {
-      toast.error("Please enter the Subject / Course name first.")
-      setCurrentStep(1)
-      return
-    }
     setCurrentStep(3)
     setEditingCodingIndex(editIdx)
     setShowCodingModal(true)
@@ -1110,16 +1168,12 @@ function DepartmentalExamsStudioContent() {
 
   const handleStepNavigation = (targetStep: number) => {
     if (generating) return
-    if (targetStep > 1 && !subject.trim()) {
-      toast.error("Please enter the Subject / Course name first.")
-      return
-    }
     if (targetStep >= 4 && questions.length === 0) {
       toast.error("Generate or add at least 1 question before proceeding to Exam Details.")
       return
     }
-    if (targetStep === 4 && !title.trim() && subject.trim()) {
-      setTitle(`${subject.trim()} — ${category} (${semester})`)
+    if (targetStep === 4 && !title.trim()) {
+      setTitle(`${resolvedSubject} — ${category} (${semester})`)
     }
     if (targetStep >= 5 && !title.trim()) {
       toast.error("Exam Title is required before Settings.")
@@ -1138,10 +1192,11 @@ function DepartmentalExamsStudioContent() {
   }
 
   const handleSaveExam = async (status: "draft" | "active") => {
-    if (!title.trim() || !subject.trim()) {
-      toast.error("Exam Title and Subject are required.")
+    if (!title.trim()) {
+      toast.error("Exam Title is required.")
       return
     }
+    const finalSubject = subject.trim() || validTopicRows[0]?.topic || title.trim() || category
     if (questions.length === 0) {
       toast.error("Generate or add at least 1 question before saving.")
       return
@@ -1182,7 +1237,7 @@ function DepartmentalExamsStudioContent() {
         credentials: "include",
         body: JSON.stringify({
           title: title.trim(),
-          subject: subject.trim(),
+          subject: finalSubject,
           class: semester,
           examType: "DEPARTMENTAL",
           duration: Math.max(5, Number(duration) || 60),
@@ -1194,7 +1249,7 @@ function DepartmentalExamsStudioContent() {
           status,
           sections: [
             {
-              name: `${category} — ${subject.trim()}`,
+              name: `${category} — ${finalSubject}`,
               type: sectionType,
               questionRange: `1-${serializedQuestions.length}`,
               negativeMarking: negativeMarkingEnabled,
@@ -1465,7 +1520,7 @@ function DepartmentalExamsStudioContent() {
               Course Setup
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Choose an assessment category, enter course details, and optionally upload a syllabus.
+              Choose an assessment category and optionally upload a syllabus PDF.
             </p>
           </div>
 
@@ -1501,59 +1556,6 @@ function DepartmentalExamsStudioContent() {
                   </button>
                 )
               })}
-            </div>
-          </div>
-
-          <div className="border-t border-slate-100 pt-4 sm:pt-5">
-            <p className="mb-3 text-xs font-semibold text-slate-700">Course Information</p>
-            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
-              <div>
-                <label htmlFor="departmental-subject" className="mb-1.5 block font-semibold text-slate-700">
-                  Subject / Course Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  id="departmental-subject"
-                  type="text"
-                  placeholder="e.g. Data Structures & Algorithms"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="departmental-semester" className="mb-1.5 block font-semibold text-slate-700">
-                  Semester / Year
-                </label>
-                <select
-                  id="departmental-semester"
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
-                >
-                  {["Sem I", "Sem II", "Sem III", "Sem IV", "Sem V", "Sem VI", "Sem VII", "Sem VIII", "FY", "SY", "TY", "Final Year"].map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="departmental-difficulty" className="mb-1.5 block font-semibold text-slate-700">
-                  Difficulty Level
-                </label>
-                <select
-                  id="departmental-difficulty"
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
-                  className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 transition focus:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-800"
-                >
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard / End-Sem</option>
-                </select>
-              </div>
             </div>
           </div>
 
@@ -1598,19 +1600,18 @@ function DepartmentalExamsStudioContent() {
               <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200/80 font-semibold text-slate-800">
                 {category}
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80">
-                Course: <b className="text-slate-800">{subject}</b>
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80">
-                Semester: <b className="text-slate-800">{semester}</b>
-              </span>
+              {subject.trim() && (
+                <span className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80">
+                  Course: <b className="text-slate-800">{subject.trim()}</b>
+                </span>
+              )}
               <span className="px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 uppercase">
-                <b className="text-slate-800">{difficulty}</b>
+                Difficulty: <b className="text-slate-800">{difficulty}</b>
               </span>
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
-                title="Edit Course Setup"
+                title="Edit Assessment Category"
                 className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5" />
@@ -1620,6 +1621,41 @@ function DepartmentalExamsStudioContent() {
               <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200/70 font-semibold">
                 {validTopicRows.length} Topic{validTopicRows.length === 1 ? "" : "s"} • {totalTopicQuestions}/40 Qs
               </span>
+            </div>
+          </div>
+
+          {/* Difficulty Selector Card in Step 2 */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 sm:px-6 shadow-xs">
+            <div>
+              <label htmlFor="departmental-difficulty" className="text-xs sm:text-sm font-bold text-[#324158] block">
+                Difficulty Level
+              </label>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Choose the target difficulty level for your departmental exam questions.
+              </p>
+            </div>
+            <div id="departmental-difficulty" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-1 self-start sm:self-auto">
+              {[
+                { value: "easy" as const, label: "Easy" },
+                { value: "medium" as const, label: "Medium" },
+                { value: "hard" as const, label: "Hard / End-Sem" },
+              ].map((lvl) => {
+                const active = difficulty === lvl.value
+                return (
+                  <button
+                    key={lvl.value}
+                    type="button"
+                    onClick={() => setDifficulty(lvl.value)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      active
+                        ? "bg-[#324158] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/80"
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
           {/* Card 1: Multiple Topics with Per-Topic Question Count */}
@@ -1779,21 +1815,47 @@ function DepartmentalExamsStudioContent() {
                   Question Format Mix &amp; Marks
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Choose question types including Diagram Based (Visual SVG) questions. Counts balance automatically across your topics.
+                  Choose question types including Diagram Based (Visual SVG) questions. Format totals must match your Topic Question count.
                 </p>
               </div>
 
-              {totalTopicQuestions > 0 && activeFormatTotal !== totalTopicQuestions && (
-                <button
-                  type="button"
-                  onClick={handleSyncFormatsToTopicTotal}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold border ${
+                    expectedStep2TopicTotal > 0 && activeFormatTotal === expectedStep2TopicTotal && estimatedBlueprintMarks > 0
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-rose-50 text-rose-700 border-rose-200"
+                  }`}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Sync Formats to Topic Total ({totalTopicQuestions})</span>
-                </button>
-              )}
+                  {activeFormatTotal} / {expectedStep2TopicTotal} Qs • {estimatedBlueprintMarks} Marks
+                </span>
+
+                {expectedStep2TopicTotal > 0 && activeFormatTotal !== expectedStep2TopicTotal && (
+                  <button
+                    type="button"
+                    onClick={handleSyncFormatsToTopicTotal}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Sync Formats to Topic Total ({expectedStep2TopicTotal})</span>
+                  </button>
+                )}
+              </div>
             </div>
+
+            {!isStep2Valid && (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-xs text-rose-800 flex items-start gap-2.5">
+                <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-semibold text-rose-900">Fix Question &amp; Marks Mismatch Before Generating</p>
+                  {step2ValidationErrors.map((errMsg) => (
+                    <p key={errMsg} className="text-[11px] text-rose-700">
+                      {errMsg}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="overflow-x-auto rounded-2xl border border-slate-200">
               <table className="w-full text-left text-xs">
@@ -1809,7 +1871,7 @@ function DepartmentalExamsStudioContent() {
                 <tbody className="divide-y divide-slate-100">
                   {formatRows.map((row) => {
                     const rowSubtotal = row.checked
-                      ? Math.max(0, Number(row.count) || 0) * Math.max(1, Number(row.marks) || 1)
+                      ? Math.max(0, Number(row.count) || 0) * Math.max(0, Number(row.marks) || 0)
                       : 0
                     return (
                       <tr
@@ -1904,12 +1966,17 @@ function DepartmentalExamsStudioContent() {
                             max={50}
                             disabled={!row.checked}
                             value={row.marks}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10)
                               updateFormatRow(row.format, {
-                                marks: Math.max(1, parseInt(e.target.value, 10) || 1),
+                                marks: Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(50, parsed)),
                               })
-                            }
-                            className="w-20 text-center py-1 px-2 rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:border-[#324158] disabled:bg-slate-100"
+                            }}
+                            className={`w-20 text-center py-1 px-2 rounded-lg border bg-white font-semibold focus:outline-none disabled:bg-slate-100 ${
+                              row.checked && (Number(row.count) || 0) > 0 && (Number(row.marks) || 0) < 1
+                                ? "border-rose-400 text-rose-700 focus:border-rose-500"
+                                : "border-slate-200 text-slate-900 focus:border-[#324158]"
+                            }`}
                           />
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-800">
@@ -2450,9 +2517,42 @@ function DepartmentalExamsStudioContent() {
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder={`${subject || "Subject"} — ${category} (${semester})`}
+                    placeholder={`${resolvedSubject} — ${category} (${semester})`}
                     className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="departmental-details-subject" className="block text-[11px] font-medium text-slate-500 mb-1.5">
+                      Subject / Course Name
+                    </label>
+                    <input
+                      id="departmental-details-subject"
+                      type="text"
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder={resolvedSubject}
+                      className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="departmental-details-semester" className="block text-[11px] font-medium text-slate-500 mb-1.5">
+                      Semester / Year
+                    </label>
+                    <select
+                      id="departmental-details-semester"
+                      value={semester}
+                      onChange={(e) => setSemester(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all cursor-pointer"
+                    >
+                      {["Sem I", "Sem II", "Sem III", "Sem IV", "Sem V", "Sem VI", "Sem VII", "Sem VIII", "FY", "SY", "TY", "Final Year"].map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2574,7 +2674,7 @@ function DepartmentalExamsStudioContent() {
               <div className="space-y-2.5 sm:space-y-3">
                 {[
                   ["Assessment Category", category],
-                  ["Subject / Course", subject],
+                  ["Subject / Course", resolvedSubject],
                   ["Semester / Year", semester],
                   ["Difficulty Level", difficulty.toUpperCase()],
                   [
@@ -3045,7 +3145,7 @@ function DepartmentalExamsStudioContent() {
               </span>
               <p className="text-sm font-bold text-slate-900">{title}</p>
               <p className="text-xs text-slate-500">
-                {subject} • {category} ({semester})
+                {resolvedSubject} • {category} ({semester})
               </p>
             </div>
 
@@ -3208,10 +3308,11 @@ function DepartmentalExamsStudioContent() {
                   </button>
                   <button
                     type="button"
-                    disabled={generating || quotaBlocked}
+                    disabled={generating || quotaBlocked || !isStep2Valid}
                     onClick={handleGenerateQuestions}
+                    title={!isStep2Valid ? step2ValidationErrors[0] : "Generate departmental questions"}
                     style={{ backgroundColor: themeColor }}
-                    className="px-4 sm:px-6 py-2.5 rounded-xl text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow-sm hover:opacity-95 cursor-pointer disabled:opacity-50"
+                    className="px-4 sm:px-6 py-2.5 rounded-xl text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow-sm hover:opacity-95 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>Generate Questions ({totalTopicQuestions || activeFormatTotal || 0})</span>
@@ -3300,8 +3401,8 @@ function DepartmentalExamsStudioContent() {
         isOpen={printModalOpen}
         onClose={() => setPrintModalOpen(false)}
         questions={printableQuestions}
-        examTitle={title.trim() || `${subject.trim() || "Departmental"} — ${category} (${semester})`}
-        subject={subject.trim() || "Departmental Course"}
+        examTitle={title.trim() || `${resolvedSubject} — ${category} (${semester})`}
+        subject={resolvedSubject}
         examTarget={category}
         grade={semester}
         durationMinutes={duration}
@@ -3332,8 +3433,8 @@ function DepartmentalExamsStudioContent() {
               toast.success("Coding challenge updated!")
             } else {
               setQuestions((prev) => [...prev, converted])
-              if (!title.trim() && subject.trim()) {
-                setTitle(`${subject.trim()} — ${category} (${semester})`)
+              if (!title.trim()) {
+                setTitle(`${resolvedSubject} — ${category} (${semester})`)
               }
               toast.success("Coding challenge added!")
             }

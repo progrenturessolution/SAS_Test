@@ -4749,7 +4749,7 @@ function AIGeneratorContent() {
           )}
           {/* ─── STEP 4: EXAM DETAILS & OVERVIEW ─── */}
           {currentStep === 4 && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch lg:min-h-[540px]">
               {/* Left Card: Exam Details */}
               <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
@@ -5011,7 +5011,7 @@ function AIGeneratorContent() {
             const isInvalidWindow = Boolean(startDt && endDt && endDt.getTime() <= startDt.getTime())
 
             return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch animate-in fade-in duration-200">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch lg:min-h-[540px]">
               {/* Left Card: Exam Schedule */}
               <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-8 shadow-xs relative overflow-hidden flex flex-col justify-between">
                 {/* Subtle decorative background wave in top right */}
@@ -5451,99 +5451,79 @@ function AIGeneratorContent() {
 
           {/* ─── STEP 6: PUBLISH & CONFIRMATION ─── */}
           {currentStep === 6 && (
-            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-6 sm:p-10 shadow-xs">
-              <div className="mb-5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-8 shadow-xs lg:min-h-[540px] flex flex-col justify-between">
+              <div>
+                <div className="mb-6">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     STEP 6 · FINAL PUBLISH
                   </p>
-                <h2 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+                  <h2 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                     Ready to Publish Exam Paper
                   </h2>
-                <p className="text-xs text-slate-500 mt-1 font-normal">
-                  Review the final summary below. Once published, your exam will be active and scheduled for candidates.
+                  <p className="text-xs text-slate-500 mt-1 font-normal">
+                    Review the final summary below. Once published, your exam will be active and scheduled for candidates.
                   </p>
                 </div>
 
                 {/* Summary Card Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
-                    PAPER DETAILS
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+                      PAPER DETAILS
                     </span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    <p className="text-sm font-bold text-slate-900 truncate">
                       {examTitle || getDefaultExamTitle()}
                     </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
-                    {examOverviewName} • {classOverviewText}
+                    <p className="text-xs text-slate-500 mt-1 font-normal">
+                      {examOverviewName} • {classOverviewText}
                     </p>
                   </div>
 
-                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
-                    QUESTIONS &amp; MARKS
+                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+                      QUESTIONS &amp; MARKS
                     </span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    <p className="text-sm font-bold text-slate-900">
                       {selectedQuestionIds.size > 0 ? selectedQuestionIds.size : totalQuestions} Questions
                     </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
-                    {examTotalMarks} Marks • {duration} min
+                    <p className="text-xs text-slate-500 mt-1 font-normal">
+                      {examTotalMarks} Marks • {duration} min
                     </p>
                   </div>
 
-                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
-                    SCHEDULED WINDOW
+                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
+                      SCHEDULED WINDOW
                     </span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    <p className="text-sm font-bold text-slate-900">
                       {formatDateDisplay(startDate)}
                     </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
+                    <p className="text-xs text-slate-500 mt-1 font-normal">
                       {startHour}:{startMinute} {startPeriod} – {endHour}:{endMinute} {endPeriod}
                     </p>
                   </div>
                 </div>
 
-              {errorMsg && (
-                <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
+                {errorMsg && (
+                  <div className="mt-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+              </div>
 
-              {/* Right-aligned Actions at Bottom Right */}
-              <div className="mt-7 flex items-center justify-end gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCurrentStep(5)
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                  }}
-                  className="px-5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs shadow-2xs transition-all cursor-pointer"
-                >
-                  Back
-                </button>
-
-                  <button
-                    type="button"
-                    onClick={handleSaveAsExam}
-                    disabled={creatingExam || selectedQuestionIds.size === 0}
-                  className="px-5 py-2 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-semibold text-xs shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md active:scale-[0.99]"
-                  >
-                    {creatingExam ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
-                      <span>{editingExamId ? "Updating..." : "Publishing..."}</span>
-                      </>
-                    ) : (
-                    <span>{editingExamId ? "Update Exam Paper" : "Publish Exam"}</span>
-                    )}
-                  </button>
+              <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 p-4 flex items-center gap-2.5 text-xs text-[#324158]">
+                <CheckCircle2 className="w-4 h-4 text-[#324158] shrink-0" />
+                <span className="leading-relaxed">
+                  <strong className="font-medium text-[#324158]">Ready to Launch:</strong> Click{" "}
+                  <strong className="font-semibold">{editingExamId ? "Update Exam Paper" : "Publish Exam"}</strong> below to make this exam live for your scheduled window.
+                </span>
               </div>
             </div>
           )}
 
-          {/* ─── Bottom Navigation Actions (Steps 1 to 5) ─── */}
-          {currentStep < 6 && (
+          {/* ─── Bottom Navigation Actions (Steps 1 to 6) ─── */}
+          {currentStep <= 6 && (
             <div
               className={
                 currentStep === 3 && generatedQuestions.length > 0
@@ -5768,6 +5748,27 @@ function AIGeneratorContent() {
               >
                 <span>Next: Publish</span>
                 <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+
+            {currentStep === 6 && (
+              <button
+                type="button"
+                onClick={handleSaveAsExam}
+                disabled={creatingExam || selectedQuestionIds.size === 0}
+                className="px-4 sm:px-7 py-2.5 sm:py-3 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg active:scale-[0.99]"
+              >
+                {creatingExam ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                    <span>{editingExamId ? "Updating..." : "Publishing..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{editingExamId ? "Update Exam Paper" : "Publish Exam"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
             )}
           </div>

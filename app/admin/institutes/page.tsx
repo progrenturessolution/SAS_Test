@@ -665,7 +665,7 @@ export default function InstitutesManagementPage() {
         <div className="p-4.5 rounded-2xl bg-white border border-slate-200/90 shadow-xs hover:border-[#324158]/40 hover:shadow-sm transition-all">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1.5">
             <span>Active Organizations</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[#324158]/8 text-[#324158] flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>

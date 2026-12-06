@@ -453,14 +453,14 @@ export default function HomePage() {
   // Smooth scroll handler for anchor links
   const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     if (href.startsWith("#")) {
+      const target = document.getElementById(href.slice(1))
+      if (!target) return
+
       e.preventDefault()
-      const target = document.querySelector(href)
-      if (target) {
-        if (locomotiveScrollRef.current) {
-          locomotiveScrollRef.current.scrollTo(target, { offset: -70, duration: 1.2 })
-        } else {
-          target.scrollIntoView({ behavior: "smooth" })
-        }
+      if (locomotiveScrollRef.current) {
+        locomotiveScrollRef.current.scrollTo(target, { offset: -100, duration: 1.2 })
+      } else {
+        target.scrollIntoView({ behavior: "smooth", block: "start" })
       }
     }
   }
@@ -485,18 +485,17 @@ export default function HomePage() {
           {/* Desktop Navigation */}
           <nav className="hidden items-center gap-6 xl:gap-7 text-[14px] xl:text-[15px] font-medium text-[#324158] lg:flex">
             {[
-              { label: "Home", href: "/" },
-              { label: "Features", href: "#features" },
-              { label: "JEE / CET / NEET", href: "#exams" },
-              { label: "Solutions", href: "#workflow" },
+              { label: "Home", href: "#home" },
+              { label: "Features", href: "#platform" },
+              { label: "JEE / CET / NEET", href: "#entrance-exams" },
+              { label: "Solutions", href: "#who-its-for" },
               { label: "Pricing", href: "#pricing" },
               { label: "About Us", href: "#about" },
-              { label: "Contact", href: "https://progrentures.com/#contact", external: true },
+              { label: "Contact", href: "#contact" },
             ].map((item) => (
               <Link
                 key={item.label}
                 href={item.href}
-                target={item.external ? "_blank" : undefined}
                 onClick={(e) => {
                   if (item.href.startsWith("#")) {
                     handleAnchorClick(e, item.href)
@@ -553,18 +552,17 @@ export default function HomePage() {
             </div>
             <nav className="flex flex-col space-y-1">
               {[
-                { label: "Home", href: "/" },
-                { label: "Features", href: "#features" },
-                { label: "JEE / CET / NEET", href: "#exams" },
-                { label: "Solutions", href: "#workflow" },
+                { label: "Home", href: "#home" },
+                { label: "Features", href: "#platform" },
+                { label: "JEE / CET / NEET", href: "#entrance-exams" },
+                { label: "Solutions", href: "#who-its-for" },
                 { label: "Pricing", href: "#pricing" },
                 { label: "About Us", href: "#about" },
-                { label: "Contact", href: "https://progrentures.com/#contact", external: true },
+                { label: "Contact", href: "#contact" },
               ].map((item) => (
                 <Link
                   key={item.label}
                   href={item.href}
-                  target={item.external ? "_blank" : undefined}
                   onClick={(e) => {
                     setMobileMenuOpen(false)
                     if (item.href.startsWith("#")) {
@@ -608,101 +606,107 @@ export default function HomePage() {
       </header>
 
       {/* ─── 2. Hero Section ─── */}
-      <section className="relative overflow-hidden bg-[#1f2e43] pb-16 pt-12 sm:pb-20 sm:pt-16 lg:pb-24 lg:pt-20">
-        <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: "linear-gradient(rgba(165,188,212,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(165,188,212,.12) 1px, transparent 1px)", backgroundSize: "40px 40px" }} />
-        <div className="relative z-10 mx-auto max-w-[1440px] px-4 sm:px-8 lg:px-10">
-          <div className="grid items-center gap-10 sm:gap-12 lg:grid-cols-[0.86fr_1.14fr] lg:gap-10">
+      <section id="home" className="scroll-mt-24 relative overflow-hidden bg-white border-b border-slate-100 pb-14 pt-16 sm:pb-18 sm:pt-20 lg:pb-20 lg:pt-24">
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.14) 1px, transparent 1px)",
+            backgroundSize: "42px 42px",
+            WebkitMaskImage: "radial-gradient(ellipse 88% 88% at 50% 45%, #000 55%, transparent 100%)",
+            maskImage: "radial-gradient(ellipse 88% 88% at 50% 45%, #000 55%, transparent 100%)",
+          }}
+        />
+        <div className="relative z-10 mx-auto max-w-[1320px] px-4 sm:px-8 lg:px-10">
+          <div className="grid items-center gap-9 sm:gap-10 lg:grid-cols-[0.87fr_1.13fr] lg:gap-9">
             {/* Left Content */}
-            <ScrollReveal direction="up" className="space-y-5 sm:space-y-7 text-center lg:text-left text-white">
-              <div className="flex items-center justify-center gap-2 text-[10px] sm:text-[12px] font-semibold tracking-[0.1em] sm:tracking-[0.12em] text-[#c2ccda] lg:justify-start">
-                <span className="h-px w-5 sm:w-7 bg-[#c2ccda]" />
-                AI-POWERED EXAMINATION MANAGEMENT PLATFORM
-              </div>
-
-              <h1 className="hero-title mx-auto max-w-[560px] text-[30px] xs:text-[34px] sm:text-5xl lg:text-[50px] font-bold leading-[1.14] tracking-[-0.03em] text-white text-balance lg:mx-0">
-                Smarter Exams.<br />
-                Secure Assessments.<br />
-                Instant Results.
-              </h1>
-
-              <p className="mx-auto max-w-[540px] text-[13.5px] sm:text-base lg:text-lg leading-[1.6] text-[#c4cedb] lg:mx-0">
-                Create AI-powered examinations, conduct secure online assessments, automate evaluations and monitor aspirant performance — all through one integrated platform.
+            <ScrollReveal direction="up" className="space-y-4 sm:space-y-5.5 text-center lg:text-left">
+              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.135em] text-[#64748b]">
+                AI-POWERED EXAMINATION &amp; ASSESSMENT PLATFORM
               </p>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
+              <h1 className="mx-auto max-w-[500px] text-[30px] xs:text-[34px] sm:text-[40px] lg:text-[44px] font-bold leading-[1.12] tracking-[-0.03em] text-[#324158] text-balance lg:mx-0">
+                One Platform for<br />
+                Every Assessment.
+              </h1>
+
+              <p className="mx-auto max-w-[475px] text-[13.5px] sm:text-[14.5px] lg:text-[15.5px] leading-[1.62] text-[#64748b] lg:mx-0">
+                Create exams, generate questions with AI, conduct secure online assessments, evaluate candidates and understand performance — all from one integrated platform.
+              </p>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-0.5">
                 <button
                   type="button"
                   onClick={() => window.open("https://wa.me/919309470958", "_blank")}
-                  className="flex h-[48px] sm:h-[52px] w-full sm:w-auto items-center justify-center gap-3 rounded-lg bg-[#263c5a] px-6 sm:px-7 text-[14px] sm:text-[15px] font-semibold text-white shadow-xs transition-colors hover:bg-[#304b6f] cursor-pointer"
+                  className="flex h-[44px] sm:h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#2D3A4A] px-5.5 sm:px-6 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-[#1e2a38] cursor-pointer"
                 >
-                  Talk to Our Team
+                  <span>Book a Free Demo</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
 
                 <Link
-                  href="/institute/login"
-                  className="hero-demo-btn flex h-[48px] sm:h-[52px] w-full sm:w-auto items-center justify-center gap-3 rounded-lg bg-white px-6 sm:px-7 text-[14px] sm:text-[15px] font-semibold text-[#324158] shadow-xs transition-colors hover:bg-[#edf2f7]"
-                  style={{ color: "#324158" }}
+                  href="#platform"
+                  onClick={(e) => handleAnchorClick(e, "#platform")}
+                  className="flex h-[44px] sm:h-[46px] w-full sm:w-auto items-center justify-center rounded-xl border border-slate-200 bg-white px-5.5 sm:px-6 text-[13.5px] font-semibold text-[#324158] shadow-2xs transition-colors hover:border-slate-300 hover:bg-slate-50"
                 >
-                  <span className="text-[11px]" style={{ color: "#324158" }}>▶</span>
-                  <span style={{ color: "#324158" }}>Watch Product Demo</span>
+                  Explore Platform
                 </Link>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-5 gap-y-2 pt-2 text-[11px] sm:text-[13px] font-medium text-[#d3dbe5] lg:justify-start">
-                <span className="flex items-center gap-1.5 sm:gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  AI-Powered
+              <div className="mx-auto inline-grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pt-0.5 text-[12px] sm:text-[12.5px] font-medium text-[#475569] lg:mx-0">
+                <span className="flex items-center justify-center lg:justify-start gap-1.5">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#475569]" strokeWidth={2.2} />
+                  <span>AI-Assisted Question Creation</span>
                 </span>
-                <span className="flex items-center gap-1.5 sm:gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Secure Assessments
+                <span className="flex items-center justify-center lg:justify-start gap-1.5">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#475569]" strokeWidth={2.2} />
+                  <span>Secure Online Assessments</span>
                 </span>
-                <span className="flex items-center gap-1.5 sm:gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Automated Evaluation
+                <span className="flex items-center justify-center lg:justify-start gap-1.5 sm:col-span-2">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#475569]" strokeWidth={2.2} />
+                  <span>Automated Results &amp; Analytics</span>
                 </span>
               </div>
             </ScrollReveal>
 
             {/* Right Mockup Showcase */}
-            <ScrollReveal direction="up" delay={150} className="hero-mockup relative mx-auto w-full max-w-[790px] pt-3 pb-4 sm:py-0 lg:translate-y-1 text-[#324158]">
+            <ScrollReveal direction="up" delay={150} className="hero-mockup relative mx-auto w-full max-w-[710px] pt-2.5 pb-3.5 sm:py-0 lg:translate-y-1 text-[#324158]">
               {/* Floating Badge 1 - Top Right */}
-              <div className="hero-floating-badge absolute -top-1.5 right-1 sm:-top-7 sm:right-0 z-20 flex min-w-0 sm:min-w-[195px] items-center gap-2 sm:gap-3 rounded-xl border border-[#cbd5e1] bg-white px-2.5 py-1.5 sm:px-4 sm:py-3 shadow-[0_12px_30px_rgba(15,23,42,0.18)] scale-[0.84] xs:scale-90 sm:scale-100 origin-top-right text-[#324158]">
-                <span className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-lg bg-[#eaf0f8] border border-[#cbd5e1] text-xs font-bold" style={{ color: "#324158" }}>✦</span>
-                <span className="text-[10px] sm:text-[11px] font-bold leading-tight" style={{ color: "#324158" }}>AI Question Generated<br /><small className="font-semibold text-[8px] sm:text-[9px]" style={{ color: "#64748b" }}>Ready to review</small></span>
+              <div className="hero-floating-badge absolute -top-1.5 right-1 sm:-top-6 sm:right-0 z-20 flex min-w-0 sm:min-w-[182px] items-center gap-2 sm:gap-2.5 rounded-xl border border-[#cbd5e1] bg-white px-2.5 py-1.5 sm:px-3.5 sm:py-2.5 shadow-[0_12px_30px_rgba(15,23,42,0.16)] scale-[0.82] xs:scale-[0.88] sm:scale-[0.96] origin-top-right text-[#324158]">
+                <span className="flex h-6 w-6 sm:h-6.5 sm:w-6.5 items-center justify-center rounded-lg bg-[#eaf0f8] border border-[#cbd5e1] text-[11px] font-bold" style={{ color: "#324158" }}>✦</span>
+                <span className="text-[10px] sm:text-[10.5px] font-bold leading-tight" style={{ color: "#324158" }}>AI Question Generated<br /><small className="font-semibold text-[8px] sm:text-[8.5px]" style={{ color: "#64748b" }}>Ready to review</small></span>
                 <span className="text-xs sm:text-sm font-black ml-0.5" style={{ color: "#324158" }}>✓</span>
               </div>
 
               {/* Offset decorative border frame */}
-              <div className="pointer-events-none absolute left-2 sm:left-[26px] top-[-6px] sm:top-[-26px] z-0 h-full w-[calc(100%-10px)] sm:w-full rounded-[18px] sm:rounded-[22px] border border-white/20 bg-white/5 backdrop-blur-xs" />
+              <div className="pointer-events-none absolute left-2 sm:left-[22px] top-[-6px] sm:top-[-22px] z-0 h-full w-[calc(100%-10px)] sm:w-full rounded-[16px] sm:rounded-[20px] border border-slate-200/80 bg-slate-100/50 backdrop-blur-xs" />
 
               {/* Mockup Card Main Window */}
-              <div className="relative z-10 overflow-hidden rounded-[16px] border border-slate-700/80 bg-white shadow-[0_24px_50px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.1)] text-[#324158]">
+              <div className="relative z-10 overflow-hidden rounded-[15px] border border-slate-200/90 bg-white shadow-[0_18px_45px_rgba(15,23,42,0.10),0_1px_3px_rgba(15,23,42,0.06)] text-[#324158]">
                 {/* Window Header Bar */}
-                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/90 px-3 sm:px-4 py-2 select-none">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/90 px-3 sm:px-3.5 py-2 select-none">
                   <div className="flex items-center gap-1.5">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57] border border-[#e0443e]" />
                     <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e] border border-[#d89e24]" />
                     <span className="h-2.5 w-2.5 rounded-full bg-[#324158] border border-[#1e293b]" />
                   </div>
-                  <div className="mockup-label flex items-center gap-1.5 rounded-md bg-white border border-slate-200/80 px-2.5 py-0.5 text-[8.5px] sm:text-[10px] font-medium shadow-2xs" style={{ color: "#475569" }}>
+                  <div className="mockup-label flex items-center gap-1.5 rounded-md bg-white border border-slate-200/80 px-2.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-medium shadow-2xs" style={{ color: "#475569" }}>
                     <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#324158" }} />
                     <span>testrolab.progrentures.com/admin</span>
                   </div>
-                  <div className="mockup-label hidden xs:flex items-center text-[8.5px] font-bold" style={{ color: "#64748b" }}>
+                  <div className="mockup-label hidden xs:flex items-center text-[8px] font-bold" style={{ color: "#64748b" }}>
                     Admin Portal
                   </div>
                 </div>
 
-                <div className="flex min-h-[350px] xs:min-h-[370px] sm:min-h-[355px] md:min-h-[365px] lg:min-h-[375px]">
+                <div className="flex min-h-[325px] xs:min-h-[345px] sm:min-h-[340px] md:min-h-[345px] lg:min-h-[355px]">
                   {/* Sidebar */}
-                  <aside className="mockup-sidebar w-[48px] xs:w-[56px] sm:w-[24%] lg:w-[22%] shrink-0 bg-[#324158] p-2 sm:p-4 text-white flex flex-col justify-between border-r border-[#263346]">
+                  <aside className="mockup-sidebar w-[46px] xs:w-[54px] sm:w-[23.5%] lg:w-[21.5%] shrink-0 bg-[#324158] p-2 sm:p-3.5 text-white flex flex-col justify-between border-r border-[#263346]">
                     <div>
                       {/* Logo */}
-                      <div className="mb-4 sm:mb-8 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
+                      <div className="mb-4 sm:mb-7 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
                         <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-[9px] font-black shadow-xs sm:hidden" style={{ color: "#324158" }}>T</span>
-                        <span className="hidden w-full max-w-[130px] rounded-sm bg-white p-1 sm:block">
+                        <span className="hidden w-full max-w-[122px] rounded-sm bg-white p-1 sm:block">
                           <Image
                             src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
                             alt="Progrentures TestroLab"
@@ -714,7 +718,7 @@ export default function HomePage() {
                       </div>
 
                       {/* Nav Items */}
-                      <div className="space-y-1 sm:space-y-2 text-[9px] sm:text-[10.5px]">
+                      <div className="space-y-1 sm:space-y-1.5 text-[9px] sm:text-[10.5px]">
                         {[
                           { name: "Overview" as const, icon: Layers },
                           { name: "Examinations" as const, icon: FileText },
@@ -729,7 +733,7 @@ export default function HomePage() {
                               key={item.name}
                               type="button"
                               onClick={() => setActiveMockupTab(item.name)}
-                              className={`flex w-full items-center justify-center sm:justify-start gap-2 rounded-md p-1.5 sm:px-2.5 sm:py-2 transition-all cursor-pointer ${
+                              className={`flex w-full items-center justify-center sm:justify-start gap-2 rounded-md p-1.5 sm:px-2.5 sm:py-1.5 transition-all cursor-pointer ${
                                 isActive
                                   ? "bg-[#445872] text-white font-bold shadow-xs ring-1 ring-white/25"
                                   : "text-slate-300 hover:bg-[#27364a] hover:text-white font-medium"
@@ -746,7 +750,7 @@ export default function HomePage() {
                   </aside>
 
                   {/* Main Content Area - Size locked consistently across all tabs */}
-                  <div className="min-w-0 flex-1 bg-[#f8fafc] p-3 sm:p-5 lg:p-6 flex flex-col justify-between" style={{ color: "#324158" }}>
+                  <div className="min-w-0 flex-1 bg-[#f8fafc] p-3 sm:p-4.5 lg:p-5 flex flex-col justify-between" style={{ color: "#324158" }}>
                     {/* 1. OVERVIEW TAB */}
                     {activeMockupTab === "Overview" && (
                       <div className="space-y-2.5 sm:space-y-3.5 flex flex-col justify-between h-full">
@@ -1283,7 +1287,7 @@ export default function HomePage() {
       </section>
 
       {/* ─── 2B. Who It's For Section ─── */}
-      <section id="who-its-for" className="relative overflow-hidden border-b border-[#e7ebef] bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
+      <section id="who-its-for" className="scroll-mt-24 relative overflow-hidden border-b border-[#e7ebef] bg-[#f5f7fa] py-16 sm:py-20 lg:py-24">
         <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
           <ScrollReveal direction="up" className="max-w-[740px] text-left">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
@@ -1348,7 +1352,7 @@ export default function HomePage() {
       </section>
 
       {/* ─── 2C. Platform Features Lifecycle Tabs Section ─── */}
-      <section id="platform" className="relative overflow-hidden border-b border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
+      <section id="platform" className="scroll-mt-24 relative overflow-hidden border-b border-[#e7ebef] bg-white py-16 sm:py-20 lg:py-24">
         <div className="relative mx-auto max-w-[1115px] px-5 sm:px-8">
           <ScrollReveal direction="up" className="max-w-[700px] text-left">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#64748b]">
@@ -1940,7 +1944,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="bg-white py-16 sm:py-20 lg:py-24">
+      <section id="entrance-exams" className="scroll-mt-24 bg-white py-16 sm:py-20 lg:py-24">
         <div className="mx-auto grid max-w-[1240px] items-start gap-8 px-5 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
@@ -2569,7 +2573,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="bg-white py-16 sm:py-20 lg:py-24">
+      <section id="about" className="scroll-mt-24 bg-white py-16 sm:py-20 lg:py-24">
         <div className="mx-auto grid max-w-[1240px] items-center gap-8 px-5 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#718096] sm:text-[11px]">
@@ -3353,7 +3357,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div>
+            <div id="contact" className="scroll-mt-24">
               <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aebacc]">Contact</h3>
               <div className="mt-4 space-y-3 text-[12px]">
                 <a href="tel:+919309470958" className="flex items-center gap-2 transition-colors hover:text-white">

@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, ShieldAlert, ExternalLink, User, FileDown, Loader2, Lock, ArrowLeft } from "lucide-react"
+import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, Clock, ShieldAlert, ExternalLink, User, FileDown, Loader2, Lock, ArrowLeft, ChevronDown } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { Toaster } from "@/components/ui/toaster"
 import { ResultActionMenu } from "@/components/ResultActionMenu"
@@ -29,9 +29,37 @@ interface Result {
   percentage?: number
   passed?: boolean
   status: string
+  startedAt?: string
   submittedAt?: string
+  timeSpent?: number
   proctoring: { warnings: number; autoSubmitted?: boolean }
   isGraded?: boolean
+}
+
+function formatResultTimeTaken(result: Result): string {
+  const savedSeconds =
+    result.timeSpent !== undefined && result.timeSpent !== null ? Number(result.timeSpent) : NaN
+  const elapsedSeconds =
+    result.startedAt && result.submittedAt
+      ? (new Date(result.submittedAt).getTime() - new Date(result.startedAt).getTime()) / 1000
+      : NaN
+
+  let seconds: number | null = null
+  if (Number.isFinite(savedSeconds) && savedSeconds > 0) {
+    seconds = Math.floor(savedSeconds)
+  } else if (Number.isFinite(elapsedSeconds) && elapsedSeconds > 0) {
+    seconds = Math.floor(elapsedSeconds)
+  } else if (Number.isFinite(savedSeconds) && savedSeconds === 0 && result.submittedAt) {
+    seconds = 0
+  }
+
+  if (seconds === null) return "—"
+
+  const hrs = Math.floor(seconds / 3600)
+  const mins = Math.floor((seconds % 3600) / 60)
+  const secs = seconds % 60
+  if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`
+  return `${mins > 0 ? `${mins}m ` : ""}${secs > 0 ? `${secs}s` : mins > 0 ? "" : "0s"}`
 }
 
 function ResultsPageInner() {
@@ -281,115 +309,6 @@ function ResultsPageInner() {
         </div>
       </div>
 
-      {/* Dedicated Filter & Search Bar - Side by Side Dropdowns */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Controls: Search + Side-by-side Dropdown Filters */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 flex-wrap">
-            {/* Search Input */}
-            <div className="relative w-full sm:w-72 md:w-80 shrink-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-              <input
-                type="text"
-                placeholder="Search by name, roll, email, or exam name..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all shadow-2xs"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  title="Clear search"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Dropdown 1: Department Filter (College Admin only) */}
-            {isCollegeAdmin && departments.length > 0 && (
-              <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[200px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
-                <Filter size={14} className="text-indigo-500 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <select
-                    value={departmentFilter}
-                    onChange={(e) => handleDepartmentChange(e.target.value)}
-                    className="w-full bg-transparent border-none text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer text-slate-800 outline-none truncate pr-1"
-                  >
-                    <option value="">All Departments</option>
-                    {departments.map((d) => (
-                      <option key={d._id} value={d._id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            )}
-
-            {/* Dropdown 2: Exam Filter */}
-            <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[210px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
-              <Filter size={14} className="text-slate-400 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <select 
-                  value={examId || "all"} 
-                  onChange={(e) => handleExamChange(e.target.value)}
-                  className="w-full bg-transparent border-none text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer text-slate-800 outline-none truncate pr-1"
-                >
-                  <option value="all">All Exams</option>
-                  {exams.map(e => (
-                    <option key={e._id} value={e._id}>{e.title}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Dropdown 3: Candidate Registration Type Filter */}
-            <div className="flex items-center gap-2 bg-slate-50/80 hover:bg-slate-50 focus-within:bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs transition-colors flex-1 sm:flex-initial sm:min-w-[210px] focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-900/10">
-              <Users size={14} className="text-slate-400 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <select
-                  value={candidateTypeFilter}
-                  onChange={(e) => setCandidateTypeFilter(e.target.value as "all" | "institute" | "public")}
-                  className="w-full bg-transparent border-none text-xs sm:text-sm font-semibold focus:ring-0 cursor-pointer text-slate-800 outline-none truncate pr-1"
-                >
-                  <option value="all">All Candidates</option>
-                  <option value="institute">
-                    {organizationType === "college" ? "Enrolled Students" : "Enrolled Aspirants (Institute)"}
-                  </option>
-                  <option value="public">External / Public Candidates</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Reset Filter Button */}
-            {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("")
-                  setCandidateTypeFilter("all")
-                  setDepartmentFilter("")
-                  if (examId || departmentFilter) router.push("/admin/results")
-                }}
-                className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                title="Reset all filters and search"
-              >
-                <X size={13} />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
-
-          {/* Right: Counter badge */}
-          <div className="text-xs font-medium text-slate-400 shrink-0 text-left md:text-right pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-            Showing <span className="font-bold text-slate-800">{filteredResults.length}</span> of <span className="font-semibold text-slate-600">{results.length}</span> attempts
-          </div>
-        </div>
-      </div>
-
       {/* Top Clean Minimalist Metric Cards (No Emojis / No Icons) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         {/* Card 1: Total Submissions */}
@@ -448,6 +367,130 @@ function ResultsPageInner() {
           <p className="text-xs text-slate-500 font-medium mt-1">
             Mean score of attempts
           </p>
+        </div>
+      </div>
+
+      {/* Dedicated Filter & Search Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center">
+          {/* Search Input */}
+          <div
+            className={`relative h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10 ${
+              isCollegeAdmin && departments.length > 0
+                ? "lg:col-span-4"
+                : "sm:col-span-2 lg:col-span-5"
+            }`}
+          >
+            <Search className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" size={15} />
+            <input
+              type="text"
+              placeholder="Search by name, roll, email, or exam..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full h-full bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Dropdown 1: Department Filter (College Admin only) */}
+          {isCollegeAdmin && departments.length > 0 && (
+            <div className="relative lg:col-span-3 h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10">
+              <Filter size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
+              <select
+                value={departmentFilter}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
+                aria-label="Filter by department"
+                className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
+              >
+                <option value="">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d._id} value={d._id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
+            </div>
+          )}
+
+          {/* Dropdown 2: Exam Filter */}
+          <div
+            className={`relative h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10 ${
+              isCollegeAdmin && departments.length > 0 ? "lg:col-span-3" : "lg:col-span-4"
+            }`}
+          >
+            <Filter size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
+            <select
+              value={examId || "all"}
+              onChange={(e) => handleExamChange(e.target.value)}
+              aria-label="Filter by exam"
+              className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Exams</option>
+              {exams.map((e) => (
+                <option key={e._id} value={e._id}>
+                  {e.title}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
+          </div>
+
+          {/* Dropdown 3: Candidate Registration Type Filter */}
+          <div
+            className={`relative h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10 ${
+              isCollegeAdmin && departments.length > 0 ? "lg:col-span-2" : "lg:col-span-3"
+            }`}
+          >
+            <Users size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
+            <select
+              value={candidateTypeFilter}
+              onChange={(e) => setCandidateTypeFilter(e.target.value as "all" | "institute" | "public")}
+              aria-label="Filter by candidate type"
+              className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Candidates</option>
+              <option value="institute">
+                {organizationType === "college" ? "Enrolled Students" : "Enrolled Aspirants (Institute)"}
+              </option>
+              <option value="public">External / Public Candidates</option>
+            </select>
+            <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
+          </div>
+        </div>
+
+        {/* Bottom Status & Reset Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+          <p className="text-xs font-medium text-slate-500">
+            Showing <span className="font-bold text-[#324158]">{filteredResults.length}</span> of{" "}
+            <span className="font-semibold text-slate-700">{results.length}</span> attempts
+          </p>
+
+          {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("")
+                setCandidateTypeFilter("all")
+                setDepartmentFilter("")
+                if (examId || departmentFilter) router.push("/admin/results")
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
+              title="Reset all filters and search"
+            >
+              <X size={12} />
+              <span>Reset Filters</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -522,12 +565,9 @@ function ResultsPageInner() {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                  <span className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
-                    r.isGraded
-                      ? "border-slate-200 bg-slate-100 text-slate-700"
-                      : "border-amber-200/70 bg-amber-50 text-amber-700"
-                  }`}>
-                    {r.isGraded ? "Graded" : "Pending"}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
+                    <Clock size={11} className="text-slate-400 shrink-0" />
+                    <span>{formatResultTimeTaken(r)}</span>
                   </span>
                   <span className={`text-[10px] font-semibold ${
                     warningCount > 0 ? "text-amber-700" : "text-slate-500"
@@ -578,7 +618,7 @@ function ResultsPageInner() {
           <table className="w-full min-w-[1000px] border-collapse">
             <thead className="sticky top-0 bg-white z-10 shadow-sm">
               <tr className="border-b border-gray-100">
-                {["Aspirant", "Exam", "Score", "Result", "Grading", "Warnings", "Submitted", "Actions"].map((h) => (
+                {["Aspirant", "Exam", "Score", "Result", "Time Taken", "Warnings", "Submitted", "Actions"].map((h) => (
                   <th key={h} className={`text-xs font-semibold text-gray-400 uppercase tracking-wider px-5 py-4 ${h === "Actions" ? "text-right" : "text-left"}`}>{h}</th>
                 ))}
               </tr>
@@ -686,16 +726,11 @@ function ResultsPageInner() {
                       </span>
                     )}
                   </td>
-                  <td className="px-5 py-4">
-                    {r.isGraded ? (
-                      <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full w-fit border border-slate-200">
-                        Graded
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full w-fit border border-amber-200/70">
-                        Pending
-                      </span>
-                    )}
+                  <td className="px-5 py-4 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-50 px-2.5 py-1 rounded-full border border-slate-200/80">
+                      <Clock size={12} className="text-slate-400 shrink-0" />
+                      <span>{formatResultTimeTaken(r)}</span>
+                    </span>
                   </td>
                   <td className="px-5 py-4 whitespace-nowrap">
                     <span

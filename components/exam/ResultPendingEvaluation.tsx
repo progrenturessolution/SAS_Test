@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowLeft, Info } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 
 export interface ResultPendingEvaluationProps {
   backHref: string
@@ -148,14 +148,6 @@ export function ResultPendingEvaluation({
           </dl>
         </section>
       )}
-
-      {/* Soft Indigo Note Callout */}
-      <div className="mt-6 w-full max-w-lg rounded-xl bg-[#EEF2FE] border border-[#DCE4FC] px-4 py-3 text-left flex items-start gap-2.5 shadow-2xs">
-        <Info className="w-4 h-4 text-[#5D71D6] shrink-0 mt-0.5" />
-        <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
-          <strong className="font-semibold text-slate-900">Note:</strong> Enable &ldquo;Show Results Immediately&rdquo; in exam settings to display results to students right after submission.
-        </p>
-      </div>
 
       {/* Primary Navigation Button */}
       <div className="mt-7">

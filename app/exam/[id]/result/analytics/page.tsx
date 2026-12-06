@@ -852,21 +852,25 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
       </tr>
     `).join("")
 
+    const headerBg = examFull?.institute?.themeColor || "#2D3A4A"
+    const landingLogoUrl = `${window.location.origin}${encodeURI("/Progrentures TestroLab Logo (White Backroung) PNG.png")}`
+
     const html = `<!DOCTYPE html>
     <html>
     <head>
-      <title>Exam Report - ${exam.title}</title>
+      <title>Exam Report - ${escapeHtml(exam.title)}</title>
       <style>
         ${pageStyles}
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Segoe UI', Tahoma, sans-serif; color: #1a2535; padding: 0; }
         @media print {
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
           body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
           .no-break { page-break-inside: avoid; }
         }
-        .header { background: #2D3A4A; color: white; padding: 24px 40px; display: flex; align-items: center; justify-content: space-between; }
-        .header h1 { font-size: 20px; font-weight: 700; }
-        .header .sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+        .header { background: ${headerBg} !important; color: #ffffff !important; padding: 22px 36px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        .header h1 { color: #ffffff !important; font-size: 20px; font-weight: 700; margin: 0; line-height: 1.25; }
+        .header .sub { color: #e2e8f0 !important; font-size: 12px; margin-top: 3px; }
         .badge { display: inline-block; padding: 4px 14px; border-radius: 20px; font-size: 12px; font-weight: 700; }
         .pass { background: #45505F; color: white; }
         .fail { background: #94A7C5; color: white; }
@@ -910,20 +914,17 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
       </style>
     </head>
     <body>
-      <div class="header" style="background:${examFull?.institute?.themeColor || '#2D3A4A'}">
-        <div style="display:flex;align-items:center;gap:12px">
-          ${examFull?.institute?.logo
-            ? `<img src="${examFull.institute.logo}" alt="${escapeHtml(examFull.institute.name || 'Institute')}" style="height:36px;max-width:180px;object-fit:contain;background:white;padding:2px 8px;border-radius:6px;" />`
-            : `<div style="font-size:18px;font-weight:bold;color:white;">${escapeHtml(examFull?.institute?.name || 'Coaching Center')}</div>`}
-          <div>
-            <h1>${escapeHtml(examFull?.institute?.name || exam.title)}</h1>
-            <div class="sub">Performance Analytics Report</div>
+      <div class="header" style="background:${headerBg} !important;color:#ffffff !important;">
+        <div style="display:flex;align-items:center;gap:14px;min-width:0;">
+          <img src="${escapeHtml(landingLogoUrl)}" alt="Progrentures TestroLab" style="height:40px;width:auto;max-width:190px;object-fit:contain;background:#ffffff;padding:4px 10px;border-radius:8px;display:block;flex-shrink:0;" />
+          <div style="min-width:0;">
+            <h1 style="color:#ffffff !important;font-size:20px;font-weight:700;margin:0;line-height:1.25;">${escapeHtml(examFull?.institute?.name || exam.title)}</h1>
+            <div class="sub" style="color:#e2e8f0 !important;font-size:12px;margin-top:3px;">Performance Analytics Report</div>
           </div>
         </div>
-        </div>
-        <div style="text-align:right">
+        <div style="text-align:right;flex-shrink:0;">
           ${showResults ? `<span class="badge ${passed ? 'pass' : 'fail'}">${passed ? 'PASSED' : 'FAILED'}</span>` : ''}
-          <div class="sub" style="margin-top:6px">${formattedDate}</div>
+          <div class="sub" style="color:#e2e8f0 !important;margin-top:6px;">${formattedDate}</div>
         </div>
       </div>
 
@@ -969,11 +970,18 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
     </body>
     </html>`
 
-    printWindow.document.write(html)
-    printWindow.document.close()
-    printWindow.onload = () => {
+    let printed = false
+    const triggerPrint = () => {
+      if (printed || printWindow.closed) return
+      printed = true
+      printWindow.focus()
       printWindow.print()
     }
+    printWindow.document.open()
+    printWindow.document.write(html)
+    printWindow.onload = triggerPrint
+    printWindow.document.close()
+    window.setTimeout(triggerPrint, 600)
   }
 
 

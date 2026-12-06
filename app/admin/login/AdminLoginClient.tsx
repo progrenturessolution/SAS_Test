@@ -207,7 +207,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                   ? "Department Login"
                   : "Organization Login"}
             </h2>
-            <p className="mt-1.5 mb-5 min-h-[40px] text-sm leading-5 text-[#64748b]">
+            <p className="mt-1.5 mb-5 min-h-[38px] text-[12px] leading-relaxed text-[#64748b]">
               {isDepartmentPortal
                 ? "Sign in with your Department HOD or Coordinator credentials."
                 : isInstitute

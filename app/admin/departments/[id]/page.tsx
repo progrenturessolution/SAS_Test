@@ -110,15 +110,17 @@ export default function DepartmentDetailPage({
 
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-        <p className="text-sm font-bold text-red-800">{error || "Department not found"}</p>
-        <Link
-          href="/admin/departments"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#324158] px-4 py-2 text-xs font-semibold text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Departments
-        </Link>
+      <div className="p-4 sm:p-6 lg:p-8">
+        <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+          <p className="text-sm font-bold text-red-800">{error || "Department not found"}</p>
+          <Link
+            href="/admin/departments"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#324158] px-4 py-2 text-xs font-semibold text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Departments
+          </Link>
+        </div>
       </div>
     )
   }
@@ -126,9 +128,9 @@ export default function DepartmentDetailPage({
   const { department, exams, students, results } = data
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-6 pb-10">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Top Breadcrumb + Header */}
-      <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-2xs space-y-4">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <Link
           href="/admin/departments"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#324158]"
@@ -159,7 +161,7 @@ export default function DepartmentDetailPage({
             )}
             <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-gray-600">
               <span className="inline-flex items-center gap-1.5">
-                <GraduationCap className="h-3.5 w-3.5 text-indigo-600" />
+                <GraduationCap className="h-3.5 w-3.5 text-[#324158]" />
                 HOD: <strong>{department.hodName}</strong>
               </span>
               <span className="inline-flex items-center gap-1.5">
