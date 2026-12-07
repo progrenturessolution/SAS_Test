@@ -853,7 +853,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
     `).join("")
 
     const headerBg = examFull?.institute?.themeColor || "#2D3A4A"
-    const landingLogoUrl = `${window.location.origin}${encodeURI("/Progrentures TestroLab Logo (White Backroung) PNG.png")}`
+    const landingLogoUrl = `${window.location.origin}${encodeURI("/Progrentures TestroLab Logo (Dark Backroung) PNG.png")}`
 
     const html = `<!DOCTYPE html>
     <html>
@@ -916,7 +916,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
     <body>
       <div class="header" style="background:${headerBg} !important;color:#ffffff !important;">
         <div style="display:flex;align-items:center;gap:14px;min-width:0;">
-          <img src="${escapeHtml(landingLogoUrl)}" alt="Progrentures TestroLab" style="height:40px;width:auto;max-width:190px;object-fit:contain;background:#ffffff;padding:4px 10px;border-radius:8px;display:block;flex-shrink:0;" />
+          <img src="${escapeHtml(landingLogoUrl)}" alt="Progrentures TestroLab" style="height:40px;width:auto;max-width:190px;object-fit:contain;display:block;flex-shrink:0;" />
           <div style="min-width:0;">
             <h1 style="color:#ffffff !important;font-size:20px;font-weight:700;margin:0;line-height:1.25;">${escapeHtml(examFull?.institute?.name || exam.title)}</h1>
             <div class="sub" style="color:#e2e8f0 !important;font-size:12px;margin-top:3px;">Performance Analytics Report</div>

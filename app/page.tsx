@@ -704,9 +704,9 @@ export default function HomePage() {
                   <aside className="mockup-sidebar w-[46px] xs:w-[54px] sm:w-[23.5%] lg:w-[21.5%] shrink-0 bg-[#324158] p-2 sm:p-3.5 text-white flex flex-col justify-between border-r border-[#263346]">
                     <div>
                       {/* Logo */}
-                      <div className="mb-4 sm:mb-7 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
+                      <div className="mb-4 sm:mb-7 flex items-center justify-center gap-1.5 pt-2 sm:gap-2 sm:pt-3">
                         <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-[9px] font-black shadow-xs sm:hidden" style={{ color: "#324158" }}>T</span>
-                        <span className="hidden w-full max-w-[122px] sm:block">
+                        <span className="hidden w-full max-w-[108px] sm:block">
                           <Image
                             src="/Progrentures TestroLab Logo (Dark Backroung) PNG.png"
                             alt="Progrentures TestroLab"
