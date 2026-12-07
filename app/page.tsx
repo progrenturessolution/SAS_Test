@@ -706,9 +706,9 @@ export default function HomePage() {
                       {/* Logo */}
                       <div className="mb-4 sm:mb-7 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2">
                         <span className="flex h-5 w-5 items-center justify-center rounded bg-white text-[9px] font-black shadow-xs sm:hidden" style={{ color: "#324158" }}>T</span>
-                        <span className="hidden w-full max-w-[122px] rounded-sm bg-white p-1 sm:block">
+                        <span className="hidden w-full max-w-[122px] sm:block">
                           <Image
-                            src="/Progrentures TestroLab Logo (White Backroung) PNG.png"
+                            src="/Progrentures TestroLab Logo (Dark Backroung) PNG.png"
                             alt="Progrentures TestroLab"
                             width={240}
                             height={76}
