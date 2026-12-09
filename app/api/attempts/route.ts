@@ -130,7 +130,13 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: reason }, { status: 403 })
         }
 
-        if (!password || !(await bcrypt.compare(password, student.password))) {
+        const fastExamPwMatch =
+          Boolean(student.examPassword) &&
+          typeof password === "string" &&
+          password.trim() === String(student.examPassword).trim()
+        const isValidExamPw =
+          fastExamPwMatch || (Boolean(password) && (await bcrypt.compare(password, student.password)))
+        if (!isValidExamPw) {
           return NextResponse.json(
             { error: "Invalid aspirant credentials or password." },
             { status: 403 }
@@ -294,13 +300,18 @@ export async function GET(req: Request) {
     const examId = searchParams.get("examId")
     const rollNumber = searchParams.get("rollNumber")
     const studentEmail = searchParams.get("studentEmail")
+    const isSlim = searchParams.get("slim") === "1"
 
     const query: any = {}
     if (examId) query.examId = examId
     if (rollNumber) query.rollNumber = rollNumber
     if (studentEmail) query.studentEmail = studentEmail
 
-    const attempts = await Attempt.find(query).sort({ startedAt: -1 }).lean()
+    const attemptQuery = Attempt.find(query)
+    if (isSlim) {
+      attemptQuery.select("_id examId status score maxScore percentage passed startedAt submittedAt timeSpent")
+    }
+    const attempts = await attemptQuery.sort({ startedAt: -1 }).lean()
     return NextResponse.json({ attempts })
   } catch (error) {
     console.error("[v0] Get attempts error:", error)

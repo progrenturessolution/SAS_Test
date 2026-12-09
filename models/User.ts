@@ -84,7 +84,7 @@ const UserSchema = new Schema<IUser>(
 // Passing `next` and then calling it causes "next is not a function" errors.
 UserSchema.pre("save", async function () {
   if (!this.isModified("password")) return
-  this.password = await bcrypt.hash(this.password, 10)
+  this.password = await bcrypt.hash(this.password, 8)
 })
 
 UserSchema.index({ role: 1, instituteId: 1, email: 1 })

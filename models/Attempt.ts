@@ -146,8 +146,14 @@ AttemptSchema.index({ examId: 1, candidateType: 1, status: 1 })
 AttemptSchema.index({ studentEmail: 1, rollNumber: 1, status: 1 })
 AttemptSchema.index({ examId: 1, submittedAt: -1 })
 
-if (mongoose.models.Attempt) {
-  mongoose.deleteModel("Attempt");
+const existingAttempt = mongoose.models.Attempt as mongoose.Model<IAttempt> | undefined
+if (
+  existingAttempt &&
+  (!existingAttempt.schema?.paths?.sectionTimeLeft || !existingAttempt.schema?.paths?.activeSectionId)
+) {
+  mongoose.deleteModel("Attempt")
 }
-const Attempt = mongoose.model<IAttempt>("Attempt", AttemptSchema)
+const Attempt =
+  (mongoose.models.Attempt as mongoose.Model<IAttempt>) ||
+  mongoose.model<IAttempt>("Attempt", AttemptSchema)
 export default Attempt

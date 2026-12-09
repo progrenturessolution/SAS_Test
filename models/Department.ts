@@ -46,10 +46,13 @@ const DepartmentSchema = new Schema<IDepartment>(
 DepartmentSchema.index({ instituteId: 1, code: 1 }, { unique: true })
 DepartmentSchema.index({ instituteId: 1, status: 1 })
 
-if (mongoose.models.Department) {
+const existingDept = mongoose.models.Department as mongoose.Model<IDepartment> | undefined
+if (existingDept && !existingDept.schema?.paths?.hodPassword) {
   mongoose.deleteModel("Department")
 }
-const Department = mongoose.model<IDepartment>("Department", DepartmentSchema)
+const Department =
+  (mongoose.models.Department as mongoose.Model<IDepartment>) ||
+  mongoose.model<IDepartment>("Department", DepartmentSchema)
 
 export default Department
 

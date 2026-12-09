@@ -131,7 +131,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         exam.institute = {
           name: inst.name,
           code: inst.code,
-          logo: isTakeMode && skipLogo ? undefined : (inst.logo || null),
+          logo: skipLogo ? undefined : (inst.logo || null),
           themeColor: inst.themeColor || "#2D3A4A",
         }
         if (wantCapacity && !isTakeMode) {

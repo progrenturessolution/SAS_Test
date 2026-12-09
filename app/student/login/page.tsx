@@ -3,10 +3,11 @@
 import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { GraduationCap } from "lucide-react"
 
 function StudentLoginContent() {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -18,7 +19,9 @@ function StudentLoginContent() {
     if (typeof document !== "undefined") {
       document.title = "Student Portal Login | Testro Lab"
     }
-  }, [])
+    void fetch("/api/student/auth/login", { cache: "no-store" }).catch(() => {})
+    router.prefetch("/student")
+  }, [router])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()

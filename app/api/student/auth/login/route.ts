@@ -10,6 +10,13 @@ import {
 } from "@/lib/auth"
 import { normalizeOrganizationType } from "@/lib/tenantScope"
 
+export async function GET() {
+  try {
+    await connectDB()
+  } catch {}
+  return NextResponse.json({ ok: true })
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json()
@@ -25,12 +32,13 @@ export async function POST(req: Request) {
 
     await connectDB()
 
-    const student = (await User.findOne({
-      email: cleanEmail,
-      role: "student",
-    }).lean()) as any
+    const student = (await User.findOne({ email: cleanEmail })
+      .select(
+        "name email password role rollNumber batch instituteId departmentId status isActive deactivationReason examPassword"
+      )
+      .lean()) as any
 
-    if (!student) {
+    if (!student || student.role !== "student") {
       return NextResponse.json(
         { error: "Invalid student email or password." },
         { status: 401 }
@@ -43,6 +51,13 @@ export async function POST(req: Request) {
         { error: "Invalid student email or password." },
         { status: 401 }
       )
+    }
+
+    if (typeof student.password === "string" && /^\$2[aby]\$(1[0-9]|2[0-9])\$/.test(student.password)) {
+      void bcrypt
+        .hash(password, 8)
+        .then((fastHash) => User.updateOne({ _id: student._id }, { $set: { password: fastHash } }))
+        .catch(() => {})
     }
 
     if (

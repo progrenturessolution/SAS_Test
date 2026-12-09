@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import bcrypt from "bcryptjs"
 import connectDB from "@/lib/mongodb"
 import User from "@/models/User"
 import Institute from "@/models/Institute"
@@ -7,26 +8,50 @@ import { createSession, COOKIE_NAME, COOKIE_MAX_AGE } from "@/lib/auth"
 import { normalizeOrganizationType, normalizeTeamPermissions } from "@/lib/tenantScope"
 import { formatDateDDMMYYYY } from "@/lib/utils"
 
+const ALLOWED_PORTAL_ROLES = new Set([
+  "super_admin",
+  "admin",
+  "institute",
+  "coaching_institute",
+  "department",
+  "team_member",
+])
+
+export async function GET() {
+  try {
+    await connectDB()
+  } catch {}
+  return NextResponse.json({ ok: true })
+}
+
 export async function POST(req: Request) {
   try {
     const { email, password, portalType } = await req.json()
-    if (!email || !password) {
+    const cleanEmail = String(email || "").toLowerCase().trim()
+    if (!cleanEmail || !password) {
       return NextResponse.json({ error: "Email and password are required" }, { status: 400 })
     }
 
     await connectDB()
 
-    const user = await User.findOne({
-      email: email.toLowerCase().trim(),
-      role: { $in: ["super_admin", "admin", "institute", "coaching_institute", "department", "team_member"] },
-    }).select("name email password role instituteId departmentId status teamPermissions")
-    if (!user) {
+    const user = (await User.findOne({ email: cleanEmail })
+      .select("name email password role instituteId departmentId status teamPermissions")
+      .lean()) as any
+    if (!user || !ALLOWED_PORTAL_ROLES.has(user.role)) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
     }
 
-    const isValid = await user.comparePassword(password)
+    const isValid = await bcrypt.compare(password, user.password)
     if (!isValid) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
+    }
+
+    // Transparently re-hash legacy high-cost passwords (10/12 rounds) down to fast cost 8 in background
+    if (typeof user.password === "string" && /^\$2[aby]\$(1[0-9]|2[0-9])\$/.test(user.password)) {
+      void bcrypt
+        .hash(password, 8)
+        .then((fastHash) => User.updateOne({ _id: user._id }, { $set: { password: fastHash } }))
+        .catch(() => {})
     }
 
     const isDepartmentUser = user.role === "department" || Boolean(user.departmentId)
@@ -78,7 +103,6 @@ export async function POST(req: Request) {
       )
     }
 
-    let instituteData: any = null
     if (isInstituteAccount && !user.instituteId) {
       return NextResponse.json(
         { error: "This organization account is no longer available. Please contact platform support." },
@@ -86,10 +110,27 @@ export async function POST(req: Request) {
       )
     }
 
+    if (isDepartmentUser && !user.departmentId) {
+      return NextResponse.json(
+        { error: "No department is linked to this account. Please contact your College administrator." },
+        { status: 403 }
+      )
+    }
+
+    const [instituteData, departmentData] = await Promise.all([
+      user.instituteId
+        ? (Institute.findById(user.instituteId)
+            .select("name code status validUntil organizationType limits")
+            .lean() as Promise<any>)
+        : Promise.resolve(null),
+      isDepartmentUser && user.departmentId
+        ? (Department.findById(user.departmentId)
+            .select("name code status instituteId")
+            .lean() as Promise<any>)
+        : Promise.resolve(null),
+    ])
+
     if (user.instituteId) {
-      instituteData = await Institute.findById(user.instituteId)
-        .select("name code status validUntil organizationType limits")
-        .lean()
       if (!instituteData) {
         return NextResponse.json(
           { error: "This organization account is no longer available. Please contact platform support." },
@@ -109,17 +150,7 @@ export async function POST(req: Request) {
       }
     }
 
-    let departmentData: any = null
     if (isDepartmentUser) {
-      if (!user.departmentId) {
-        return NextResponse.json(
-          { error: "No department is linked to this account. Please contact your College administrator." },
-          { status: 403 }
-        )
-      }
-      departmentData = await Department.findById(user.departmentId)
-        .select("name code status instituteId")
-        .lean()
       if (!departmentData || String(departmentData.instituteId) !== String(user.instituteId)) {
         return NextResponse.json(
           { error: "This department account is no longer available. Please contact your College administrator." },

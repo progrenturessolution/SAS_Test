@@ -372,8 +372,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (body.proctoring) attempt.proctoring = body.proctoring
     if (body.autoSubmit) attempt.proctoring.autoSubmitted = true
 
-    // Calculate score - load exam with lean() and select only needed fields for maximum speed
-    const exam = (await Exam.findById(attempt.examId).select("duration passMarks settings sections").lean()) as any
+    // Calculate score - select ONLY fields needed for grading (skip multi-MB base64 questionImage/optionImages!)
+    const exam = (await Exam.findById(attempt.examId)
+      .select(
+        "duration passMarks settings sections.name sections.type sections.negativeMarking sections.sectionNegativeMark sections.questions._id sections.questions.type sections.questions.questionFormat sections.questions.questionText sections.questions.options sections.questions.correctAnswer sections.questions.modelAnswer sections.questions.rubric sections.questions.explanation sections.questions.caseInsensitive sections.questions.marks sections.questions.negativeMark sections.questions.blanks sections.questions.testCases sections.questions.scoringMode sections.questions.driverCode sections.questions.languages sections.questions.codeLanguage sections.questions.timeLimit sections.questions.memoryLimit"
+      )
+      .lean()) as any
+    const descriptiveAiResults = new Map<
+      string,
+      Awaited<ReturnType<typeof evaluateDescriptiveAnswerWithAI>>
+    >()
+
     if (exam) {
       const codingQuestions = (exam.sections || []).flatMap((section: any) =>
         (section.questions || [])
@@ -382,8 +391,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           .filter(({ answer }: { answer: any }) => typeof answer?.answer === "string" && answer.answer.trim())
       )
 
-      await Promise.all(
-        codingQuestions.map(async ({ question, answer }: { question: any; answer: any }) => {
+      const descriptiveTasks = (exam.sections || []).flatMap((section: any) =>
+        (section.questions || [])
+          .filter((question: any) => question.type === "descriptive")
+          .map((question: any) => {
+            const studentAnswer = findAnswerForQuestion(attempt.answers as any[], question)
+            const ansText =
+              typeof studentAnswer?.answer === "string"
+                ? studentAnswer.answer.trim()
+                : Array.isArray(studentAnswer?.answer)
+                ? studentAnswer.answer.join(" ").trim()
+                : ""
+            return { question, studentAnswer, ansText }
+          })
+          .filter(({ studentAnswer, ansText }: any) => Boolean(studentAnswer && ansText.length > 0))
+      )
+
+      await Promise.all([
+        ...codingQuestions.map(async ({ question, answer }: { question: any; answer: any }) => {
           const language = answer.language || question.languages?.[0] || question.codeLanguage || "Python"
           const languageKey = String(language).toLowerCase().replace(/^c\+\+$/, "cpp")
           const testResults = await executeCodingTests({
@@ -404,8 +429,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           }))
           answer.totalPassed = testResults.filter((result) => result.passed).length
           answer.totalCases = testResults.length
-        })
-      )
+        }),
+        (async () => {
+          const CONCURRENCY = 5
+          for (let i = 0; i < descriptiveTasks.length; i += CONCURRENCY) {
+            const chunk = descriptiveTasks.slice(i, i + CONCURRENCY)
+            await Promise.all(
+              chunk.map(async ({ question }: any) => {
+                const key = String(question._id || "")
+                const matching = descriptiveTasks.find((t: any) => String(t.question._id || "") === key)
+                if (!matching) return
+                const res = await evaluateDescriptiveAnswerWithAI({
+                  questionText: question.questionText,
+                  modelAnswer:
+                    question.modelAnswer ||
+                    (Array.isArray(question.correctAnswer)
+                      ? question.correctAnswer.join(", ")
+                      : (question.correctAnswer as string | undefined)),
+                  rubric: Array.isArray(question.rubric) ? question.rubric : undefined,
+                  explanation: question.explanation,
+                  marks: question.marks,
+                  studentAnswerText: matching.ansText,
+                })
+                descriptiveAiResults.set(key, res)
+              })
+            )
+          }
+        })(),
+      ])
     }
 
     let score = 0
@@ -470,24 +521,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
               }
             }
           } else if (q.type === "descriptive") {
-            const ansText = typeof studentAnswer.answer === "string"
-              ? studentAnswer.answer.trim()
-              : Array.isArray(studentAnswer.answer)
-              ? studentAnswer.answer.join(" ").trim()
-              : ""
+            const qKey = String((q as any)._id || "")
+            const aiResult = descriptiveAiResults.get(qKey)
 
-            if (ansText.length > 0) {
-              const aiResult = await evaluateDescriptiveAnswerWithAI({
-                questionText: q.questionText,
-                modelAnswer:
-                  (q as any).modelAnswer ||
-                  (Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : (q.correctAnswer as string | undefined)),
-                rubric: Array.isArray((q as any).rubric) ? (q as any).rubric : undefined,
-                explanation: (q as any).explanation,
-                marks: q.marks,
-                studentAnswerText: ansText,
-              })
-
+            if (aiResult) {
               earnedMarks = aiResult.score
               isCorrect = aiResult.verdict === "Correct" || aiResult.score >= (q.marks * 0.85)
               studentAnswer.earnedMarks = earnedMarks

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Eye, Pencil, Trash2, Link2, BarChart2, UserCheck, FileText, PlayCircle, HelpCircle, Users, Building2, ShieldAlert, Lock, Calendar, AlertCircle } from "lucide-react"
 import { ExamActionMenu } from "@/components/ExamActionMenu"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import { toast } from "sonner"
 import { getExamEditUrl, getExamSectionLabel, getExamSectionSource, type ExamSectionSource } from "@/lib/examEditHelper"
 import { formatDateDDMMYYYY } from "@/lib/utils"
@@ -81,9 +82,9 @@ export default function AdminDashboardClient() {
   const [examCount, setExamCount] = useState(0)
 
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((r) => r.json())
+    getInstituteAccessCached()
       .then((d) => {
+        if (!d) return
         setHasExamAccess(d.hasExamAccess !== false)
         setHasCompetitiveAccess(d.hasCompetitiveAccess !== false)
         setHasOtherExamsAccess(d.hasOtherExamsAccess !== false)

@@ -66,6 +66,7 @@ import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "@/lib/pyqYears"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   normalizeExamTimingMode,
   reconcileTimingGroups,
@@ -364,9 +365,9 @@ export function EntranceExamStudio({
       return
     }
 
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((res) => res.json())
+    getInstituteAccessCached()
       .then((data) => {
+        if (!data) throw new Error("Failed")
         setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
         const rawAllowed = Array.isArray(data.allowedCompetitiveSubjects)
           ? (data.allowedCompetitiveSubjects.filter((s: unknown): s is CompetitiveSubject =>
@@ -377,9 +378,6 @@ export function EntranceExamStudio({
         setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
         if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
         if (data.examCount !== undefined) setExamCount(Number(data.examCount))
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new Event("institute-settings-updated"))
-        }
       })
       .catch(() => {
         setHasCompetitiveAccess(true)

@@ -32,6 +32,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { formatDateDDMMYYYY } from "@/lib/utils"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 
 interface AdminSidebarProps {
   userName: string
@@ -262,36 +263,44 @@ export default function AdminSidebar({
 
   useEffect(() => {
     if (isSuperAdmin) return
-    const loadAccess = () => {
-      fetch("/api/admin/institute-access", { credentials: "include" })
-        .then((response) => response.json())
+    const applyAccessData = (data: Record<string, any> | null) => {
+      if (!data) return
+      const resolvedOrgType = data.organizationType === "college" ? "college" : "coaching"
+      setOrgType(resolvedOrgType)
+      if (data.departmentName) setDeptName(data.departmentName)
+      if (data.departmentCode) setDeptCode(data.departmentCode)
+      setHasDepartmentsAccess(Boolean(data.hasDepartmentsAccess))
+      setHasTeamAccess(Boolean(data.hasTeamAccess))
+      setHasDepartmentalExamsAccess(Boolean(data.hasDepartmentalExamsAccess))
+      setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
+      setHasExamAccess(data.hasExamAccess !== false)
+      setHasOtherExamsAccess(data.hasOtherExamsAccess !== false)
+      setHasAspirantsAccess(data.hasAspirantsAccess !== false)
+      setHasResultsAccess(data.hasResultsAccess !== false)
+      setHasSupportAccess(
+        data.hasSupportAccess !== undefined
+          ? Boolean(data.hasSupportAccess)
+          : !isDepartment && !isTeamMember
+      )
+      setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
+      if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
+      if (data.examCount !== undefined) setExamCount(Number(data.examCount))
+      if (data.validUntil) setValidUntil(data.validUntil)
+      if (data.logo) setInstituteLogo(data.logo)
+      if (data.themeColor) {
+        setThemeColor(data.themeColor)
+        document.documentElement.style.setProperty("--primary", data.themeColor)
+      }
+    }
+
+    const loadAccess = (force = false) => {
+      getInstituteAccessCached({ force })
         .then((data) => {
-          const resolvedOrgType = data.organizationType === "college" ? "college" : "coaching"
-          setOrgType(resolvedOrgType)
-          if (data.departmentName) setDeptName(data.departmentName)
-          if (data.departmentCode) setDeptCode(data.departmentCode)
-          setHasDepartmentsAccess(Boolean(data.hasDepartmentsAccess))
-          setHasTeamAccess(Boolean(data.hasTeamAccess))
-          setHasDepartmentalExamsAccess(Boolean(data.hasDepartmentalExamsAccess))
-          setHasCompetitiveAccess(data.hasCompetitiveAccess !== false)
-          setHasExamAccess(data.hasExamAccess !== false)
-          setHasOtherExamsAccess(data.hasOtherExamsAccess !== false)
-          setHasAspirantsAccess(data.hasAspirantsAccess !== false)
-          setHasResultsAccess(data.hasResultsAccess !== false)
-          setHasSupportAccess(
-            data.hasSupportAccess !== undefined
-              ? Boolean(data.hasSupportAccess)
-              : !isDepartment && !isTeamMember
-          )
-          setIsExamQuotaReached(Boolean(data.isExamQuotaReached))
-          if (data.maxExams !== undefined) setMaxExams(Number(data.maxExams))
-          if (data.examCount !== undefined) setExamCount(Number(data.examCount))
-          if (data.validUntil) setValidUntil(data.validUntil)
-          if (data.logo) setInstituteLogo(data.logo)
-          if (data.themeColor) {
-            setThemeColor(data.themeColor)
-            document.documentElement.style.setProperty("--primary", data.themeColor)
+          if (data) {
+            applyAccessData(data)
+            return
           }
+          throw new Error("Failed access fetch")
         })
         .catch(() => {
           setHasCompetitiveAccess(orgType !== "college")
@@ -306,10 +315,15 @@ export default function AdminSidebar({
           setIsExamQuotaReached(false)
         })
     }
-    loadAccess()
-    window.addEventListener("institute-settings-updated", loadAccess)
-    return () => window.removeEventListener("institute-settings-updated", loadAccess)
-  }, [isSuperAdmin, isCollegeAdmin, isDepartment, isTeamMember, orgType, pathname])
+    loadAccess(false)
+    const handleForceReload = () => loadAccess(true)
+    window.addEventListener("institute-settings-updated", handleForceReload)
+    window.addEventListener("exam-quota-updated", handleForceReload)
+    return () => {
+      window.removeEventListener("institute-settings-updated", handleForceReload)
+      window.removeEventListener("exam-quota-updated", handleForceReload)
+    }
+  }, [isSuperAdmin, isCollegeAdmin, isDepartment, isTeamMember, orgType])
 
   const navItems = isSuperAdmin
     ? superAdminNavItems

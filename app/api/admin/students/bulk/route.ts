@@ -331,7 +331,7 @@ export async function POST(req: Request) {
 
     const docsToInsert = await Promise.all(
       readyToInsert.map(async (row) => {
-        const hashedPassword = await bcrypt.hash(row.password, 10)
+        const hashedPassword = await bcrypt.hash(row.password, 8)
         return {
           name: row.name,
           email: row.email,

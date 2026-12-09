@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 
 interface CoachingThemeWrapperProps {
   children: React.ReactNode
@@ -33,8 +34,7 @@ export default function CoachingThemeWrapper({
         return
       }
 
-      fetch("/api/admin/institute-access", { credentials: "include" })
-        .then((res) => res.json())
+      getInstituteAccessCached({ force: true })
         .then((data) => {
           if (data?.themeColor) {
             setThemeColor(data.themeColor)

@@ -86,7 +86,25 @@ export async function GET(req: Request) {
             .select("name code status validUntil limits organizationType adminUserId")
             .lean()
         : Promise.resolve(null),
-      Exam.find(examScopeQuery, "_id status createdAt departmentId sections.questions._id").lean(),
+      Exam.aggregate([
+        { $match: examScopeQuery },
+        {
+          $project: {
+            status: 1,
+            createdAt: 1,
+            departmentId: 1,
+            qCount: {
+              $sum: {
+                $map: {
+                  input: { $ifNull: ["$sections", []] },
+                  as: "sec",
+                  in: { $size: { $ifNull: ["$$sec.questions", []] } },
+                },
+              },
+            },
+          },
+        },
+      ]),
       teamCanReadAspirants ? User.countDocuments(studentScopeQuery) : Promise.resolve(0),
       isDept && session.departmentId
         ? Department.findById(session.departmentId).select("name code status limits").lean()
@@ -107,15 +125,10 @@ export async function GET(req: Request) {
     const totalExams = accessibleExams.length
     const activeExams = accessibleExams.filter((e: any) => e.status === "active").length
 
-    const totalQuestions = accessibleExams.reduce((sum: number, exam: any) => {
-      return (
-        sum +
-        (exam.sections || []).reduce(
-          (s: number, sec: { questions: unknown[] }) => s + (sec.questions?.length || 0),
-          0
-        )
-      )
-    }, 0)
+    const totalQuestions = accessibleExams.reduce(
+      (sum: number, exam: any) => sum + (Number(exam.qCount) || 0),
+      0
+    )
 
     const examsThisMonth = accessibleExams.filter(
       (e: any) => e.createdAt && new Date(e.createdAt) >= thisMonth

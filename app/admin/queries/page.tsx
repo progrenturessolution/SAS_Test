@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useRef } from "react"
 import { Lock, ShieldCheck, User } from "lucide-react"
 import { toast } from "sonner"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   getSupportSoundPreference,
   playSupportNotificationSound,
@@ -365,10 +366,9 @@ export default function AdminQueriesPage() {
   }, [connectionState, accessRestricted])
 
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((res) => res.json())
+    getInstituteAccessCached()
       .then((data) => {
-        if (data.themeColor) setThemeColor(data.themeColor)
+        if (data?.themeColor) setThemeColor(data.themeColor)
       })
       .catch(() => {})
   }, [])

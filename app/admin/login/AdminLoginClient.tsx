@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
 
@@ -9,6 +10,7 @@ interface AdminLoginClientProps {
 }
 
 export default function AdminLoginClient({ portalType }: AdminLoginClientProps) {
+  const router = useRouter()
   const isAdminPortal = portalType === "admin"
   const [activePortal, setActivePortal] = useState<"institute" | "admin" | "department">(portalType)
   const isInstitute = activePortal === "institute"
@@ -33,6 +35,16 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
         ? "Department Login | Testro Lab"
         : "Organization Login | Testro Lab"
   }, [isAdminPortal, isDepartmentPortal])
+
+  // Pre-warm login API + MongoDB connection pool and prefetch dashboard chunks while user types
+  useEffect(() => {
+    void fetch("/api/auth/login", { cache: "no-store" }).catch(() => {})
+    if (isAdminPortal) {
+      router.prefetch("/admin/institutes")
+    } else {
+      router.prefetch("/admin")
+    }
+  }, [isAdminPortal, router])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()

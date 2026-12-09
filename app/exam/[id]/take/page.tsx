@@ -1062,6 +1062,14 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     if (isStarted && fullscreenEnabled) requestFullscreen()
   }, [isStarted, fullscreenEnabled, requestFullscreen])
 
+  useEffect(() => {
+    if (isStarted && attemptId) {
+      const suffix = isPublicAttempt ? "&access=public" : ""
+      router.prefetch(`/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}`)
+      router.prefetch(`/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
+    }
+  }, [isStarted, attemptId, id, isPublicAttempt, router])
+
   // Countdown timer - Enforce combined OR section-wise timing + strict scheduled end time
   useEffect(() => {
     if (!exam || !isStarted || examSubmitted) return

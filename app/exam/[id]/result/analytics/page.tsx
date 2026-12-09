@@ -309,7 +309,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
       try {
         const [attemptRes, examRes] = await Promise.all([
           fetch(`/api/attempts/${attemptId}`).then(r => r.json()),
-          fetch(`/api/exams/${id}`).then(r => r.json()),
+          fetch(`/api/exams/${id}?skipLogo=1&capacity=0`).then(r => r.json()),
         ])
 
         if (attemptRes.error) { 
@@ -329,25 +329,38 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
         }
 
         const mainAttempt = attemptRes.attempt
+        const attemptInstitute = mainAttempt?.examId?.institute
+        const hydratedExam =
+          attemptInstitute && examRes.exam
+            ? {
+                ...examRes.exam,
+                institute: {
+                  ...(examRes.exam.institute || {}),
+                  ...attemptInstitute,
+                  logo: attemptInstitute.logo || examRes.exam.institute?.logo || null,
+                },
+              }
+            : examRes.exam
+
         setAttempt(mainAttempt)
-        setExamFull(examRes.exam)
+        setExamFull(hydratedExam)
         setShowResults(attemptRes.showResults ?? true)
-        
-        // Fetch history using rollNumber and studentEmail
-        const historyRes = await fetch(
-          `/api/attempts?examId=${encodeURIComponent(id)}&rollNumber=${encodeURIComponent(mainAttempt.rollNumber || "")}&studentEmail=${encodeURIComponent(mainAttempt.studentEmail || "")}`
-        ).then(r => r.json())
-
-        if (historyRes.attempts) {
-          // Sort by submitted date or startedAt
-          const sortedHistory = historyRes.attempts
-            .filter((a: any) => a._id !== mainAttempt._id && a.status === 'graded')
-            .sort((a: any, b: any) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
-          
-          setHistory([...sortedHistory, mainAttempt])
-        }
-
         setLoading(false)
+        
+        // Fetch score progression history in background without delaying analytics render
+        void fetch(
+          `/api/attempts?examId=${encodeURIComponent(id)}&rollNumber=${encodeURIComponent(mainAttempt.rollNumber || "")}&studentEmail=${encodeURIComponent(mainAttempt.studentEmail || "")}&slim=1`
+        )
+          .then(r => r.json())
+          .then((historyRes) => {
+            if (historyRes?.attempts) {
+              const sortedHistory = historyRes.attempts
+                .filter((a: any) => a._id !== mainAttempt._id && a.status === 'graded')
+                .sort((a: any, b: any) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
+              setHistory([...sortedHistory, mainAttempt])
+            }
+          })
+          .catch(() => {})
       } catch (err) {
         console.error('Error loading results:', err)
         setError("Failed to load results")

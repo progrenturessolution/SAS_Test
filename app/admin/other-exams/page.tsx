@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef, useEffect, KeyboardEvent, Suspense } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   Search,
   ArrowRight,
@@ -347,9 +348,9 @@ function OtherExamsContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((res) => res.json())
+    getInstituteAccessCached()
       .then((data) => {
+        if (!data) return
         if (data.hasOtherExamsAccess !== undefined) {
           setHasOtherExamsAccess(data.hasOtherExamsAccess !== false)
         } else {

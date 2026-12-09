@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/toaster"
 import { ResultActionMenu } from "@/components/ResultActionMenu"
 import { PrintableResultsReport } from "@/components/admin/PrintableResultsReport"
 import { filterResultsByQuery } from "@/lib/resultExportHelpers"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import { toast } from "sonner"
 
 interface Result {
@@ -103,8 +104,7 @@ function ResultsPageInner() {
   }
 
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
+    getInstituteAccessCached()
       .then((d) => {
         if (!d) return
         const orgKind = d.organizationType === "college" ? "college" : "coaching"

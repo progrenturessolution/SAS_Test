@@ -83,7 +83,7 @@ export default function StudentSidebar({
       window.removeEventListener("student-quota-updated", refreshBadges)
       window.removeEventListener("student-upcoming-updated", handleUpcomingEvent)
     }
-  }, [pathname])
+  }, [])
 
   const handleLogout = async () => {
     await fetch("/api/student/auth/logout", { method: "POST" }).catch(() => {})

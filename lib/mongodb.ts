@@ -4,7 +4,6 @@ import type { LookupFunction } from "net"
 
 try {
   dns.setDefaultResultOrder("ipv4first")
-  dns.setServers(["8.8.8.8", "1.1.1.1"])
 } catch {}
 
 const rawMongoUri = process.env.MONGODB_URI || process.env.MONGO_URI || "mongodb://localhost:27017/dummy"
@@ -49,7 +48,6 @@ const resilientLookup: LookupFunction = (hostname, options, callback) => {
   }
 
   let settled = false
-  let pending = 2
   let lastErr: NodeJS.ErrnoException | null = null
 
   const cacheAndDeliver = (addresses: string[]) => {
@@ -64,16 +62,32 @@ const resilientLookup: LookupFunction = (hostname, options, callback) => {
     deliverLookupResult(wantAll, addresses, callback)
   }
 
-  const finishFailure = (err: NodeJS.ErrnoException | null) => {
-    if (err) lastErr = err
-    pending--
-    if (settled || pending > 0) return
-    settled = true
-    if (cachedEntry && Date.now() < cachedEntry.staleUntil && cachedEntry.addresses.length > 0) {
-      deliverLookupResult(wantAll, cachedEntry.addresses, callback)
-      return
-    }
-    callback(lastErr, wantAll ? [] : ("" as unknown as dns.LookupAddress[]), 4)
+  const fallbackExternalDns = (primaryErr: NodeJS.ErrnoException | null) => {
+    if (primaryErr) lastErr = primaryErr
+    customDnsResolver
+      .resolve4(hostname)
+      .then((resolved) => {
+        if (resolved && resolved.length > 0) {
+          cacheAndDeliver(resolved)
+          return
+        }
+        if (settled) return
+        settled = true
+        if (cachedEntry && Date.now() < cachedEntry.staleUntil && cachedEntry.addresses.length > 0) {
+          deliverLookupResult(wantAll, cachedEntry.addresses, callback)
+          return
+        }
+        callback(lastErr, wantAll ? [] : ("" as unknown as dns.LookupAddress[]), 4)
+      })
+      .catch((err) => {
+        if (settled) return
+        settled = true
+        if (cachedEntry && Date.now() < cachedEntry.staleUntil && cachedEntry.addresses.length > 0) {
+          deliverLookupResult(wantAll, cachedEntry.addresses, callback)
+          return
+        }
+        callback(lastErr || (err as NodeJS.ErrnoException), wantAll ? [] : ("" as unknown as dns.LookupAddress[]), 4)
+      })
   }
 
   dns.lookup(hostname, { ...safeOpts, family: 4 }, (err, address) => {
@@ -88,21 +102,8 @@ const resilientLookup: LookupFunction = (hostname, options, callback) => {
         return
       }
     }
-    finishFailure(err)
+    fallbackExternalDns(err)
   })
-
-  customDnsResolver
-    .resolve4(hostname)
-    .then((resolved) => {
-      if (resolved && resolved.length > 0) {
-        cacheAndDeliver(resolved)
-        return
-      }
-      finishFailure(null)
-    })
-    .catch((err) => {
-      finishFailure(err as NodeJS.ErrnoException)
-    })
 }
 
 async function getEffectiveMongoUri(uri: string): Promise<string> {
@@ -188,6 +189,7 @@ if (mongoose.connection.listenerCount("disconnected") === 0) {
 async function connectWithRetry(attempt = 0): Promise<typeof import("mongoose")> {
   const opts: ConnectOptions = {
     bufferCommands: false,
+    autoIndex: process.env.NODE_ENV !== "production",
     maxPoolSize: 10,
     minPoolSize: 1,
     maxIdleTimeMS: 120000,

@@ -535,7 +535,7 @@ export async function PUT(req: Request) {
     }
 
     if (password && String(password).trim().length >= 6) {
-      updateSet.password = await bcrypt.hash(String(password).trim(), 10)
+      updateSet.password = await bcrypt.hash(String(password).trim(), 8)
       updateSet.examPassword = String(password).trim()
     }
 

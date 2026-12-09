@@ -8,6 +8,7 @@ import { ExamActionMenu } from "@/components/ExamActionMenu"
 import { toast } from "sonner"
 import { getExamEditUrl, getExamSectionLabel, getExamSectionSource, type ExamSectionSource } from "@/lib/examEditHelper"
 import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 
 interface Exam {
   _id: string
@@ -57,9 +58,9 @@ export default function ExamsListPage() {
       .then((r) => r.json())
       .then((d) => { setExams(d.exams || []); setLoading(false) })
     
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((r) => r.json())
+    getInstituteAccessCached()
       .then((d) => {
+        if (!d) return
         setIsTeamMember(Boolean(d.isTeamMember))
         setHasCompetitiveAccess(d.hasCompetitiveAccess !== false)
         setHasExamAccess(d.hasExamAccess !== false)

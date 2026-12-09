@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   Search,
   X,
@@ -374,9 +375,9 @@ export default function StudentsPage() {
 
   // Load theme color and access permissions
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((res) => res.json())
+    getInstituteAccessCached()
       .then((data) => {
+        if (!data) return
         if (data.themeColor) setThemeColor(data.themeColor)
         const orgKind = data.organizationType === "college" ? "college" : "coaching"
         setOrganizationType(orgKind)

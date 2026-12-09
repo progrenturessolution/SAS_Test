@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
+import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   AlertCircle,
   ArrowLeft,
@@ -507,9 +508,9 @@ function DepartmentalExamsStudioContent() {
   const activeEditRegenBatchRef = useRef<string | null>(null)
 
   useEffect(() => {
-    fetch("/api/admin/institute-access", { credentials: "include" })
-      .then((r) => r.json())
+    getInstituteAccessCached()
       .then((d) => {
+        if (!d) return
         setHasAccess(Boolean(d.hasDepartmentalExamsAccess))
         setIsCollegeAdmin(Boolean(d.isCollegeAdmin))
         setIsQuotaReached(Boolean(d.isExamQuotaReached))

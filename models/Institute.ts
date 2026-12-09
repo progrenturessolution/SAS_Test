@@ -92,9 +92,12 @@ const InstituteSchema = new Schema<IInstitute>(
   { timestamps: true }
 )
 
-if (mongoose.models.Institute) {
+const existingInstitute = mongoose.models.Institute as mongoose.Model<IInstitute> | undefined
+if (existingInstitute && !existingInstitute.schema?.paths?.organizationType) {
   mongoose.deleteModel("Institute")
 }
-const Institute = mongoose.model<IInstitute>("Institute", InstituteSchema)
+const Institute =
+  (mongoose.models.Institute as mongoose.Model<IInstitute>) ||
+  mongoose.model<IInstitute>("Institute", InstituteSchema)
 
 export default Institute
