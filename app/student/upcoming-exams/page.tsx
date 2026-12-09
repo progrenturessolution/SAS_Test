@@ -23,11 +23,6 @@ import {
   getScheduleStatus,
 } from "@/lib/examSchedule"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
-import {
-  buildStudentResultHref,
-  ResultLiveActionButton,
-  ResultLivePill,
-} from "@/components/student/ResultLiveBadge"
 import { toast } from "sonner"
 
 interface OrgExamItem {
@@ -44,7 +39,6 @@ interface OrgExamItem {
   createdAt: string
   settings: {
     showResults?: boolean
-    resultsPublished?: boolean
     startDate?: string
     startTime?: string
     endDate?: string
@@ -61,7 +55,6 @@ interface OrgExamItem {
   attemptScore: number | null
   attemptPercentage: number | null
   attemptPassed: boolean | null
-  resultsPublished?: boolean
   showResults: boolean
 }
 
@@ -71,7 +64,7 @@ export default function StudentUpcomingExamsPage() {
   const [instituteName, setInstituteName] = useState("Your Coaching Organization")
   const [themeColor, setThemeColor] = useState("#324158")
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<"upcoming_live" | "results_live" | "attempted" | "all">("upcoming_live")
+  const [tab, setTab] = useState<"upcoming_live" | "attempted" | "all">("upcoming_live")
   const [search, setSearch] = useState("")
   const [launchingId, setLaunchingId] = useState<string | null>(null)
   const [, setNowTick] = useState(Date.now())
@@ -125,13 +118,6 @@ export default function StudentUpcomingExamsPage() {
     }).length
   }, [computedExams])
 
-  const publishedResultsCount = useMemo(() => {
-    return computedExams.filter((ex) => {
-      const isCompleted = ex.attemptStatus && ex.attemptStatus !== "in-progress"
-      return Boolean(isCompleted && ex.resultsPublished && ex.showResults && ex.attemptId)
-    }).length
-  }, [computedExams])
-
   useEffect(() => {
     if (loading || typeof window === "undefined") return
     window.dispatchEvent(
@@ -146,8 +132,6 @@ export default function StudentUpcomingExamsPage() {
       if (tab === "upcoming_live") {
         if (ex.scheduleStatus === "ended" && !isCompleted) return false
         if (isCompleted) return false
-      } else if (tab === "results_live") {
-        if (!isCompleted || !ex.resultsPublished || !ex.showResults || !ex.attemptId) return false
       } else if (tab === "attempted") {
         if (!ex.attemptStatus) return false
       }
@@ -165,7 +149,7 @@ export default function StudentUpcomingExamsPage() {
     if (!res.ok) {
       setLaunchingId(null)
       if (res.alreadySubmitted && res.attemptId) {
-        router.push(buildStudentResultHref(examId, res.attemptId))
+        router.push(`/exam/${examId}/result/analytics?attemptId=${res.attemptId}&from=student&returnTo=/student/upcoming-exams`)
         return
       }
       toast.error(res.error || "Unable to open exam.")
@@ -197,32 +181,20 @@ export default function StudentUpcomingExamsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {[
             { id: "upcoming_live", label: "Upcoming & Live" },
-            { id: "results_live", label: "Results Live", count: publishedResultsCount },
             { id: "attempted", label: "Already Attempted" },
             { id: "all", label: "All Active Org Exams" },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id as "upcoming_live" | "results_live" | "attempted" | "all")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              onClick={() => setTab(item.id as "upcoming_live" | "attempted" | "all")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 tab === item.id
                   ? "bg-[#324158] text-white shadow-2xs"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
               }`}
             >
-              <span>{item.label}</span>
-              {typeof item.count === "number" && item.count > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    tab === item.id
-                      ? "bg-emerald-500 text-white"
-                      : "bg-emerald-100 text-emerald-700"
-                  }`}
-                >
-                  {item.count}
-                </span>
-              )}
+              {item.label}
             </button>
           ))}
         </div>
@@ -260,25 +232,11 @@ export default function StudentUpcomingExamsPage() {
           <p className="text-sm font-semibold text-slate-700">
             {tab === "upcoming_live"
               ? "No pending upcoming or live exams right now."
-              : tab === "results_live"
-                ? "No published exam results yet."
-                : "No exams match your filter."}
+              : "No exams match your filter."}
           </p>
           <p className="text-xs text-slate-400">
             Check &ldquo;All Active Org Exams&rdquo; to see previously attempted or closed tests.
           </p>
-          {tab === "upcoming_live" && publishedResultsCount > 0 && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setTab("results_live")}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                <span>View {publishedResultsCount} Live Exam {publishedResultsCount === 1 ? "Result" : "Results"}</span>
-              </button>
-            </div>
-          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
@@ -298,23 +256,18 @@ export default function StudentUpcomingExamsPage() {
                 className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col justify-between gap-4 hover:border-slate-300 transition-all"
               >
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          isLive
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : isUpcoming
-                            ? "bg-blue-50 text-blue-700 border border-blue-200"
-                            : "bg-slate-100 text-slate-600 border border-slate-200"
-                        }`}
-                      >
-                        {isLive ? "Live Now" : isUpcoming ? "Upcoming" : "Window Ended"}
-                      </span>
-                      {isCompleted && ex.resultsPublished && ex.showResults && ex.attemptId && (
-                        <ResultLivePill examId={ex._id} attemptId={ex.attemptId} />
-                      )}
-                    </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        isLive
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : isUpcoming
+                          ? "bg-blue-50 text-blue-700 border border-blue-200"
+                          : "bg-slate-100 text-slate-600 border border-slate-200"
+                      }`}
+                    >
+                      {isLive ? "Live Now" : isUpcoming ? "Upcoming" : "Window Ended"}
+                    </span>
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#eaf0f8] text-[#324158]">
                       {ex.examType}
                     </span>
@@ -373,16 +326,9 @@ export default function StudentUpcomingExamsPage() {
 
                 <div className="pt-2 border-t border-slate-100">
                   {isCompleted ? (
-                    ex.resultsPublished && ex.showResults && ex.attemptId ? (
-                      <ResultLiveActionButton
-                        examId={ex._id}
-                        attemptId={ex.attemptId}
-                        label={`Result Live · ${ex.attemptPercentage ?? 0}%`}
-                        fullWidth
-                      />
-                    ) : ex.showResults && ex.attemptId ? (
+                    ex.showResults && ex.attemptId ? (
                       <Link
-                        href={buildStudentResultHref(ex._id, ex.attemptId)}
+                        href={`/exam/${ex._id}/result/analytics?attemptId=${ex.attemptId}&from=student&returnTo=/student/upcoming-exams`}
                         className="w-full py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158] flex items-center justify-center gap-1.5"
                       >
                         <BarChart2 className="w-3.5 h-3.5" />

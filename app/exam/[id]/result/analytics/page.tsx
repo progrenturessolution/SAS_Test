@@ -291,6 +291,9 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
   const searchParams = useSearchParams()
   const attemptId = searchParams.get("attemptId")
   const fromStudent = searchParams.get("from") === "student"
+  const returnToParam = searchParams.get("returnTo")
+  const studentReturnHref =
+    returnToParam && returnToParam.startsWith("/student") ? returnToParam : "/student/results"
   const hasPublicParam = searchParams.get("access") === "public" || searchParams.get("type") === "public"
   const router = useRouter()
 
@@ -305,7 +308,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
 
   useEffect(() => {
     if (!attemptId) {
-      router.push(fromStudent ? "/student/given-exams" : getExamPortalUrl(id, hasPublicParam))
+      router.push(fromStudent ? studentReturnHref : getExamPortalUrl(id, hasPublicParam))
       return
     }
     
@@ -373,7 +376,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
     }
 
     fetchMainData()
-  }, [attemptId, fromStudent, hasPublicParam, id, router])
+  }, [attemptId, fromStudent, hasPublicParam, id, router, studentReturnHref])
 
   const answersMatch = (
     studentAnswer: string | string[],
@@ -1037,14 +1040,25 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
           <Link
             href={
               fromStudent
-                ? "/student/given-exams"
+                ? studentReturnHref
                 : getExamPortalUrl(id, hasPublicParam || attempt?.candidateType === "public")
             }
             className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 sm:px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-colors"
           >
             ← {fromStudent ? (
               <>
-                <span className="hidden sm:inline">My </span>Exams
+                <span className="hidden sm:inline">
+                  {studentReturnHref === "/student/practice-tests"
+                    ? "Practice "
+                    : studentReturnHref === "/student/given-exams"
+                      ? "Given "
+                      : "Exam "}
+                </span>
+                {studentReturnHref === "/student/practice-tests"
+                  ? "Tests"
+                  : studentReturnHref === "/student/given-exams"
+                    ? "Exams"
+                    : "Results"}
               </>
             ) : (
               <>

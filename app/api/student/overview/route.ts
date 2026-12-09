@@ -173,12 +173,9 @@ export async function GET(req: Request) {
         return !isCompleted
       })
 
-    const formatAttemptPreview = (a: any) => {
+    const recentGiven = (studentAttempts as any[]).slice(0, 5).map((a) => {
       const ex = examMap.get(String(a.examId || ""))
       const resultsPublished = Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
-      const showResults = ex?.isStudentPractice
-        ? true
-        : ex?.settings?.showResults !== false || resultsPublished
       return {
         _id: String(a._id),
         examId: String(a.examId || ""),
@@ -193,22 +190,16 @@ export async function GET(req: Request) {
         passed: Boolean(a.passed),
         startedAt: a.startedAt,
         submittedAt: a.submittedAt,
-        resultsPublished,
-        showResults,
+        showResults: ex?.isStudentPractice
+          ? true
+          : ex?.settings?.showResults !== false || resultsPublished,
       }
-    }
+    })
 
-    const recentSlice = (studentAttempts as any[]).slice(0, 5).map(formatAttemptPreview)
-    const recentIds = new Set(recentSlice.map((item) => item._id))
-    const olderPublishedAttempts = (studentAttempts as any[])
-      .slice(5)
-      .filter((a) => {
-        if (a.status === "in-progress" || recentIds.has(String(a._id))) return false
-        const ex = examMap.get(String(a.examId || ""))
-        return Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
-      })
-      .map(formatAttemptPreview)
-    const recentGiven = [...olderPublishedAttempts, ...recentSlice].slice(0, 6)
+    const resultsLiveCount = completedAttempts.filter((a) => {
+      const ex = examMap.get(String(a.examId || ""))
+      return Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
+    }).length
 
     return NextResponse.json({
       student,
@@ -225,6 +216,7 @@ export async function GET(req: Request) {
         inProgressCount: (studentAttempts as any[]).length - completedAttempts.length,
         orgUpcomingLiveCount: enrichedOrgExams.length,
         practiceCreatedCount: practiceExams.length,
+        resultsLiveCount,
         avgPercentage,
         bestPercentage,
         passedCount,

@@ -18,11 +18,6 @@ import {
   Lock,
 } from "lucide-react"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
-import {
-  buildStudentResultHref,
-  ResultLiveActionButton,
-  ResultLivePill,
-} from "@/components/student/ResultLiveBadge"
 import { formatCountdown, formatScheduleDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 import { toast } from "sonner"
 
@@ -66,7 +61,6 @@ interface OverviewResponse {
     percentage: number
     passed: boolean
     submittedAt?: string
-    resultsPublished?: boolean
     showResults: boolean
   }>
   upcomingPreview: Array<{
@@ -87,7 +81,6 @@ interface OverviewResponse {
     startsInSeconds: number | null
     attemptId: string | null
     attemptStatus: string | null
-    resultsPublished?: boolean
     showResults: boolean
   }>
   recentPracticeExams: Array<{
@@ -133,7 +126,7 @@ export default function StudentDashboardPage() {
     if (!res.ok) {
       setLaunchingId(null)
       if (res.alreadySubmitted && res.attemptId) {
-        router.push(buildStudentResultHref(examId, res.attemptId))
+        router.push(`/exam/${examId}/result/analytics?attemptId=${res.attemptId}&from=student&returnTo=/student`)
         return
       }
       toast.error(res.error || "Failed to launch exam")
@@ -370,15 +363,9 @@ export default function StudentDashboardPage() {
 
                     <div className="shrink-0">
                       {isCompleted ? (
-                        ex.resultsPublished && ex.showResults && ex.attemptId ? (
-                          <ResultLiveActionButton
-                            examId={ex._id}
-                            attemptId={ex.attemptId}
-                            label="Result Live"
-                          />
-                        ) : ex.showResults && ex.attemptId ? (
+                        ex.showResults && ex.attemptId ? (
                           <Link
-                            href={buildStudentResultHref(ex._id, ex.attemptId)}
+                            href={`/exam/${ex._id}/result/analytics?attemptId=${ex.attemptId}&from=student&returnTo=/student`}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158]"
                           >
                             <BarChart2 className="w-3.5 h-3.5" />
@@ -463,9 +450,6 @@ export default function StudentDashboardPage() {
                         {att.isStudentPractice ? "Self-Practice" : "Coaching Exam"}
                       </span>
                       <span className="text-[10px] font-semibold text-slate-500">{att.examType}</span>
-                      {att.status !== "in-progress" && att.resultsPublished && att.showResults && (
-                        <ResultLivePill examId={att.examId} attemptId={att._id} />
-                      )}
                     </div>
                     <h3 className="text-sm font-semibold text-[#324158] truncate">{att.examTitle}</h3>
                     <p className="text-[11px] text-slate-500">
@@ -487,15 +471,9 @@ export default function StudentDashboardPage() {
                         <Play className="w-3.5 h-3.5" />
                         <span>Resume</span>
                       </button>
-                    ) : att.resultsPublished && att.showResults ? (
-                      <ResultLiveActionButton
-                        examId={att.examId}
-                        attemptId={att._id}
-                        label="Result Live"
-                      />
                     ) : att.showResults ? (
                       <Link
-                        href={buildStudentResultHref(att.examId, att._id)}
+                        href={`/exam/${att.examId}/result/analytics?attemptId=${att._id}&from=student&returnTo=/student`}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158]"
                       >
                         <BarChart2 className="w-3.5 h-3.5" />
@@ -555,7 +533,7 @@ export default function StudentDashboardPage() {
 
                   {isCompleted && ex.attemptId ? (
                     <Link
-                      href={buildStudentResultHref(ex._id, ex.attemptId)}
+                      href={`/exam/${ex._id}/result/analytics?attemptId=${ex.attemptId}&from=student&returnTo=/student`}
                       className="w-full py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158] text-center"
                     >
                       Result: {ex.percentage ?? 0}% · Analytics

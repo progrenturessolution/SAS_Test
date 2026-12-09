@@ -7,6 +7,8 @@ import { useEffect, useState } from "react"
 import {
   LayoutDashboard,
   Sparkles,
+  Layers,
+  Award,
   ClipboardCheck,
   CalendarClock,
   LogOut,
@@ -43,7 +45,9 @@ export default function StudentSidebar({
   const [mobileOpen, setMobileOpen] = useState(false)
   const [pendingHref, setPendingHref] = useState<string | null>(null)
   const [quotaBadge, setQuotaBadge] = useState<{ remaining: number; max: number } | null>(null)
+  const [practiceCount, setPracticeCount] = useState<number>(0)
   const [upcomingCount, setUpcomingCount] = useState<number>(0)
+  const [resultsLiveCount, setResultsLiveCount] = useState<number>(0)
 
   useEffect(() => {
     setMobileOpen(false)
@@ -64,6 +68,8 @@ export default function StudentSidebar({
           }
           if (data.stats) {
             setUpcomingCount(Number(data.stats.orgUpcomingLiveCount ?? 0))
+            setPracticeCount(Number(data.stats.practiceCreatedCount ?? 0))
+            setResultsLiveCount(Number(data.stats.resultsLiveCount ?? 0))
           }
         })
         .catch(() => {})
@@ -106,9 +112,11 @@ export default function StudentSidebar({
       badgeTone: quotaBadge && quotaBadge.remaining === 0 ? "amber" : "slate",
     },
     {
-      href: "/student/given-exams",
-      label: "Given Exams",
-      icon: ClipboardCheck,
+      href: "/student/practice-tests",
+      label: "My Practice Tests",
+      icon: Layers,
+      badge: practiceCount > 0 ? String(practiceCount) : undefined,
+      badgeTone: "slate",
     },
     {
       href: "/student/upcoming-exams",
@@ -116,6 +124,18 @@ export default function StudentSidebar({
       icon: CalendarClock,
       badge: upcomingCount > 0 ? String(upcomingCount) : undefined,
       badgeTone: "emerald",
+    },
+    {
+      href: "/student/given-exams",
+      label: "Given Exams",
+      icon: ClipboardCheck,
+    },
+    {
+      href: "/student/results",
+      label: "Results",
+      icon: Award,
+      badge: resultsLiveCount > 0 ? `${resultsLiveCount} Live` : undefined,
+      badgeTone: "brand",
     },
   ]
 
@@ -161,6 +181,8 @@ export default function StudentSidebar({
                 className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                   active
                     ? "bg-white/20 text-white"
+                    : item.badgeTone === "brand"
+                    ? "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20"
                     : item.badgeTone === "emerald"
                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                     : item.badgeTone === "amber"

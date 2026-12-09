@@ -6,41 +6,18 @@ import { useRouter, useSearchParams } from "next/navigation"
 import {
   Sparkles,
   Play,
-  BarChart2,
   Loader2,
   CheckCircle2,
-  Clock,
-  Layers,
-  Edit3,
+  ArrowLeft,
 } from "lucide-react"
 import { EntranceExamStudio } from "@/components/exams/EntranceExamStudio"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
 import { toast } from "sonner"
 
-interface StudentPracticeExam {
-  _id: string
-  title: string
-  examType: string
-  subject: string
-  class?: string
-  duration: number
-  totalMarks: number
-  questionCount: number
-  editCount?: number
-  aiRegeneratedEditCount?: number
-  quotaConsumed?: number
-  createdAt: string
-  attemptId: string | null
-  attemptStatus: string | null
-  attemptPercentage: number | null
-}
-
 function StudentEntranceExamContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const editParam = searchParams.get("edit")
-  const [view, setView] = useState<"studio" | "library">(editParam ? "studio" : "studio")
-  const [practiceExams, setPracticeExams] = useState<StudentPracticeExam[]>([])
   const [quota, setQuota] = useState({
     maxPracticeExams: 5,
     practiceExamsUsed: 0,
@@ -50,11 +27,7 @@ function StudentEntranceExamContent() {
   const [newlyCreatedExam, setNewlyCreatedExam] = useState<any | null>(null)
   const [launchingId, setLaunchingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (editParam) setView("studio")
-  }, [editParam])
-
-  const loadPracticeExams = useCallback(() => {
+  const loadQuota = useCallback(() => {
     fetch("/api/student/exams", { credentials: "include" })
       .then((r) => {
         if (r.status === 401) {
@@ -65,17 +38,16 @@ function StudentEntranceExamContent() {
       })
       .then((data) => {
         if (!data || data.error) return
-        setPracticeExams(Array.isArray(data.exams) ? data.exams : [])
         if (data.quota) setQuota((prev) => ({ ...prev, ...data.quota }))
       })
       .catch(() => {})
   }, [router])
 
   useEffect(() => {
-    loadPracticeExams()
-    window.addEventListener("student-quota-updated", loadPracticeExams)
-    return () => window.removeEventListener("student-quota-updated", loadPracticeExams)
-  }, [loadPracticeExams])
+    loadQuota()
+    window.addEventListener("student-quota-updated", loadQuota)
+    return () => window.removeEventListener("student-quota-updated", loadQuota)
+  }, [loadQuota])
 
   const handleStartExam = async (examId: string) => {
     setLaunchingId(examId)
@@ -83,7 +55,7 @@ function StudentEntranceExamContent() {
     if (!res.ok) {
       setLaunchingId(null)
       if (res.alreadySubmitted && res.attemptId) {
-        router.push(`/exam/${examId}/result/analytics?attemptId=${res.attemptId}`)
+        router.push(`/exam/${examId}/result/analytics?attemptId=${res.attemptId}&from=student&returnTo=${encodeURIComponent("/student/practice-tests")}`)
         return
       }
       toast.error(res.error || "Unable to launch practice exam.")
@@ -92,38 +64,23 @@ function StudentEntranceExamContent() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Student Top Sub-Navigation Bar */}
+      {/* Quota & Studio Context Header */}
       <div className="bg-white border-b border-slate-200/80 px-4 sm:px-8 py-3">
-        <div className="mx-auto max-w-[1400px] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setView("studio")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                view === "studio"
-                  ? "bg-[#324158] text-white shadow-2xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
-              }`}
-            >
+        <div className="mx-auto max-w-[1400px] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            {editParam && (
+              <Link
+                href="/student/practice-tests"
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-[#324158] hover:bg-slate-50 inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>My Practice Tests</span>
+              </Link>
+            )}
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#eaf0f8] text-[#324158] text-xs font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
               <span>{editParam ? "Editing Practice Exam" : "Create Entrance Exam"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (editParam) router.replace("/student/entrance-exam")
-                loadPracticeExams()
-                setView("library")
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                view === "library"
-                  ? "bg-[#324158] text-white shadow-2xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>My Practice Tests ({practiceExams.length})</span>
-            </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -137,130 +94,23 @@ function StudentEntranceExamContent() {
         </div>
       </div>
 
-      {/* Main Content */}
-      {view === "studio" ? (
-        <EntranceExamStudio
-          key={editParam || "create"}
-          mode="student"
-          onStudentExamCreated={(exam, updatedQuota) => {
-            if (updatedQuota) setQuota((prev) => ({ ...prev, ...updatedQuota }))
-            if (editParam) {
-              router.replace("/student/entrance-exam")
-              setView("library")
-            } else {
-              setNewlyCreatedExam(exam)
-            }
-            loadPracticeExams()
-          }}
-        />
-      ) : (
-        <div className="mx-auto max-w-[1400px] px-4 sm:px-8 py-6 sm:py-8 space-y-5">
-          <div>
-            <h1 className="text-xl font-bold text-[#324158]">My Self-Practice Entrance Exams</h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Start, edit, resume, or inspect analytics for the custom practice tests you created. Regenerating AI questions during edit consumes +1 exam quota.
-            </p>
-          </div>
-
-          {practiceExams.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
-              <Sparkles className="w-9 h-9 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-slate-700">No self-practice exams created yet</p>
-              <button
-                type="button"
-                onClick={() => setView("studio")}
-                className="px-5 py-2.5 rounded-xl bg-[#324158] text-white text-xs font-semibold cursor-pointer hover:bg-[#263449]"
-              >
-                Create Your First Practice Exam
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {practiceExams.map((ex) => {
-                const isCompleted = ex.attemptStatus && ex.attemptStatus !== "in-progress"
-                const isLaunching = launchingId === ex._id
-                return (
-                  <div
-                    key={ex._id}
-                    className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs flex flex-col justify-between gap-4"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#eaf0f8] text-[#324158]">
-                            {ex.examType}
-                          </span>
-                          {(ex.editCount ?? 0) > 0 && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                              Edited {ex.editCount}x
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          {new Date(ex.createdAt).toLocaleDateString("en-IN", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          })}
-                        </span>
-                      </div>
-                      <h3 className="text-base font-bold text-[#324158] line-clamp-2">{ex.title}</h3>
-                      <p className="text-xs text-slate-500">{ex.subject}</p>
-                      <div className="flex items-center gap-3 text-xs text-slate-600 pt-1">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" /> {ex.duration}m
-                        </span>
-                        <span>{ex.questionCount} Qs · {ex.totalMarks} Marks</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {isCompleted && ex.attemptId ? (
-                        <Link
-                          href={`/exam/${ex._id}/result/analytics?attemptId=${ex.attemptId}`}
-                          className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158] flex items-center justify-center gap-1.5"
-                        >
-                          <BarChart2 className="w-3.5 h-3.5" />
-                          <span>Score: {ex.attemptPercentage ?? 0}%</span>
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isLaunching}
-                          onClick={() => handleStartExam(ex._id)}
-                          className="flex-1 py-2.5 rounded-xl bg-[#324158] hover:bg-[#263449] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                        >
-                          {isLaunching ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Play className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {ex.attemptStatus === "in-progress" ? "Resume" : "Start Test"}
-                          </span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          router.push(`/student/entrance-exam?edit=${ex._id}`)
-                          setView("studio")
-                        }}
-                        className="px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#324158] inline-flex items-center gap-1.5 cursor-pointer"
-                        title="Edit Practice Exam"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      )}
+      {/* Entrance Exam Studio */}
+      <EntranceExamStudio
+        key={editParam || "create"}
+        mode="student"
+        onStudentExamCreated={(exam, updatedQuota) => {
+          if (updatedQuota) setQuota((prev) => ({ ...prev, ...updatedQuota }))
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new Event("student-quota-updated"))
+          }
+          if (editParam) {
+            router.push("/student/practice-tests")
+          } else {
+            setNewlyCreatedExam(exam)
+          }
+          loadQuota()
+        }}
+      />
 
       {/* Celebratory Modal Immediately After Student Creates Practice Exam */}
       {newlyCreatedExam && (
@@ -298,11 +148,11 @@ function StudentEntranceExamContent() {
                 type="button"
                 onClick={() => {
                   setNewlyCreatedExam(null)
-                  setView("library")
+                  router.push("/student/practice-tests")
                 }}
                 className="py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs sm:text-sm font-semibold cursor-pointer"
               >
-                Save for Later
+                My Practice Tests
               </button>
             </div>
           </div>
