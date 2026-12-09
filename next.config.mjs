@@ -8,6 +8,7 @@ const nextConfig = {
     root: path.dirname(fileURLToPath(import.meta.url)),
   },
   experimental: {
+    turbopackFileSystemCacheForDev: false,
     optimizePackageImports: [
       'lucide-react',
       'date-fns',

@@ -44,6 +44,7 @@ export async function GET(req: Request) {
             passMarks: 1,
             createdAt: 1,
             "settings.showResults": 1,
+            "settings.resultsPublished": 1,
             "settings.startDate": 1,
             "settings.startTime": 1,
             "settings.endDate": 1,
@@ -120,7 +121,7 @@ export async function GET(req: Request) {
     const attemptExamDocs =
       attemptExamIds.length > 0
         ? await Exam.find({ _id: { $in: attemptExamIds } })
-            .select("title examType subject isStudentPractice totalMarks passMarks duration settings.showResults")
+            .select("title examType subject isStudentPractice totalMarks passMarks duration settings.showResults settings.resultsPublished")
             .lean()
         : []
     const examMap = new Map((attemptExamDocs as any[]).map((e) => [String(e._id), e]))
@@ -162,7 +163,8 @@ export async function GET(req: Request) {
           endsInSeconds: sched.secondsUntilEnd,
           attemptId: att ? String(att._id) : null,
           attemptStatus: att?.status || null,
-          showResults: ex.settings?.showResults !== false,
+          resultsPublished: ex.settings?.resultsPublished === true,
+          showResults: ex.settings?.showResults !== false || ex.settings?.resultsPublished === true,
         }
       })
       .filter((ex) => {
@@ -171,8 +173,12 @@ export async function GET(req: Request) {
         return !isCompleted
       })
 
-    const recentGiven = (studentAttempts as any[]).slice(0, 5).map((a) => {
+    const formatAttemptPreview = (a: any) => {
       const ex = examMap.get(String(a.examId || ""))
+      const resultsPublished = Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
+      const showResults = ex?.isStudentPractice
+        ? true
+        : ex?.settings?.showResults !== false || resultsPublished
       return {
         _id: String(a._id),
         examId: String(a.examId || ""),
@@ -187,9 +193,22 @@ export async function GET(req: Request) {
         passed: Boolean(a.passed),
         startedAt: a.startedAt,
         submittedAt: a.submittedAt,
-        showResults: ex?.isStudentPractice ? true : ex?.settings?.showResults !== false,
+        resultsPublished,
+        showResults,
       }
-    })
+    }
+
+    const recentSlice = (studentAttempts as any[]).slice(0, 5).map(formatAttemptPreview)
+    const recentIds = new Set(recentSlice.map((item) => item._id))
+    const olderPublishedAttempts = (studentAttempts as any[])
+      .slice(5)
+      .filter((a) => {
+        if (a.status === "in-progress" || recentIds.has(String(a._id))) return false
+        const ex = examMap.get(String(a.examId || ""))
+        return Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
+      })
+      .map(formatAttemptPreview)
+    const recentGiven = [...olderPublishedAttempts, ...recentSlice].slice(0, 6)
 
     return NextResponse.json({
       student,

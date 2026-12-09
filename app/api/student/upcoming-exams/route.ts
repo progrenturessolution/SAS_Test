@@ -40,6 +40,7 @@ export async function GET(req: Request) {
           createdAt: 1,
           proctoring: 1,
           "settings.showResults": 1,
+          "settings.resultsPublished": 1,
           "settings.allowCalculator": 1,
           "settings.enableCalculator": 1,
           "settings.startDate": 1,
@@ -109,7 +110,8 @@ export async function GET(req: Request) {
         attemptScore: att?.score ?? null,
         attemptPercentage: att?.percentage !== undefined ? Math.round(Number(att.percentage)) : null,
         attemptPassed: att?.passed ?? null,
-        showResults: ex.settings?.showResults !== false,
+        resultsPublished: ex.settings?.resultsPublished === true,
+        showResults: ex.settings?.showResults !== false || ex.settings?.resultsPublished === true,
       }
     })
 

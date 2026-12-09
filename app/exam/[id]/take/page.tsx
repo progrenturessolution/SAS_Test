@@ -62,6 +62,13 @@ import {
   getExamPortalUrl,
   formatExamInstructions,
 } from "@/lib/attemptHelpers"
+import {
+  buildAnsweredQuestionIdSet,
+  findNextSwitchableTabOnExpiry,
+  getOrderedTimingStageKeys,
+  getSectionLockState,
+  isTimingStageCompleted,
+} from "@/lib/examTiming"
 
 // ─── Micro-toast types ────────────────────────────────────────────────────────
 interface Toast { id: number; message: string; type: "warn" | "info" | "danger" }
@@ -419,6 +426,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       timerLabel: string
       allocatedSeconds?: number
       isSharedPool?: boolean
+      questions: Question[]
     }[]
   >([])
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1105,9 +1113,14 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
           sectionTimeLeftRef.current = curMap
           setSectionTimeLeft(curMap)
 
-          const nextUnlocked = tabs.find(
-            (tab) => tab.timerKey !== curTimerKey && (Number(curMap[tab.timerKey]) || 0) > 0
-          )
+          const answeredIds = buildAnsweredQuestionIdSet(answersRef.current)
+          const nextUnlocked = findNextSwitchableTabOnExpiry({
+            curSecId,
+            curTimerKey,
+            tabs,
+            sectionTimeLeft: curMap,
+            answeredIds,
+          })
           const remainingTotal = Object.values(curMap).reduce(
             (sum, secVal) => sum + Math.max(0, Number(secVal) || 0),
             0
@@ -1298,11 +1311,24 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     saveToDb: boolean = false,
     options?: { preserveReviewIfMarked?: boolean }
   ) => {
+    let activePoolInfo: { key: string; label: string; wasComplete: boolean } | null = null
     if (isPooledTimingMode(exam?.settings) && activeSectionIdRef.current) {
       const activeTabObj = sectionTabsRef.current.find((tb) => tb.id === activeSectionIdRef.current)
       const activeKey = activeTabObj?.timerKey || activeSectionIdRef.current
       if (sectionTimeLeftRef.current[activeKey] !== undefined && sectionTimeLeftRef.current[activeKey] <= 0) {
         return
+      }
+      if (activeTabObj) {
+        activePoolInfo = {
+          key: activeKey,
+          label: activeTabObj.timerLabel || activeTabObj.shortTitle,
+          wasComplete: isTimingStageCompleted(
+            activeKey,
+            sectionTabsRef.current,
+            sectionTimeLeftRef.current,
+            buildAnsweredQuestionIdSet(answersRef.current)
+          ),
+        }
       }
     }
     const { answers: updatedAnswers, clearedReview } = applyAnswerWithAutoClearReview(
@@ -1311,6 +1337,31 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       options
     )
     commitAnswerList(updatedAnswers, saveToDb || clearedReview, 180)
+    if (activePoolInfo && !activePoolInfo.wasComplete) {
+      const updatedIds = buildAnsweredQuestionIdSet(updatedAnswers)
+      const nowComplete = isTimingStageCompleted(
+        activePoolInfo.key,
+        sectionTabsRef.current,
+        sectionTimeLeftRef.current,
+        updatedIds
+      )
+      if (nowComplete) {
+        const stageKeys = getOrderedTimingStageKeys(sectionTabsRef.current)
+        const nextStageKey = stageKeys[stageKeys.indexOf(activePoolInfo.key) + 1]
+        const nextStageTab = nextStageKey
+          ? sectionTabsRef.current.find((tb) => tb.timerKey === nextStageKey)
+          : null
+        const nextHasTime =
+          nextStageKey !== undefined &&
+          (sectionTimeLeftRef.current[nextStageKey] === undefined || sectionTimeLeftRef.current[nextStageKey] > 0)
+        if (nextStageTab && nextHasTime) {
+          addToast(
+            `All questions in ${activePoolInfo.label} answered! You can now shift to ${nextStageTab.shortTitle}.`,
+            "info"
+          )
+        }
+      }
+    }
   }
 
   const toggleReview = (qId: string, sectionType: string) => {
@@ -1599,15 +1650,25 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     isPooledTimingMode(exam?.settings) && Object.keys(sectionTimeLeft).length > 0
   )
 
+  const answeredQuestionIds = useMemo(
+    () => buildAnsweredQuestionIdSet(answers),
+    [answers]
+  )
+
+  const getTabLockState = useCallback(
+    (tabId: string) =>
+      getSectionLockState(tabId, {
+        isSectionWiseTiming,
+        tabs: sectionTabs,
+        sectionTimeLeft,
+        answeredIds: answeredQuestionIds,
+      }),
+    [isSectionWiseTiming, sectionTabs, sectionTimeLeft, answeredQuestionIds]
+  )
+
   const isSectionLocked = useCallback(
-    (tabId: string) => {
-      if (!isSectionWiseTiming) return false
-      const tabObj = sectionTabs.find((t) => t.id === tabId)
-      const key = tabObj?.timerKey || tabId
-      if (sectionTimeLeft[key] === undefined) return false
-      return sectionTimeLeft[key] <= 0
-    },
-    [isSectionWiseTiming, sectionTabs, sectionTimeLeft]
+    (tabId: string) => getTabLockState(tabId).locked,
+    [getTabLockState]
   )
 
   // Automatically select the first unlocked section tab if activeSectionId is unset, invalid, or expired
@@ -1641,7 +1702,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   }, [question?._id, visitedQuestionIds])
 
   const totalQuestions = allFlatQuestions.length
-  const totalAnswered = answers.filter((a) => Array.isArray(a.answer) ? a.answer.some(Boolean) : !!a.answer).length
+  const totalAnswered = answeredQuestionIds.size
 
   const specificTabs = sectionTabs
   const currentSpecificIdx = sectionTabs.findIndex(t => t.id === activeTab?.id)
@@ -1656,6 +1717,70 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     currentSpecificIdx > 0
       ? [...sectionTabs.slice(0, currentSpecificIdx)].reverse().find((t) => !isSectionLocked(t.id)) || null
       : null
+
+  const findFirstUnansweredInActiveStage = (liveAnsweredIds: Set<string>) => {
+    if (!activeTab) return null
+    const sameStageTabs = sectionTabs.filter((t) => t.timerKey === activeTab.timerKey)
+    for (const tab of sameStageTabs) {
+      const qIdx = tab.questions.findIndex((q) => !liveAnsweredIds.has(q._id))
+      if (qIdx >= 0) return { tab, qIdx }
+    }
+    return null
+  }
+
+  const advanceOrReviewAfterQuestionAction = () => {
+    const liveAnsweredIds = buildAnsweredQuestionIdSet(answersRef.current)
+    const liveNextSection =
+      currentSpecificIdx >= 0
+        ? sectionTabs.slice(currentSpecificIdx + 1).find((t) => {
+            return !getSectionLockState(t.id, {
+              isSectionWiseTiming,
+              tabs: sectionTabs,
+              sectionTimeLeft: sectionTimeLeftRef.current,
+              answeredIds: liveAnsweredIds,
+            }).locked
+          }) || null
+        : null
+
+    const liveLockedFuture =
+      currentSpecificIdx >= 0 &&
+      sectionTabs.slice(currentSpecificIdx + 1).some((t) => {
+        return (
+          getSectionLockState(t.id, {
+            isSectionWiseTiming,
+            tabs: sectionTabs,
+            sectionTimeLeft: sectionTimeLeftRef.current,
+            answeredIds: liveAnsweredIds,
+          }).reason === "waiting_previous"
+        )
+      })
+
+    if (currentQ < filteredQuestions.length - 1) {
+      goNext()
+      return
+    }
+    if (liveNextSection) {
+      setActiveSectionId(liveNextSection.id)
+      setCurrentQ(0)
+      setSectionPosMap((p) => ({ ...p, [liveNextSection.id]: 0 }))
+      addToast(`Moving to next section: ${liveNextSection.title}`, "info")
+      return
+    }
+    if (liveLockedFuture) {
+      const remainingTarget = findFirstUnansweredInActiveStage(liveAnsweredIds)
+      if (remainingTarget) {
+        setActiveSectionId(remainingTarget.tab.id)
+        setCurrentQ(remainingTarget.qIdx)
+        setSectionPosMap((p) => ({ ...p, [remainingTarget.tab.id]: remainingTarget.qIdx }))
+        addToast(
+          `Answer all questions in ${remainingTarget.tab.shortTitle} (or wait for its timer to end) to shift to the next section.`,
+          "warn"
+        )
+        return
+      }
+    }
+    setShowSubmitConfirm(true)
+  }
 
   const goNext = () => {
     if (currentQ < filteredQuestions.length - 1) {
@@ -1697,26 +1822,31 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     } else {
       setAnswer(question._id, "", question.type, true)
     }
-    if (isLastQuestionOverall || (isLastQuestionInSection && !nextSectionTab)) {
-      setShowSubmitConfirm(true)
-    } else {
-      goNext()
-    }
+    advanceOrReviewAfterQuestionAction()
   }
 
   const handleSkip = () => {
     if (!question) return
-    if (isLastQuestionOverall || (isLastQuestionInSection && !nextSectionTab)) {
-      setShowSubmitConfirm(true)
-    } else {
-      goNext()
+    advanceOrReviewAfterQuestionAction()
+  }
+
+  const notifyLockedSection = (tabId: string) => {
+    const lockedTitle = sectionTabs.find((t) => t.id === tabId)?.shortTitle || "this section"
+    const lockState = getTabLockState(tabId)
+    if (lockState.reason === "waiting_previous") {
+      const blockerName = lockState.blockingTab?.shortTitle || "the previous section"
+      addToast(
+        `${lockedTitle} is locked. Answer all questions in ${blockerName} or wait for its timer to end to shift to it.`,
+        "warn"
+      )
+      return
     }
+    addToast(`Time for ${lockedTitle} has expired and the section is locked.`, "warn")
   }
 
   const handleSelectSectionTab = (tabId: string) => {
     if (isSectionLocked(tabId)) {
-      const lockedTitle = sectionTabs.find((t) => t.id === tabId)?.shortTitle || "this section"
-      addToast(`Time for ${lockedTitle} has expired and the section is locked.`, "warn")
+      notifyLockedSection(tabId)
       return
     }
     setActiveSectionId(tabId)
@@ -1731,7 +1861,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     const targetTab = sectionTabs.find(t => t.questions.some(q => q._id === targetQ._id))
     if (targetTab) {
       if (isSectionLocked(targetTab.id)) {
-        addToast(`Time for ${targetTab.shortTitle} has expired and the section is locked.`, "warn")
+        notifyLockedSection(targetTab.id)
         return
       }
       setActiveSectionId(targetTab.id)
@@ -2028,6 +2158,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       )
                     })}
                   </div>
+                )}
+                {isSectionWiseTiming && (
+                  <p className="mt-3 text-xs text-slate-600 bg-[#eaf0f8]/60 border border-[#324158]/15 rounded-xl px-3.5 py-2.5">
+                    Sections unlock sequentially: the next section opens after the current section&apos;s timer ends, or earlier once you finish answering all questions in the current section.
+                  </p>
                 )}
               </CardContent>
             </Card>
@@ -2351,18 +2486,23 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         <div className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden py-0.5">
           {sectionTabs.map((tab) => {
             const isActive = activeSectionId === tab.id
-            const locked = isSectionLocked(tab.id)
+            const lockState = getTabLockState(tab.id)
+            const locked = lockState.locked
             const tabRemaining = sectionTimeLeft[tab.timerKey]
-            const answeredCount = tab.questions.filter((q) => {
-              const a = getAnswer(q._id)
-              return Array.isArray(a?.answer) ? a.answer.some(Boolean) : !!a?.answer
-            }).length
+            const answeredCount = tab.questions.filter((q) => answeredQuestionIds.has(q._id)).length
 
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleSelectSectionTab(tab.id)}
+                title={
+                  lockState.reason === "waiting_previous"
+                    ? `Opens after ${lockState.blockingTab?.shortTitle || "previous section"} time ends or all its questions are answered`
+                    : lockState.reason === "expired"
+                      ? "Section timer expired"
+                      : undefined
+                }
                 className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 sm:gap-2 ${
                   locked
                     ? "bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-80"
@@ -2385,17 +2525,21 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                 {isSectionWiseTiming && tabRemaining !== undefined && (
                   <span
                     className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
-                      locked
+                      lockState.reason === "expired"
                         ? "bg-rose-50 text-rose-500"
-                        : isActive
-                          ? "bg-white/20 text-white"
-                          : tabRemaining <= 120
-                            ? "bg-rose-50 text-rose-600 border border-rose-200"
-                            : "bg-[#eaf0f8] text-[#324158]"
+                        : lockState.reason === "waiting_previous"
+                          ? "bg-gray-200/80 text-gray-500"
+                          : isActive
+                            ? "bg-white/20 text-white"
+                            : tabRemaining <= 120
+                              ? "bg-rose-50 text-rose-600 border border-rose-200"
+                              : "bg-[#eaf0f8] text-[#324158]"
                     }`}
                     title={tab.isSharedPool ? `Shared pool: ${tab.timerLabel}` : undefined}
                   >
-                    {locked ? "00:00" : `${tab.isSharedPool ? "Pool " : ""}${formatSecClock(tabRemaining)}`}
+                    {lockState.reason === "expired"
+                      ? "00:00"
+                      : `${tab.isSharedPool ? "Pool " : ""}${formatSecClock(tabRemaining)}`}
                   </span>
                 )}
               </button>
@@ -3138,12 +3282,10 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
           <div className="p-3 flex-1 space-y-4">
             {specificTabs.map((tab) => {
               const isCurrentSec = activeTab?.id === tab.id;
-              const locked = isSectionLocked(tab.id);
+              const lockState = getTabLockState(tab.id);
+              const locked = lockState.locked;
               const tabRemaining = sectionTimeLeft[tab.timerKey];
-              const tabAnswered = tab.questions.filter((q) => {
-                const a = getAnswer(q._id);
-                return Array.isArray(a?.answer) ? a.answer.some(Boolean) : !!a?.answer;
-              }).length;
+              const tabAnswered = tab.questions.filter((q) => answeredQuestionIds.has(q._id)).length;
 
               return (
                 <div key={tab.id} className={`rounded-2xl border border-gray-200/80 p-3 space-y-2 ${locked ? "bg-gray-100/70 opacity-75" : "bg-gray-50/50"}`}>
@@ -3154,12 +3296,16 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {isSectionWiseTiming && tabRemaining !== undefined && (
-                        <span className={`text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md border ${
-                          locked
-                            ? "bg-rose-50 text-rose-600 border-rose-200"
-                            : "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                        }`}>
-                          {locked ? "Locked" : formatSecClock(tabRemaining)}
+                        <span
+                          className={`text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md border ${
+                            lockState.reason === "expired"
+                              ? "bg-rose-50 text-rose-600 border-rose-200"
+                              : lockState.reason === "waiting_previous"
+                                ? "bg-gray-200/80 text-gray-600 border-gray-300"
+                                : "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                          }`}
+                        >
+                          {lockState.reason === "expired" ? "Time Up" : formatSecClock(tabRemaining)}
                         </span>
                       )}
                       <span className="text-[10px] text-emerald-700 font-black shrink-0 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200">
@@ -3169,9 +3315,8 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                   </div>
                   <div className="grid grid-cols-5 gap-1.5">
                     {tab.questions.map((q, qi) => {
-                      const ans = getAnswer(q._id)?.answer;
                       const isMarked = getAnswer(q._id)?.isMarkedForReview;
-                      const hasAns = Array.isArray(ans) ? ans.some(Boolean) : !!ans;
+                      const hasAns = answeredQuestionIds.has(q._id);
                       const isVisited = visitedQuestionIds.includes(q._id);
                       const status = isMarked
                         ? "review"

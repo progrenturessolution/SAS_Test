@@ -16,6 +16,11 @@ import {
   X,
 } from "lucide-react"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
+import {
+  buildStudentResultHref,
+  ResultLiveActionButton,
+  ResultLivePill,
+} from "@/components/student/ResultLiveBadge"
 import { toast } from "sonner"
 
 interface GivenAttemptItem {
@@ -37,6 +42,7 @@ interface GivenAttemptItem {
   startedAt: string
   submittedAt?: string
   timeTakenSeconds: number | null
+  resultsPublished?: boolean
   showResults: boolean
 }
 
@@ -239,7 +245,12 @@ export default function StudentGivenExamsPage() {
                     return (
                       <tr key={att._id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="px-6 py-4">
-                          <p className="font-semibold text-[#324158]">{att.examTitle}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold text-[#324158]">{att.examTitle}</p>
+                            {!isInProgress && att.resultsPublished && att.showResults && (
+                              <ResultLivePill examId={att.examId} attemptId={att._id} />
+                            )}
+                          </div>
                           <p className="text-xs text-slate-400 mt-0.5">
                             {att.examType}
                             {att.subject ? ` · ${att.subject}` : ""}
@@ -319,9 +330,15 @@ export default function StudentGivenExamsPage() {
                               )}
                               <span>Resume</span>
                             </button>
+                          ) : att.resultsPublished && att.showResults ? (
+                            <ResultLiveActionButton
+                              examId={att.examId}
+                              attemptId={att._id}
+                              label="Result Live"
+                            />
                           ) : att.showResults ? (
                             <Link
-                              href={`/exam/${att.examId}/result/analytics?attemptId=${att._id}`}
+                              href={buildStudentResultHref(att.examId, att._id)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#324158]"
                             >
                               <BarChart2 className="w-3.5 h-3.5" />
@@ -346,15 +363,20 @@ export default function StudentGivenExamsPage() {
                   <div key={att._id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold mb-1 ${
-                            att.isStudentPractice
-                              ? "bg-[#eaf0f8] text-[#324158]"
-                              : "bg-indigo-50 text-indigo-700"
-                          }`}
-                        >
-                          {att.isStudentPractice ? "Self-Practice" : "Coaching Exam"}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              att.isStudentPractice
+                                ? "bg-[#eaf0f8] text-[#324158]"
+                                : "bg-indigo-50 text-indigo-700"
+                            }`}
+                          >
+                            {att.isStudentPractice ? "Self-Practice" : "Coaching Exam"}
+                          </span>
+                          {!isInProgress && att.resultsPublished && att.showResults && (
+                            <ResultLivePill examId={att.examId} attemptId={att._id} />
+                          )}
+                        </div>
                         <h3 className="text-sm font-bold text-[#324158]">{att.examTitle}</h3>
                         <p className="text-xs text-slate-500">
                           {att.examType} ·{" "}
@@ -409,9 +431,16 @@ export default function StudentGivenExamsPage() {
                       >
                         <Play className="w-3.5 h-3.5" /> Resume Exam
                       </button>
+                    ) : att.resultsPublished && att.showResults ? (
+                      <ResultLiveActionButton
+                        examId={att.examId}
+                        attemptId={att._id}
+                        label="Result Live · View Result"
+                        fullWidth
+                      />
                     ) : att.showResults ? (
                       <Link
-                        href={`/exam/${att.examId}/result/analytics?attemptId=${att._id}`}
+                        href={buildStudentResultHref(att.examId, att._id)}
                         className="w-full py-2 rounded-xl border border-slate-200 bg-white text-[#324158] text-xs font-semibold flex items-center justify-center gap-1.5"
                       >
                         <Award className="w-3.5 h-3.5" /> View Analytics

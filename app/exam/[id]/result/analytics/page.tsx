@@ -290,6 +290,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const searchParams = useSearchParams()
   const attemptId = searchParams.get("attemptId")
+  const fromStudent = searchParams.get("from") === "student"
   const hasPublicParam = searchParams.get("access") === "public" || searchParams.get("type") === "public"
   const router = useRouter()
 
@@ -303,7 +304,10 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
   const [showResults, setShowResults] = useState(true)
 
   useEffect(() => {
-    if (!attemptId) { router.push(getExamPortalUrl(id, hasPublicParam)); return }
+    if (!attemptId) {
+      router.push(fromStudent ? "/student/given-exams" : getExamPortalUrl(id, hasPublicParam))
+      return
+    }
     
     const fetchMainData = async () => {
       try {
@@ -369,7 +373,7 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
     }
 
     fetchMainData()
-  }, [attemptId, id, router])
+  }, [attemptId, fromStudent, hasPublicParam, id, router])
 
   const answersMatch = (
     studentAnswer: string | string[],
@@ -1031,10 +1035,22 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
         </div>
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <Link
-            href={getExamPortalUrl(id, hasPublicParam || attempt?.candidateType === "public")}
+            href={
+              fromStudent
+                ? "/student/given-exams"
+                : getExamPortalUrl(id, hasPublicParam || attempt?.candidateType === "public")
+            }
             className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 sm:px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-colors"
           >
-            ← <span className="hidden sm:inline">Exam </span>Portal
+            ← {fromStudent ? (
+              <>
+                <span className="hidden sm:inline">My </span>Exams
+              </>
+            ) : (
+              <>
+                <span className="hidden sm:inline">Exam </span>Portal
+              </>
+            )}
           </Link>
           <button
             onClick={handleDownloadPDF}

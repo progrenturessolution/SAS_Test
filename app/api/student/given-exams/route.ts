@@ -31,7 +31,7 @@ export async function GET(req: Request) {
     const exams =
       examIds.length > 0
         ? await Exam.find({ _id: { $in: examIds } })
-            .select("title examType subject class duration totalMarks passMarks isStudentPractice settings.showResults")
+            .select("title examType subject class duration totalMarks passMarks isStudentPractice settings.showResults settings.resultsPublished")
             .lean()
         : []
 
@@ -43,6 +43,11 @@ export async function GET(req: Request) {
       const endMs = a.submittedAt ? new Date(a.submittedAt).getTime() : 0
       const timeTakenSeconds =
         startMs > 0 && endMs > startMs ? Math.round((endMs - startMs) / 1000) : null
+
+      const resultsPublished = Boolean(!ex?.isStudentPractice && ex?.settings?.resultsPublished === true)
+      const showResults = ex?.isStudentPractice
+        ? true
+        : ex?.settings?.showResults !== false || resultsPublished
 
       return {
         _id: String(a._id),
@@ -63,7 +68,8 @@ export async function GET(req: Request) {
         startedAt: a.startedAt,
         submittedAt: a.submittedAt,
         timeTakenSeconds,
-        showResults: ex?.isStudentPractice ? true : ex?.settings?.showResults !== false,
+        resultsPublished,
+        showResults,
       }
     })
 
