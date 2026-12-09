@@ -57,6 +57,8 @@ export interface IAttempt extends Document {
     autoSubmitted?: boolean
   }
   timeLeft?: number
+  sectionTimeLeft?: Record<string, number>
+  activeSectionId?: string
   lastSavedAt?: Date
   candidateType?: "institute" | "public"
 }
@@ -132,6 +134,8 @@ const AttemptSchema = new Schema<IAttempt>(
       autoSubmitted: { type: Boolean, default: false },
     },
     timeLeft: Number,
+    sectionTimeLeft: { type: Schema.Types.Mixed },
+    activeSectionId: String,
     lastSavedAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

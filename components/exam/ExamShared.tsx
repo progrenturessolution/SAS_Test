@@ -32,6 +32,9 @@ interface ExamHeaderProps {
   section: string
   timeLeft: number
   duration: number
+  sectionTimeLeft?: number
+  sectionDuration?: number
+  timingMode?: "combined" | "section_wise" | "grouped"
   studentName: string
   rollNo: string
   onSubmit?: () => void
@@ -50,6 +53,9 @@ export function ExamHeader({
   section,
   timeLeft,
   duration,
+  sectionTimeLeft,
+  sectionDuration,
+  timingMode,
   studentName,
   rollNo,
   onSubmit,
@@ -66,10 +72,19 @@ export function ExamHeader({
   const mins = Math.floor((timeLeft % 3600) / 60).toString().padStart(2, "0")
   const secs = (timeLeft % 60).toString().padStart(2, "0")
   const timeFormatted = hours > 0 ? `${hours}:${mins}:${secs}` : `${mins}:${secs}`
-  
-  // Dynamic color: Red if 75% time passed (25% remaining), otherwise Black as requested
-  // Note: 75% passed means timeLeft <= 0.25 * duration
-  const isUrgent = timeLeft <= (duration * 0.25)
+
+  const isSectionWise = (timingMode === "section_wise" || timingMode === "grouped") && sectionTimeLeft !== undefined
+  const activeSecs = isSectionWise ? Math.max(0, sectionTimeLeft!) : timeLeft
+  const activeHours = Math.floor(activeSecs / 3600)
+  const activeMins = Math.floor((activeSecs % 3600) / 60).toString().padStart(2, "0")
+  const activeSecsRem = (activeSecs % 60).toString().padStart(2, "0")
+  const activeFormatted =
+    activeHours > 0 ? `${activeHours}:${activeMins}:${activeSecsRem}` : `${activeMins}:${activeSecsRem}`
+
+  const urgentThreshold = isSectionWise
+    ? Math.max(30, (sectionDuration || duration) * 0.2)
+    : duration * 0.25
+  const isUrgent = activeSecs <= urgentThreshold
   const timerColor = isUrgent ? "text-red-600" : "text-foreground"
   const timerBorder = isUrgent ? "border-red-500 bg-red-50 animate-pulse" : "border-gray-200 bg-white"
   const timerIconColor = isUrgent ? "text-red-600" : "text-primary"
@@ -119,16 +134,30 @@ export function ExamHeader({
       </div>
 
       {/* Center section: Timer Block (in-flow on mobile/tablet so it never overlaps right buttons; centered on desktop) */}
-      <div className={`flex items-center gap-1 sm:gap-2 px-2 sm:px-5 py-1 sm:py-2 rounded-lg sm:rounded-xl border-2 transition-all duration-500 ${timerBorder} shrink-0 shadow-xs lg:absolute lg:left-1/2 lg:-translate-x-1/2 lg:z-10`}>
+      <div className={`flex items-center gap-1.5 sm:gap-2.5 px-2 sm:px-4 py-1 sm:py-1.5 rounded-lg sm:rounded-xl border-2 transition-all duration-500 ${timerBorder} shrink-0 shadow-xs lg:absolute lg:left-1/2 lg:-translate-x-1/2 lg:z-10`}>
         <Clock className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${timerIconColor} shrink-0`} />
         <div className="text-center">
-          <p className="hidden sm:block text-[7px] sm:text-[9px] text-gray-400 font-bold uppercase tracking-widest leading-none mb-0.5">
-            {endTimeLabel ? `Time Left · Closes ${endTimeLabel}` : "Time Left"}
+          <p className="hidden sm:block text-[7px] sm:text-[9px] text-gray-400 font-bold uppercase tracking-widest leading-none mb-0.5 truncate max-w-[160px]">
+            {isSectionWise
+              ? `${section} Timer`
+              : endTimeLabel
+                ? `Time Left · Closes ${endTimeLabel}`
+                : "Time Left"}
           </p>
           <p className={`text-xs sm:text-2xl font-black tabular-nums leading-none ${timerColor}`}>
-            {timeFormatted}
+            {activeFormatted}
           </p>
         </div>
+        {isSectionWise && (
+          <div className="hidden md:flex flex-col border-l border-gray-200 pl-2.5 text-left">
+            <span className="text-[8px] font-bold uppercase tracking-wider text-gray-400 leading-none mb-0.5">
+              Total Left
+            </span>
+            <span className="text-xs font-bold tabular-nums text-[#324158] leading-none">
+              {timeFormatted}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Right section: Profile and Stats */}

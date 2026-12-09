@@ -222,10 +222,14 @@ export function canManageExamsSession(
 
 export function buildScopedExamQuery(
   session: TenantSessionLike,
-  options: { filterDepartmentId?: string | null; filterCreatorId?: string | null } = {}
+  options: { filterDepartmentId?: string | null; filterCreatorId?: string | null; includeStudentPractice?: boolean } = {}
 ): Record<string, unknown> {
+  const practiceGuard: Record<string, unknown> = options.includeStudentPractice
+    ? {}
+    : { isStudentPractice: { $ne: true } }
+
   if (isSuperAdminSession(session)) {
-    const query: Record<string, unknown> = {}
+    const query: Record<string, unknown> = { ...practiceGuard }
     if (options.filterDepartmentId) query.departmentId = options.filterDepartmentId
     if (options.filterCreatorId) query.createdBy = options.filterCreatorId
     return query
@@ -233,6 +237,7 @@ export function buildScopedExamQuery(
 
   if (isDepartmentSession(session)) {
     return {
+      ...practiceGuard,
       instituteId: session.instituteId,
       departmentId: session.departmentId,
     }
@@ -240,6 +245,7 @@ export function buildScopedExamQuery(
 
   if (isTeamMemberSession(session)) {
     return {
+      ...practiceGuard,
       instituteId: session.instituteId,
       createdBy: session.id,
     }
@@ -250,6 +256,9 @@ export function buildScopedExamQuery(
     : { $or: [{ createdBy: session.id }, { sharedWith: session.email }] }
 
   const extraConditions: Record<string, unknown>[] = []
+  if (!options.includeStudentPractice) {
+    extraConditions.push({ isStudentPractice: { $ne: true } })
+  }
   if (options.filterDepartmentId) {
     extraConditions.push({ departmentId: options.filterDepartmentId })
   }

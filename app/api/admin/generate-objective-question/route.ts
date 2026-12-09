@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import { assertTeamFeaturePermission } from "@/lib/teamAuth"
+import { assertEditRegenerationAllowed, recordEditRegenerationCharge } from "@/lib/examQuota"
+import connectDB from "@/lib/mongodb"
 import { getGeminiApiKeys } from "@/lib/gemini"
 import {
   CanonicalQuestion,
@@ -66,6 +68,21 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
+    if ((body?.isEditSession || body?.editExamId) && session.instituteId) {
+      await connectDB()
+      const quotaCheck = await assertEditRegenerationAllowed({
+        editExamId: body?.editExamId ? String(body.editExamId) : undefined,
+        editRegenBatchId: body?.editRegenBatchId ? String(body.editRegenBatchId) : undefined,
+        instituteId: String(session.instituteId),
+        departmentId: session.departmentId,
+      })
+      if (!quotaCheck.ok) {
+        return NextResponse.json(
+          { error: quotaCheck.error || "Exam quota limit reached for regenerating questions." },
+          { status: quotaCheck.status }
+        )
+      }
+    }
     const {
       prompt,
       topics,
@@ -150,6 +167,14 @@ export async function POST(req: Request) {
         )
       }
 
+      if (body?.editExamId && body?.editRegenBatchId) {
+        await connectDB()
+        await recordEditRegenerationCharge({
+          editExamId: String(body.editExamId),
+          editRegenBatchId: String(body.editRegenBatchId),
+        })
+      }
+
       return NextResponse.json({
         success: true,
         data: formatForObjectiveModal(batchRes.questions[0], normalizedCodeLang),
@@ -217,6 +242,14 @@ export async function POST(req: Request) {
         { error: "No valid questions could be generated across the specified topics." },
         { status: 422 }
       )
+    }
+
+    if (body?.editExamId && body?.editRegenBatchId) {
+      await connectDB()
+      await recordEditRegenerationCharge({
+        editExamId: String(body.editExamId),
+        editRegenBatchId: String(body.editRegenBatchId),
+      })
     }
 
     return NextResponse.json({

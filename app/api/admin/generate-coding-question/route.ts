@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import { canManageExamsSession, isTeamMemberSession } from "@/lib/tenantScope"
+import { assertEditRegenerationAllowed, recordEditRegenerationCharge } from "@/lib/examQuota"
+import connectDB from "@/lib/mongodb"
 import { robustJsonParse } from "@/lib/jsonRepair"
 import { generateContentWithKeyRotation, getGeminiApiKeys } from "@/lib/gemini"
 import {
@@ -82,6 +84,21 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json()
+    if ((body?.isEditSession || body?.editExamId) && session.instituteId) {
+      await connectDB()
+      const quotaCheck = await assertEditRegenerationAllowed({
+        editExamId: body?.editExamId ? String(body.editExamId) : undefined,
+        editRegenBatchId: body?.editRegenBatchId ? String(body.editRegenBatchId) : undefined,
+        instituteId: String(session.instituteId),
+        departmentId: session.departmentId,
+      })
+      if (!quotaCheck.ok) {
+        return NextResponse.json(
+          { error: quotaCheck.error || "Exam quota limit reached for regenerating questions." },
+          { status: quotaCheck.status }
+        )
+      }
+    }
     const {
       prompt,
       mode = "full",
@@ -262,6 +279,14 @@ Critical Rules:
       cleanedBody = `${cleanedTitle}\n\n${cleanedBody}`
     } else if (cleanedTitle && !cleanedBody) {
       cleanedBody = cleanedTitle
+    }
+
+    if (body?.editExamId && body?.editRegenBatchId && mode !== "templates_only") {
+      await connectDB()
+      await recordEditRegenerationCharge({
+        editExamId: String(body.editExamId),
+        editRegenBatchId: String(body.editRegenBatchId),
+      })
     }
 
     return NextResponse.json({

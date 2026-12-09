@@ -100,6 +100,7 @@ export async function GET(req: Request) {
         .lean(),
       Exam.find(
         {
+          isStudentPractice: { $ne: true },
           $or: [
             { instituteId: instObjId },
             { instituteId: String(instObjId) },

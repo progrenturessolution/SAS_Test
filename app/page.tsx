@@ -483,7 +483,7 @@ export default function HomePage() {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden items-center gap-6 xl:gap-7 text-[14px] xl:text-[15px] font-medium text-[#324158] lg:flex">
+          <nav className="hidden items-center gap-4 lg:gap-5 xl:gap-7 text-[13px] xl:text-[15px] font-medium text-[#324158] lg:flex">
             {[
               { label: "Home", href: "#home" },
               { label: "Features", href: "#platform" },
@@ -520,10 +520,18 @@ export default function HomePage() {
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
 
+            {/* Direct Student Login Button */}
+            <Link
+              href="/student/login"
+              className="flex h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cbd3dd] bg-[#f8fafc] px-3.5 text-xs font-semibold text-[#324158] transition-colors hover:bg-white"
+            >
+              <span>Student Login</span>
+            </Link>
+
             {/* Direct Login Button (Redirects to Institute Login) */}
             <Link
               href="/institute/login"
-              className="flex h-11 items-center gap-2 rounded-lg border border-[#cbd3dd] bg-white px-4 text-xs font-semibold text-[#324158] transition-colors hover:bg-[#f5f7fa]"
+              className="flex h-11 items-center gap-2 whitespace-nowrap rounded-lg border border-[#cbd3dd] bg-white px-4 text-xs font-semibold text-[#324158] transition-colors hover:bg-[#f5f7fa]"
             >
               <span>Login</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -593,12 +601,21 @@ export default function HomePage() {
               </button>
 
               <Link
+                href="/student/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#cbd5e1] bg-white py-2.5 text-xs font-semibold text-[#324158] hover:bg-slate-50 transition-colors"
+              >
+                <GraduationCap className="h-3.5 w-3.5 text-[#324158]" />
+                <span>Student Login</span>
+              </Link>
+
+              <Link
                 href="/institute/login"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] py-2.5 text-xs font-semibold text-[#324158] hover:bg-white transition-colors"
               >
                 <Building2 className="h-3.5 w-3.5 text-[#324158]" />
-                <span>Login</span>
+                <span>Organization Login</span>
               </Link>
             </div>
           </div>

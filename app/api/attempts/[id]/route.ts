@@ -315,6 +315,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (body.proctoring !== undefined) update.proctoring = body.proctoring
     if (body.timeLeft !== undefined) update.timeLeft = body.timeLeft
+    if (body.sectionTimeLeft && typeof body.sectionTimeLeft === "object" && !Array.isArray(body.sectionTimeLeft)) {
+      update.sectionTimeLeft = body.sectionTimeLeft
+    }
+    if (typeof body.activeSectionId === "string" && body.activeSectionId.trim()) {
+      update.activeSectionId = body.activeSectionId.trim()
+    }
     update.lastSavedAt = new Date()
 
     const attempt = await Attempt.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after" })

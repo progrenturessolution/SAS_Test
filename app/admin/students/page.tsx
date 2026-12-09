@@ -55,6 +55,8 @@ interface Student {
   isActive?: boolean
   deactivationReason?: string
   examPassword?: string
+  maxPracticeExams?: number
+  practiceExamsUsed?: number
   createdAt?: string
   totalAttempts: number
   lastAttempt: string
@@ -342,6 +344,7 @@ export default function StudentsPage() {
     batch: "",
     totalFees: "",
     completedFees: "",
+    maxPracticeExams: "5",
   })
   const [addError, setAddError] = useState("")
   const [savingAdd, setSavingAdd] = useState(false)
@@ -358,6 +361,7 @@ export default function StudentsPage() {
     batch: "",
     totalFees: "",
     completedFees: "",
+    maxPracticeExams: "5",
   })
   const [editError, setEditError] = useState("")
   const [savingEdit, setSavingEdit] = useState(false)
@@ -454,6 +458,9 @@ export default function StudentsPage() {
         batch: addForm.batch.trim(),
         totalFees: parsedTotal,
         completedFees: parsedCompleted,
+        ...(organizationType !== "college"
+          ? { maxPracticeExams: Math.max(0, Math.floor(Number(addForm.maxPracticeExams) || 0)) }
+          : {}),
       }
 
       const response = await fetch("/api/admin/students", {
@@ -482,6 +489,11 @@ export default function StudentsPage() {
           completedFees: data.student.completedFees ?? parsedCompleted,
           pendingFees: data.student.pendingFees ?? Math.max(0, parsedTotal - parsedCompleted),
           examPassword: addForm.password,
+          maxPracticeExams:
+            typeof data.student.maxPracticeExams === "number"
+              ? data.student.maxPracticeExams
+              : Math.max(0, Math.floor(Number(addForm.maxPracticeExams) || 0)),
+          practiceExamsUsed: 0,
           createdAt: new Date().toISOString(),
           totalAttempts: 0,
           lastAttempt: "",
@@ -500,6 +512,7 @@ export default function StudentsPage() {
         batch: "",
         totalFees: "",
         completedFees: "",
+        maxPracticeExams: "5",
       })
       setShowAddStudent(false)
       loadStudents()
@@ -524,6 +537,7 @@ export default function StudentsPage() {
       batch: student.batch || "",
       totalFees: student.totalFees !== undefined ? String(student.totalFees) : "0",
       completedFees: student.completedFees !== undefined ? String(student.completedFees) : "0",
+      maxPracticeExams: student.maxPracticeExams !== undefined ? String(student.maxPracticeExams) : "5",
     })
     setEditError("")
     setActiveMenuStudentId(null)
@@ -548,6 +562,9 @@ export default function StudentsPage() {
         batch: editForm.batch.trim(),
         totalFees: parsedTotal,
         completedFees: parsedCompleted,
+        ...(organizationType !== "college"
+          ? { maxPracticeExams: Math.max(0, Math.floor(Number(editForm.maxPracticeExams) || 0)) }
+          : {}),
       }
       if (editForm.password && editForm.password.trim().length >= 6) {
         payload.password = editForm.password.trim()
@@ -579,6 +596,7 @@ export default function StudentsPage() {
                 completedFees: parsedCompleted,
                 pendingFees: Math.max(0, parsedTotal - parsedCompleted),
                 examPassword: payload.password || s.examPassword,
+                ...(payload.maxPracticeExams !== undefined ? { maxPracticeExams: payload.maxPracticeExams } : {}),
               }
             : s
         )
@@ -598,6 +616,7 @@ export default function StudentsPage() {
                 completedFees: parsedCompleted,
                 pendingFees: Math.max(0, parsedTotal - parsedCompleted),
                 examPassword: payload.password || prev.examPassword,
+                ...(payload.maxPracticeExams !== undefined ? { maxPracticeExams: payload.maxPracticeExams } : {}),
               }
             : null
         )
@@ -1060,6 +1079,21 @@ export default function StudentsPage() {
 
         {/* Right: Bulk Upload & Add Student Buttons */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0 w-full md:w-auto">
+          {organizationType !== "college" && (
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/student/login`
+                navigator.clipboard.writeText(url)
+                toast.success("Student portal login link copied!")
+              }}
+              className="w-full sm:w-auto rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-2"
+              title="Copy coaching student login URL"
+            >
+              <KeyRound size={15} className="text-[#324158]" />
+              <span>Copy Student Login URL</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1403,6 +1437,14 @@ export default function StudentsPage() {
                                   {s.departmentCode || s.departmentName}
                                 </span>
                               )}
+                              {organizationType !== "college" && (
+                                <span
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#eaf0f8] text-[#324158] border border-slate-200"
+                                  title="Self-practice Entrance Exams used vs allowed"
+                                >
+                                  Practice: {s.practiceExamsUsed ?? 0}/{s.maxPracticeExams ?? 5}
+                                </span>
+                              )}
                             </div>
                             {s.batch && <p className="text-[11px] text-gray-400 mt-1 truncate">{s.batch}</p>}
                           </td>
@@ -1606,6 +1648,11 @@ export default function StudentsPage() {
                             {s.batch}
                           </span>
                         )}
+                        {organizationType !== "college" && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eaf0f8] text-[#324158] border border-slate-200">
+                            Practice: {s.practiceExamsUsed ?? 0}/{s.maxPracticeExams ?? 5}
+                          </span>
+                        )}
                         {total > 0 ? (
                           isFullPaid ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -1794,6 +1841,35 @@ export default function StudentsPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {organizationType !== "college" && (
+                  <div className="p-4 bg-[#eaf0f8]/50 rounded-2xl border border-slate-200/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#324158] uppercase tracking-wider flex items-center gap-1.5">
+                        <BookOpen size={14} className="text-[#324158]" /> Entrance Exam Practice Limit
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">Student Self-Test Quota</span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Allowed Practice Entrance Exams
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        step={1}
+                        value={addForm.maxPracticeExams}
+                        onChange={(e) => setAddForm({ ...addForm, maxPracticeExams: e.target.value })}
+                        placeholder="e.g. 5"
+                        className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      Controls how many Entrance Exams this student can create for self-practice from their Student Portal (<span className="font-mono">/student/login</span>). Set <strong className="text-slate-700">0</strong> to disable self-creation while keeping org exam access.
+                    </p>
                   </div>
                 )}
 
@@ -2021,6 +2097,40 @@ export default function StudentsPage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {organizationType !== "college" && (
+                  <div className="p-4 bg-[#eaf0f8]/50 rounded-2xl border border-slate-200/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#324158] uppercase tracking-wider flex items-center gap-1.5">
+                        <BookOpen size={14} className="text-[#324158]" /> Entrance Exam Practice Limit
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#324158] bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+                        Used: {editStudent?.practiceExamsUsed ?? 0}
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Allowed Practice Entrance Exams
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        step={1}
+                        value={editForm.maxPracticeExams}
+                        onChange={(e) => setEditForm({ ...editForm, maxPracticeExams: e.target.value })}
+                        className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Remaining self-practice quota:{" "}
+                      <strong className="text-slate-800">
+                        {Math.max(0, Math.floor(Number(editForm.maxPracticeExams) || 0) - (editStudent?.practiceExamsUsed ?? 0))}
+                      </strong>{" "}
+                      exam(s).
+                    </p>
                   </div>
                 )}
 
@@ -2569,7 +2679,12 @@ export default function StudentsPage() {
                       <KeyRound size={15} className="text-[#324158] shrink-0 mt-0.5" />
                       <div className="space-y-1">
                         <p className="leading-relaxed">
-                          <strong className="text-slate-800 font-semibold">Aspirant Exam Login:</strong> Aspirant can log in to attend coaching tests with Roll Number (<strong>{profileStudent.rollNumber}</strong>) or registered email (<strong>{profileStudent.email}</strong>).
+                          <strong className="text-slate-800 font-semibold">
+                            {organizationType === "college" ? "Student Exam Login:" : "Aspirant Portal & Exam Login:"}
+                          </strong>{" "}
+                          {organizationType === "college"
+                            ? `Student can enter college exams with Roll Number (${profileStudent.rollNumber}) or email (${profileStudent.email}).`
+                            : `Student can sign in at /student/login using email (${profileStudent.email}) and join org exams with Roll Number (${profileStudent.rollNumber}). Self-practice quota: ${profileStudent.practiceExamsUsed ?? 0} / ${profileStudent.maxPracticeExams ?? 5} used.`}
                         </p>
                         <p className="text-xs text-slate-700">
                           Password:{" "}

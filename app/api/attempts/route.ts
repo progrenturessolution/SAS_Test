@@ -42,10 +42,13 @@ export async function POST(req: Request) {
 
     // Load only the minimal fields required for access/schedule verification (skip multi-MB question arrays)
     const exam = (await Exam.findById(examId)
-      .select("status instituteId departmentId createdBy settings.startDate settings.startTime settings.endDate settings.endTime settings.showResults")
+      .select("status instituteId departmentId createdBy isStudentPractice studentOwnerId settings.startDate settings.startTime settings.endDate settings.endTime settings.showResults")
       .lean()) as any
     if (!exam || exam.status !== "active") {
       return NextResponse.json({ error: "Exam is not active or available" }, { status: 400 })
+    }
+    if (exam.isStudentPractice && isPublic) {
+      return NextResponse.json({ error: "This practice exam is private to its creator." }, { status: 403 })
     }
 
     if (exam.departmentId) {
@@ -102,6 +105,13 @@ export async function POST(req: Request) {
         if (!student) {
           return NextResponse.json(
             { error: "Only students registered by this organization can enter this exam." },
+            { status: 403 }
+          )
+        }
+
+        if (exam.isStudentPractice && String(student._id) !== String(exam.studentOwnerId || "")) {
+          return NextResponse.json(
+            { error: "This practice exam belongs to another student." },
             { status: 403 }
           )
         }
@@ -201,7 +211,7 @@ export async function POST(req: Request) {
 
     const [existing, capacity] = await Promise.all([
       existingQuery,
-      isPublic ? getPublicExamCapacity(exam) : Promise.resolve(null),
+      exam.isStudentPractice ? Promise.resolve(null) : getPublicExamCapacity(exam),
     ])
 
     if (existing) {
@@ -223,11 +233,11 @@ export async function POST(req: Request) {
       )
     }
 
-    // Enforce institute student limit for public exam links
-    if (isPublic && capacity && capacity.limitReached) {
+    // Enforce per-exam student seat limit (registered + public combined) on every organization exam
+    if (capacity && capacity.limitReached) {
       return NextResponse.json(
         {
-          error: `Public exam registration limit reached (${capacity.usedSeats}/${capacity.maxStudents}). Only ${capacity.maxStudents} public students are allowed to take this exam.`,
+          error: `Exam participant limit reached (${capacity.usedSeats}/${capacity.maxStudents}). Only ${capacity.maxStudents} students can take this exam.`,
           limitReached: true,
           publicAccessLimit: capacity,
         },

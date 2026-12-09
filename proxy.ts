@@ -6,10 +6,66 @@ const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "progrentures-auth-secret-change-in-production"
 )
 const COOKIE_NAME = "admin_token"
+const STUDENT_COOKIE_NAME = "student_token"
 const PUBLIC_ADMIN_PATHS = ["/admin/login", "/admin/register"]
+const PUBLIC_STUDENT_PATHS = ["/student/login"]
+
+async function handleStudentProxy(req: NextRequest, pathname: string) {
+  const requestHeaders = new Headers(req.headers)
+  requestHeaders.set("x-pathname", pathname)
+
+  const token = req.cookies.get(STUDENT_COOKIE_NAME)?.value
+  const isLoginPage = PUBLIC_STUDENT_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+
+  if (!token) {
+    if (isLoginPage) {
+      return NextResponse.next({ request: { headers: requestHeaders } })
+    }
+    const loginUrl = new URL("/student/login", req.nextUrl.origin)
+    loginUrl.searchParams.set("callbackUrl", pathname)
+    return NextResponse.redirect(loginUrl)
+  }
+
+  try {
+    const { payload } = await jwtVerify(token, SECRET)
+    const role = typeof payload.role === "string" ? payload.role : ""
+    const instituteId = typeof payload.instituteId === "string" ? payload.instituteId : ""
+    const organizationType = payload.organizationType === "college" ? "college" : "coaching"
+
+    if (role !== "student" || !instituteId || organizationType === "college") {
+      if (isLoginPage) {
+        const res = NextResponse.next({ request: { headers: requestHeaders } })
+        res.cookies.delete(STUDENT_COOKIE_NAME)
+        return res
+      }
+      const res = NextResponse.redirect(new URL("/student/login", req.nextUrl.origin))
+      res.cookies.delete(STUDENT_COOKIE_NAME)
+      return res
+    }
+
+    if (isLoginPage) {
+      return NextResponse.redirect(new URL("/student", req.nextUrl.origin))
+    }
+
+    return NextResponse.next({ request: { headers: requestHeaders } })
+  } catch {
+    if (isLoginPage) {
+      const res = NextResponse.next({ request: { headers: requestHeaders } })
+      res.cookies.delete(STUDENT_COOKIE_NAME)
+      return res
+    }
+    const res = NextResponse.redirect(new URL("/student/login", req.nextUrl.origin))
+    res.cookies.delete(STUDENT_COOKIE_NAME)
+    return res
+  }
+}
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
+
+  if (pathname === "/student" || pathname.startsWith("/student/")) {
+    return handleStudentProxy(req, pathname)
+  }
 
   if (!pathname.startsWith("/admin")) return NextResponse.next()
 
@@ -65,6 +121,8 @@ export async function proxy(req: NextRequest) {
         (isDepartment || isTeamMember || (!isSuperAdmin && organizationType !== "college"))) ||
       (pathname.startsWith("/admin/team") &&
         (isDepartment || isTeamMember || (!isSuperAdmin && organizationType === "college"))) ||
+      (pathname.startsWith("/admin/practice-tracker") &&
+        (isDepartment || isTeamMember || (!isSuperAdmin && organizationType === "college"))) ||
       (pathname.startsWith("/admin/queries") && (isDepartment || isTeamMember)) ||
       (pathname.startsWith("/admin/settings") && isTeamMember)
     ) {
@@ -107,5 +165,5 @@ export async function proxy(req: NextRequest) {
 export default proxy
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/student/:path*"],
 }

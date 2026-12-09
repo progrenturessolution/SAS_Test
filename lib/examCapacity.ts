@@ -1,3 +1,4 @@
+import mongoose from "mongoose"
 import Attempt from "@/models/Attempt"
 import Institute from "@/models/Institute"
 import User from "@/models/User"
@@ -9,6 +10,7 @@ export interface ExamInstituteRef {
   instituteId?: unknown
   createdBy?: unknown
   _id?: unknown
+  isStudentPractice?: boolean
 }
 
 /**
@@ -47,22 +49,25 @@ export async function resolveExamInstitute(
 }
 
 /**
- * Loads the public attempt count vs institute maxStudents limit for a given exam.
- * Returns null if the exam does not belong to an institute with a numeric maxStudents limit.
+ * Loads participant count for a single exam (registered + public attempts combined)
+ * vs institute maxStudents limit (per exam seat cap: maxStudents concurrent/total candidates per exam).
  */
-export async function getPublicExamCapacity(
+export async function getExamSeatCapacity(
   exam: ExamInstituteRef | null | undefined,
   preloadedInstitute?: { limits?: { maxStudents?: number } } | null
 ): Promise<PublicExamCapacity | null> {
   if (!exam?._id) return null
 
+  const examIdStr = String(exam._id)
+  const examIdMatches: Array<string | mongoose.Types.ObjectId> = mongoose.Types.ObjectId.isValid(examIdStr)
+    ? [new mongoose.Types.ObjectId(examIdStr), examIdStr]
+    : [examIdStr]
+
   const countQuery = Attempt.countDocuments({
-    examId: exam._id,
-    candidateType: "public",
+    examId: { $in: examIdMatches },
     status: { $in: ["in-progress", "submitted", "auto-submitted", "graded"] },
   })
 
-  // Parallelize Institute lookup (without heavy base64 logo) and Attempt seat count when possible
   const [inst, usedSeats] = await Promise.all([
     preloadedInstitute !== undefined
       ? Promise.resolve(preloadedInstitute)
@@ -77,3 +82,8 @@ export async function getPublicExamCapacity(
 
   return computePublicExamCapacity(maxStudents, usedSeats)
 }
+
+/**
+ * Backward-compatible alias used by exam summary & attempt routes.
+ */
+export const getPublicExamCapacity = getExamSeatCapacity

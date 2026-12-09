@@ -15,6 +15,7 @@ import {
   isTeamMemberSession,
   normalizeOrganizationType,
 } from "@/lib/tenantScope"
+import { getDepartmentExamQuotaUsage, getInstituteExamQuotaUsage } from "@/lib/examQuota"
 
 // GET /api/admin/stats
 export async function GET(req: Request) {
@@ -54,11 +55,11 @@ export async function GET(req: Request) {
       ] = await Promise.all([
         Institute.countDocuments(),
         Institute.countDocuments({ status: "active" }),
-        Exam.countDocuments(),
-        Exam.countDocuments({ status: "active" }),
+        Exam.countDocuments({ isStudentPractice: { $ne: true } }),
+        Exam.countDocuments({ status: "active", isStudentPractice: { $ne: true } }),
         Attempt.countDocuments(),
         Attempt.distinct("studentEmail"),
-        Exam.countDocuments({ createdAt: { $gte: thisMonth } }),
+        Exam.countDocuments({ createdAt: { $gte: thisMonth }, isStudentPractice: { $ne: true } }),
       ])
 
       return NextResponse.json({
@@ -79,16 +80,22 @@ export async function GET(req: Request) {
     const examScopeQuery = buildScopedExamQuery(session)
     const studentScopeQuery = buildScopedStudentQuery(session)
 
-    const [instituteDoc, accessibleExams, enrolledUsersCount, departmentDoc] = await Promise.all([
+    const [instituteDoc, accessibleExams, enrolledUsersCount, departmentDoc, orgQuotaUsage, deptQuotaUsed] = await Promise.all([
       session.instituteId
         ? Institute.findById(session.instituteId)
-            .select("name code status validUntil limits organizationType")
+            .select("name code status validUntil limits organizationType adminUserId")
             .lean()
         : Promise.resolve(null),
       Exam.find(examScopeQuery, "_id status createdAt departmentId sections.questions._id").lean(),
       teamCanReadAspirants ? User.countDocuments(studentScopeQuery) : Promise.resolve(0),
       isDept && session.departmentId
         ? Department.findById(session.departmentId).select("name code status limits").lean()
+        : Promise.resolve(null),
+      session.instituteId
+        ? getInstituteExamQuotaUsage(String(session.instituteId))
+        : Promise.resolve(null),
+      isDept && session.instituteId && session.departmentId
+        ? getDepartmentExamQuotaUsage(String(session.instituteId), String(session.departmentId))
         : Promise.resolve(null),
     ])
 
@@ -178,8 +185,11 @@ export async function GET(req: Request) {
       activeDepartments,
       totalExams,
       activeExams,
+      examQuotaUsed: isDept && deptQuotaUsed !== null ? deptQuotaUsed : (orgQuotaUsage?.totalQuotaUsed ?? totalExams),
+      studentPracticeQuotaUsed: orgQuotaUsage?.studentPracticeQuotaUsed ?? 0,
       totalQuestions,
-      studentsEnrolled: Math.max(enrolledUsersCount, distinctStudents) || attemptsCount,
+      studentsEnrolled: enrolledUsersCount,
+      distinctExamParticipants: distinctStudents,
       registeredStudentsCount: enrolledUsersCount,
       totalAttempts: attemptsCount,
       examsThisMonth,

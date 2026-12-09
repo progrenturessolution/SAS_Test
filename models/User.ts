@@ -28,6 +28,8 @@ export interface IUser extends Document {
   isActive?: boolean
   deactivationReason?: string
   examPassword?: string
+  maxPracticeExams?: number
+  practiceExamsUsed?: number
   teamPassword?: string
   teamPermissions?: ITeamPermissions
   createdAt: Date
@@ -69,6 +71,8 @@ const UserSchema = new Schema<IUser>(
     isActive: { type: Boolean, default: true },
     deactivationReason: { type: String, default: "", trim: true },
     examPassword: { type: String, default: "", trim: true },
+    maxPracticeExams: { type: Number, default: 5, min: 0 },
+    practiceExamsUsed: { type: Number, default: 0, min: 0 },
     teamPassword: { type: String, default: "", trim: true },
     teamPermissions: { type: TeamPermissionsSchema, default: undefined },
   },
@@ -103,6 +107,8 @@ if (mongoose.models.User) {
     !paths.status ||
     !paths.deactivationReason ||
     !paths.examPassword ||
+    !paths.maxPracticeExams ||
+    !paths.practiceExamsUsed ||
     !paths.departmentId ||
     !paths.teamPermissions ||
     !paths.teamPermissions?.schema?.paths?.competitiveSubjects ||

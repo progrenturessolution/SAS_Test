@@ -19,7 +19,7 @@ export async function GET() {
 
     const [institutes, allExams, studentCounts, attemptEmailsByExam, deptCounts] = await Promise.all([
       Institute.find().select("-logo").sort({ createdAt: -1 }).lean(),
-      Exam.find({}, "_id instituteId createdBy").lean(),
+      Exam.find({}, "_id instituteId createdBy quotaConsumed isStudentPractice").lean(),
       User.aggregate<{ _id: unknown; count: number }>([
         { $match: { role: "student", instituteId: { $ne: null } } },
         { $group: { _id: "$instituteId", count: { $sum: 1 } } },
@@ -50,8 +50,11 @@ export async function GET() {
 
     const examsByInstId = new Map<string, string[]>()
     const examsByCreatorId = new Map<string, string[]>()
+    const examQuotaWeightMap = new Map<string, number>()
     for (const ex of allExams as any[]) {
       const exId = String(ex._id)
+      const weight = Math.max(1, Number(ex.quotaConsumed) || 1)
+      examQuotaWeightMap.set(exId, weight)
       if (ex.instituteId) {
         const key = String(ex.instituteId)
         const list = examsByInstId.get(key) || []
@@ -73,7 +76,10 @@ export async function GET() {
         ...(examsByInstId.get(instIdStr) || []),
         ...(adminIdStr ? examsByCreatorId.get(adminIdStr) || [] : []),
       ])
-      const examCount = examIdSet.size
+      let examCount = 0
+      examIdSet.forEach((exId) => {
+        examCount += examQuotaWeightMap.get(exId) || 1
+      })
 
       const studentUserCount = studentCountByInst.get(instIdStr) || 0
       const distinctAttemptEmails = new Set<string>()
@@ -83,7 +89,7 @@ export async function GET() {
         }
       })
 
-      const totalStudentsUsed = Math.max(studentUserCount, distinctAttemptEmails.size)
+      const totalStudentsUsed = studentUserCount
       const deptCount = deptCountByInst.get(instIdStr) || 0
 
       return {
@@ -92,6 +98,7 @@ export async function GET() {
         usage: {
           examsCreated: examCount,
           studentsEnrolled: totalStudentsUsed,
+          distinctExamParticipants: distinctAttemptEmails.size,
           departmentsCreated: deptCount,
           examLimit: inst.limits?.maxExams ?? 20,
           studentLimit: inst.limits?.maxStudents ?? 100,

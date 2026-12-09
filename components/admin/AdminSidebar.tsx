@@ -28,6 +28,7 @@ import {
   Layers,
   MessageSquare,
   Loader2,
+  Sparkles,
 } from "lucide-react"
 import { toast } from "sonner"
 import { formatDateDDMMYYYY } from "@/lib/utils"
@@ -218,6 +219,7 @@ export default function AdminSidebar({
     { label: "Entrance Exams", href: "/admin/ai-generator", icon: GraduationCap },
     { label: "Other Exams", href: "/admin/other-exams", icon: Layers },
     { label: "Aspirants", href: "/admin/students", icon: Users },
+    { label: "Student Practice", href: "/admin/practice-tracker", icon: Sparkles },
     { label: "Team Management", href: "/admin/team", icon: UserPlus },
     { label: "Results", href: "/admin/results", icon: BarChart2 },
     { label: "Support & Help", href: "/admin/queries", icon: MessageSquare },
@@ -307,7 +309,7 @@ export default function AdminSidebar({
     loadAccess()
     window.addEventListener("institute-settings-updated", loadAccess)
     return () => window.removeEventListener("institute-settings-updated", loadAccess)
-  }, [isSuperAdmin, isCollegeAdmin, isDepartment, isTeamMember, orgType])
+  }, [isSuperAdmin, isCollegeAdmin, isDepartment, isTeamMember, orgType, pathname])
 
   const navItems = isSuperAdmin
     ? superAdminNavItems

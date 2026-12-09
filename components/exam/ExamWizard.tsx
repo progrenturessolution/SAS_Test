@@ -2677,13 +2677,17 @@ function QuestionMenu({ q, onEdit, onDelete, onClose, anchorRect }: { q: Questio
 }
 
 function Step3({
-  questions, setQuestions, canUseQuestionStudio, canUsePdfImport, allowedCustomQuestionTypes
+  questions, setQuestions, canUseQuestionStudio, canUsePdfImport, allowedCustomQuestionTypes, isEditSession, editExamId, editRegenBatchId, onAiRegenerated
 }: {
   questions: Question[]
   setQuestions: React.Dispatch<React.SetStateAction<Question[]>>
   canUseQuestionStudio: boolean
   canUsePdfImport: boolean
   allowedCustomQuestionTypes: QuestionType[]
+  isEditSession?: boolean
+  editExamId?: string
+  editRegenBatchId?: string
+  onAiRegenerated?: () => void
 }) {
   // ── Form Visibility & Editing State ──
   const [isAddFormOpen, setIsAddFormOpen] = useState(false)
@@ -2826,12 +2830,15 @@ function Step3({
             mode: "full",
             prompt: aiSingleTopic.trim(),
             languages: [...STUDIO_LANGUAGES],
+            isEditSession: Boolean(isEditSession),
+            ...(editExamId ? { editExamId, editRegenBatchId } : {}),
           }),
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || "Failed to generate coding question")
         const data = json.data
         if (data) {
+          onAiRegenerated?.()
           const generatedTemplates: Record<string, string> = {
             ...DEFAULT_TEMPLATES,
             ...normalizeTemplateMap(data.codeTemplates),
@@ -2884,6 +2891,8 @@ function Step3({
           marks,
           difficulty,
           ...(activeType === "coding_mcq" ? { codeLanguage } : {}),
+          isEditSession: Boolean(isEditSession),
+          ...(editExamId ? { editExamId, editRegenBatchId } : {}),
           existingQuestions: questions,
         }),
       })
@@ -2891,6 +2900,7 @@ function Step3({
       if (!res.ok) throw new Error(data.error || "Failed to generate question")
 
       if (data.data) {
+        onAiRegenerated?.()
         setQuestionText(data.data.questionText || "")
         if (data.data.questionImage) {
           setQuestionImage(data.data.questionImage)
@@ -2952,6 +2962,8 @@ function Step3({
           marks,
           difficulty,
           ...(activeType === "coding_mcq" ? { codeLanguage } : {}),
+          isEditSession: Boolean(isEditSession),
+          ...(editExamId ? { editExamId, editRegenBatchId } : {}),
           existingQuestions: questions,
         }),
       })
@@ -2959,6 +2971,7 @@ function Step3({
       if (!res.ok) throw new Error(data.error || "Bulk generation failed")
 
       if (Array.isArray(data.data) && data.data.length > 0) {
+        onAiRegenerated?.()
         const generatedQuestions: Question[] = data.data.map((item: any) => ({
           id: Math.random().toString(36).slice(2),
           type: genType === "coding_mcq" || genType === "diagram" ? "mcq" : genType,
@@ -4609,6 +4622,12 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
+  const [hasRegeneratedQuestions, setHasRegeneratedQuestions] = useState(false)
+  const editRegenBatchIdRef = useRef<string>(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `regen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  )
   const [loadingAccess, setLoadingAccess] = useState(true)
 
   // Load existing exam data if editing
@@ -5001,6 +5020,12 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
         },
         allowCalculator: Boolean(step2.allowCalculator),
         enableCalculator: Boolean(step2.allowCalculator),
+        ...(isEdit
+          ? {
+              regeneratedQuestions: hasRegeneratedQuestions,
+              editRegenBatchId: editRegenBatchIdRef.current,
+            }
+          : {}),
       }
       const endpoint = isEdit ? `/api/exams/${activeEditId}` : "/api/exams"
       const method = isEdit ? "PUT" : "POST"
@@ -5015,6 +5040,9 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
         throw new Error("Your organization session has expired. Please sign in again from the Organization Login page.")
       }
       if (!res.ok) throw new Error(data.error || `Failed to ${isEdit ? "update" : "save"} exam`)
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("institute-settings-updated"))
+      }
       toast.success(isEdit ? "Exam updated successfully" : "Exam created successfully")
       router.push("/admin/exams")
     } catch (e) {
@@ -5201,6 +5229,15 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
               canUseQuestionStudio={instituteFeatures.neetJeeGenerator}
               canUsePdfImport={instituteFeatures.pdfImport}
               allowedCustomQuestionTypes={allowedCustomQuestionTypes}
+              isEditSession={isEdit}
+              editExamId={activeEditId || undefined}
+              editRegenBatchId={isEdit ? editRegenBatchIdRef.current : undefined}
+              onAiRegenerated={() => {
+                setHasRegeneratedQuestions(true)
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new Event("institute-settings-updated"))
+                }
+              }}
             />
           )}
           {step === 2 && <Step1 form={step1} setForm={setStep1} questions={questions} />}

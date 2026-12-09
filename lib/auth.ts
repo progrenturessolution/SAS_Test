@@ -7,6 +7,7 @@ const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "progrentures-auth-secret-change-in-production"
 )
 const COOKIE_NAME = "admin_token"
+const STUDENT_COOKIE_NAME = "student_token"
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7 // 7 days
 
 export interface AdminSession {
@@ -24,6 +25,19 @@ export interface AdminSession {
   teamPermissions?: TeamPermissions
 }
 
+export interface StudentSession {
+  id: string
+  name: string
+  email: string
+  rollNumber?: string
+  role: "student"
+  instituteId: string
+  instituteName?: string
+  instituteCode?: string
+  organizationType: "coaching"
+  batch?: string
+}
+
 export async function createSession(payload: AdminSession): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
@@ -32,41 +46,77 @@ export async function createSession(payload: AdminSession): Promise<string> {
     .sign(SECRET)
 }
 
-export async function getSession(req?: Request): Promise<AdminSession | null> {
-  try {
-    let token: string | undefined
+export async function createStudentSession(payload: StudentSession): Promise<string> {
+  return new SignJWT({ ...payload })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("7d")
+    .sign(SECRET)
+}
 
-    if (req) {
-      // 1. Try Authorization header
+async function readCookieToken(cookieName: string, req?: Request, allowBearer = false): Promise<string | undefined> {
+  let token: string | undefined
+
+  if (req) {
+    if (allowBearer) {
       const authHeader = req.headers.get("authorization")
       if (authHeader && authHeader.startsWith("Bearer ")) {
         token = authHeader.substring(7).trim()
       }
-      // 2. Try raw Cookie header
-      if (!token) {
-        const cookieHeader = req.headers.get("cookie")
-        if (cookieHeader) {
-          const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${COOKIE_NAME}=([^;]*)`))
-          if (match) {
-            token = decodeURIComponent(match[1])
-          }
+    }
+    if (!token) {
+      const cookieHeader = req.headers.get("cookie")
+      if (cookieHeader) {
+        const escaped = cookieName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`))
+        if (match) {
+          token = decodeURIComponent(match[1])
         }
       }
     }
+  }
 
-    // 3. Fallback to Next.js cookies()
-    if (!token) {
-      try {
-        const cookieStore = await cookies()
-        token = cookieStore.get(COOKIE_NAME)?.value
-      } catch {
-        // cookies() may throw if called outside request context
-      }
+  if (!token) {
+    try {
+      const cookieStore = await cookies()
+      token = cookieStore.get(cookieName)?.value
+    } catch {
+      // cookies() may throw if called outside request context
     }
+  }
 
+  return token
+}
+
+export async function getSession(req?: Request): Promise<AdminSession | null> {
+  try {
+    const token = await readCookieToken(COOKIE_NAME, req, true)
     if (!token) return null
     const { payload } = await jwtVerify(token, SECRET)
-    return payload as unknown as AdminSession
+    const session = payload as unknown as AdminSession
+    if (session?.role === "student") return null
+    return session
+  } catch {
+    return null
+  }
+}
+
+export async function getStudentSession(req?: Request): Promise<StudentSession | null> {
+  try {
+    const token = await readCookieToken(STUDENT_COOKIE_NAME, req, false)
+    if (!token) return null
+    const { payload } = await jwtVerify(token, SECRET)
+    const session = payload as unknown as StudentSession
+    if (
+      !session ||
+      session.role !== "student" ||
+      !session.id ||
+      !session.instituteId ||
+      session.organizationType === ("college" as string)
+    ) {
+      return null
+    }
+    return session
   } catch {
     return null
   }
@@ -81,4 +131,4 @@ export async function verifyToken(token: string): Promise<AdminSession | null> {
   }
 }
 
-export { COOKIE_NAME, COOKIE_MAX_AGE }
+export { COOKIE_NAME, STUDENT_COOKIE_NAME, COOKIE_MAX_AGE }

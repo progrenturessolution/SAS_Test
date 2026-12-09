@@ -18,6 +18,7 @@ import {
   isTeamMemberSession,
   normalizeOrganizationType,
 } from "@/lib/tenantScope"
+import { checkOrganizationExamQuota } from "@/lib/examQuota"
 
 // GET /api/exams
 export async function GET(req: Request) {
@@ -36,7 +37,9 @@ export async function GET(req: Request) {
     const departmentFilter = searchParams.get("departmentId")
     const creatorFilter = searchParams.get("createdBy")
 
-    let query: any = status ? { status } : {}
+    let query: any = status
+      ? { status, isStudentPractice: { $ne: true } }
+      : { isStudentPractice: { $ne: true } }
     if (session && (isOrganizationAdminSession(session) || session.role === "super_admin" || session.role === "admin")) {
       const scoped = buildScopedExamQuery(session, {
         filterDepartmentId: departmentFilter,
@@ -193,52 +196,16 @@ export async function POST(req: Request) {
         if (deptDoc.status === "suspended") {
           return NextResponse.json({ error: "Your department is currently suspended." }, { status: 403 })
         }
-        const deptMaxExams = Number(deptDoc.limits?.maxExams || 0)
-        if (deptMaxExams > 0) {
-          const deptExamCount = await Exam.countDocuments({
-            instituteId: targetInstituteId,
-            departmentId: session.departmentId,
-          })
-          if (deptExamCount >= deptMaxExams) {
-            return NextResponse.json(
-              { error: `Department exam limit reached (${deptExamCount}/${deptMaxExams}). Contact your College administrator.` },
-              { status: 403 }
-            )
-          }
-        }
       }
-      const mongoose = (await import("mongoose")).default
-      const instObjId = targetInstituteId && mongoose.Types.ObjectId.isValid(targetInstituteId)
-        ? new mongoose.Types.ObjectId(targetInstituteId)
-        : null
-      const userObjId = session.id && mongoose.Types.ObjectId.isValid(session.id)
-        ? new mongoose.Types.ObjectId(session.id)
-        : null
-      const adminObjId = institute.adminUserId && mongoose.Types.ObjectId.isValid(institute.adminUserId)
-        ? new mongoose.Types.ObjectId(institute.adminUserId)
-        : null
 
-      const examConditions: any[] = [
-        { instituteId: targetInstituteId },
-        { instituteId: String(targetInstituteId) },
-        ...(instObjId ? [{ instituteId: instObjId }] : []),
-      ]
-      if (session.id) {
-        examConditions.push({ createdBy: session.id }, { createdBy: String(session.id) })
-        if (userObjId) examConditions.push({ createdBy: userObjId })
-      }
-      if (institute.adminUserId) {
-        examConditions.push({ createdBy: institute.adminUserId }, { createdBy: String(institute.adminUserId) })
-        if (adminObjId) examConditions.push({ createdBy: adminObjId })
-      }
-      const examCount = await Exam.countDocuments({ $or: examConditions })
-      const maxExams = Number(institute.limits?.maxExams ?? 20)
-      if (examCount >= maxExams) {
+      const quotaCheck = await checkOrganizationExamQuota({
+        instituteId: String(targetInstituteId),
+        departmentId: isDepartmentSession(session) ? session.departmentId : undefined,
+      })
+      if (!quotaCheck.ok) {
         return NextResponse.json(
-          {
-            error: `Exam limit reached (${examCount}/${maxExams} exams used). Please contact administrator to increase your exam quota.`,
-          },
-          { status: 403 }
+          { error: quotaCheck.error || "Exam quota limit reached." },
+          { status: quotaCheck.status }
         )
       }
     }
@@ -300,8 +267,16 @@ export async function POST(req: Request) {
     delete examData.createdBy
     delete examData.createdByName
     delete examData.createdByRole
+    delete examData.quotaConsumed
+    delete examData.editCount
+    delete examData.aiRegeneratedEditCount
+    delete examData.isStudentPractice
+    delete examData.studentOwnerId
     const exam = await Exam.create({
       ...examData,
+      quotaConsumed: 1,
+      editCount: 0,
+      aiRegeneratedEditCount: 0,
       createdBy: session.id,
       createdByName: teamAccess.actorName || session.name,
       createdByRole: teamAccess.actorRole || session.role,

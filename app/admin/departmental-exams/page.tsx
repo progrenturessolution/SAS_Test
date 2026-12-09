@@ -503,6 +503,8 @@ function DepartmentalExamsStudioContent() {
 
   // Step 6: Save / Publish state
   const [savingExam, setSavingExam] = useState<"draft" | "active" | null>(null)
+  const [hasRegeneratedQuestions, setHasRegeneratedQuestions] = useState(false)
+  const activeEditRegenBatchRef = useRef<string | null>(null)
 
   useEffect(() => {
     fetch("/api/admin/institute-access", { credentials: "include" })
@@ -535,6 +537,8 @@ function DepartmentalExamsStudioContent() {
     }
 
     let cancelled = false
+    setHasRegeneratedQuestions(false)
+    activeEditRegenBatchRef.current = null
     setLoadingExistingExam(true)
     fetch(`/api/exams/${editExamId}`, { credentials: "include" })
       .then(async (res) => {
@@ -1004,6 +1008,13 @@ function DepartmentalExamsStudioContent() {
       return
     }
 
+    if (editingExamId) {
+      activeEditRegenBatchRef.current =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `regen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    }
+
     // Transition immediately to Step 3 workspace so questions stream in live
     setCurrentStep(3)
     window.scrollTo({ top: 0, behavior: "smooth" })
@@ -1071,6 +1082,10 @@ function DepartmentalExamsStudioContent() {
                   difficulty,
                   syllabusSummary: syllabusSummary.trim() || undefined,
                   customInstructions: baseInstructions,
+                  isEditSession: Boolean(editingExamId),
+                  ...(editingExamId
+                    ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
+                    : {}),
                   existingQuestions: seenPayloads.slice(-60),
                 }),
               })
@@ -1102,6 +1117,7 @@ function DepartmentalExamsStudioContent() {
                   chapter: item.chapter || task.topic,
                 }))
                 if (normalizedBatch.length > 0) {
+                  if (editingExamId) setHasRegeneratedQuestions(true)
                   remainingCount -= normalizedBatch.length
                   addedCount += normalizedBatch.length
                   completedTarget += normalizedBatch.length
@@ -1134,6 +1150,9 @@ function DepartmentalExamsStudioContent() {
       await Promise.all(workers)
 
       if (addedCount > 0) {
+        if (editingExamId && typeof window !== "undefined") {
+          window.dispatchEvent(new Event("institute-settings-updated"))
+        }
         if (!title.trim()) {
           setTitle(`${subject.trim()} — ${category} (${semester})`)
         }
@@ -1236,6 +1255,12 @@ function DepartmentalExamsStudioContent() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
+          ...(editingExamId
+            ? {
+                regeneratedQuestions: hasRegeneratedQuestions,
+                editRegenBatchId: activeEditRegenBatchRef.current || undefined,
+              }
+            : {}),
           title: title.trim(),
           subject: finalSubject,
           class: semester,
@@ -1284,6 +1309,9 @@ function DepartmentalExamsStudioContent() {
         return
       }
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("institute-settings-updated"))
+      }
       toast.success(
         editingExamId
           ? status === "active"

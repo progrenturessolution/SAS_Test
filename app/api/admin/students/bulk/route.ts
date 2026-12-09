@@ -6,7 +6,7 @@ import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
 import { assertTeamFeaturePermission } from "@/lib/teamAuth"
-import { isDepartmentSession } from "@/lib/tenantScope"
+import { isDepartmentSession, normalizeOrganizationType } from "@/lib/tenantScope"
 
 interface RawBulkStudentRow {
   rowNumber?: number
@@ -18,6 +18,7 @@ interface RawBulkStudentRow {
   batch?: unknown
   totalFees?: unknown
   completedFees?: unknown
+  maxPracticeExams?: unknown
 }
 
 interface ValidatedBulkStudent {
@@ -31,6 +32,7 @@ interface ValidatedBulkStudent {
   totalFees: number
   completedFees: number
   pendingFees: number
+  maxPracticeExams: number
 }
 
 interface SkippedBulkRow {
@@ -89,15 +91,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No department is linked to this login." }, { status: 403 })
     }
 
-    let maxStudentsLimit = 200
+    let maxStudentsLimit = 100
     let deptMaxStudents: number | null = null
+    let isCollegeInstitute = false
 
     if (instituteId) {
-      const institute = await Institute.findById(instituteId).select("limits status").lean()
+      const institute = await Institute.findById(instituteId).select("limits status organizationType").lean()
       if (institute && institute.status !== "active") {
         return NextResponse.json({ error: "Your institute account is not active." }, { status: 403 })
       }
       if (institute) {
+        isCollegeInstitute = normalizeOrganizationType((institute as any).organizationType) === "college"
         if (
           (session.role === "institute" || session.role === "department") &&
           institute.limits?.features?.aspirantsManagement === false
@@ -107,7 +111,8 @@ export async function POST(req: Request) {
             { status: 403 }
           )
         }
-        maxStudentsLimit = institute.limits?.maxStudents ?? 200
+        maxStudentsLimit =
+          typeof institute.limits?.maxStudents === "number" ? institute.limits.maxStudents : 100
       }
     }
 
@@ -124,7 +129,8 @@ export async function POST(req: Request) {
           { status: 403 }
         )
       }
-      deptMaxStudents = dept.limits?.maxStudents ?? 200
+      deptMaxStudents =
+        typeof dept.limits?.maxStudents === "number" ? dept.limits.maxStudents : null
     }
 
     const skippedRows: SkippedBulkRow[] = []
@@ -143,6 +149,12 @@ export async function POST(req: Request) {
       const totalFees = Math.max(0, Number(raw.totalFees) || 0)
       const completedFees = Math.max(0, Number(raw.completedFees) || 0)
       const pendingFees = Math.max(0, totalFees - completedFees)
+      const maxPracticeExams =
+        isCollegeInstitute || Boolean(targetDepartmentId)
+          ? 0
+          : raw.maxPracticeExams !== undefined && raw.maxPracticeExams !== null && raw.maxPracticeExams !== ""
+          ? Math.max(0, Math.floor(Number(raw.maxPracticeExams) || 0))
+          : 5
 
       if (!name || !email || !rollNumber || !password) {
         skippedRows.push({
@@ -213,6 +225,7 @@ export async function POST(req: Request) {
         totalFees,
         completedFees,
         pendingFees,
+        maxPracticeExams,
       })
     })
 
@@ -336,6 +349,8 @@ export async function POST(req: Request) {
           isActive: true,
           deactivationReason: "",
           examPassword: row.password,
+          maxPracticeExams: row.maxPracticeExams,
+          practiceExamsUsed: 0,
         }
       })
     )

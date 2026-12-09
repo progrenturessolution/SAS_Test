@@ -310,20 +310,31 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                   </Link>
                 </span>
               ) : (
-                <span className="block">
-                  Want to register a new organization or college?
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.open(
-                        "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
-                        "_blank"
-                      )
-                    }
-                    className="mt-1 block font-bold text-[#324158] hover:underline cursor-pointer"
-                  >
-                    Contact Platform Admin
-                  </button>
+                <span className="block space-y-2">
+                  <span className="block">
+                    Coaching student?{" "}
+                    <Link
+                      href="/student/login"
+                      className="font-bold text-[#324158] hover:underline"
+                    >
+                      Sign in to Student Portal
+                    </Link>
+                  </span>
+                  <span className="block">
+                    Want to register a new organization or college?{" "}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.open(
+                          "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
+                          "_blank"
+                        )
+                      }
+                      className="font-bold text-[#324158] hover:underline cursor-pointer"
+                    >
+                      Contact Platform Admin
+                    </button>
+                  </span>
                 </span>
               )}
             </div>

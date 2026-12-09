@@ -22,6 +22,7 @@ export interface GenerationBatchRequest {
   marks: number
   negativeMark: number
   wordLimit?: number
+  pyqYears?: string[]
   customInstructions?: string
   existingQuestions?: Array<Pick<CanonicalQuestion, "id" | "questionText" | "options" | "questionImage" | "codeSnippet" | "learningObjective">>
   strictSyllabusCheck?: boolean
@@ -149,6 +150,7 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
       marks: req.marks,
       negativeMark: req.negativeMark,
       wordLimit: req.wordLimit,
+      pyqYears: req.pyqYears,
       customInstructions: req.customInstructions,
       existingQuestionStems: existingStems,
       coveredObjectives,

@@ -47,6 +47,7 @@ interface PrintableExamPaperProps {
   grade: string
   durationMinutes?: number
   defaultMode?: "student" | "teacher"
+  studentOnly?: boolean
   instituteName?: string
 }
 
@@ -60,9 +61,13 @@ export function PrintableExamPaper({
   grade,
   durationMinutes = 60,
   defaultMode = "student",
+  studentOnly = false,
   instituteName: initialInstitute = "",
 }: PrintableExamPaperProps) {
-  const [printMode, setPrintMode] = useState<"student" | "teacher">(defaultMode)
+  const [printMode, setPrintMode] = useState<"student" | "teacher">(
+    studentOnly ? "student" : defaultMode
+  )
+  const effectivePrintMode: "student" | "teacher" = studentOnly ? "student" : printMode
   const [scope, setScope] = useState<"all" | "selected">("all")
   
   const cleanInitialName =
@@ -81,9 +86,9 @@ export function PrintableExamPaper({
 
   useEffect(() => {
     if (isOpen) {
-      setPrintMode(defaultMode)
+      setPrintMode(studentOnly ? "student" : defaultMode)
     }
-  }, [defaultMode, isOpen])
+  }, [defaultMode, studentOnly, isOpen])
 
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return
@@ -382,27 +387,29 @@ export function PrintableExamPaper({
               type="button"
               onClick={() => setPrintMode("student")}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
-                printMode === "student"
+                effectivePrintMode === "student"
                   ? "bg-white text-slate-900 shadow-xs font-semibold"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+              <BookOpen className="w-3.5 h-3.5 text-[#324158]" />
               <span>Aspirant Copy (Without Solutions)</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setPrintMode("teacher")}
-              className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
-                printMode === "teacher"
-                  ? "bg-white text-slate-900 shadow-xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Teacher Copy (With Solutions &amp; Key)</span>
-            </button>
+            {!studentOnly && (
+              <button
+                type="button"
+                onClick={() => setPrintMode("teacher")}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                  effectivePrintMode === "teacher"
+                    ? "bg-white text-slate-900 shadow-xs font-semibold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Teacher Copy (With Solutions &amp; Key)</span>
+              </button>
+            )}
           </div>
 
           {/* Quick Configs */}
@@ -429,7 +436,7 @@ export function PrintableExamPaper({
               />
             </div>
 
-            {printMode === "teacher" && (
+            {effectivePrintMode === "teacher" && (
               <label className="flex items-center gap-1.5 text-slate-700 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -464,7 +471,7 @@ export function PrintableExamPaper({
           </div>
 
           {/* Teacher Mode Alert Banner */}
-          {printMode === "teacher" && (
+          {effectivePrintMode === "teacher" && (
             <div className="mt-3 py-1.5 px-3 bg-emerald-50 border border-emerald-300 rounded text-center text-xs font-bold text-emerald-800 uppercase tracking-widest">
               ★ OFFICIAL TEACHER &amp; COACHING COPY — ANSWER KEY &amp; COMPLETE STEP-BY-STEP SOLUTIONS ★
             </div>
@@ -487,7 +494,7 @@ export function PrintableExamPaper({
           </div>
 
           {/* Student Fill-in Box (Student Mode Only) */}
-          {printMode === "student" && (
+          {effectivePrintMode === "student" && (
             <div className="mt-4 p-3 border border-slate-300 rounded bg-slate-50/50 text-xs space-y-2 print-avoid-break">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex items-center gap-2">
@@ -522,7 +529,7 @@ export function PrintableExamPaper({
             <ol className="list-decimal pl-4 space-y-0.5">
               <li>This question paper contains <strong>{questions.length} questions</strong>. All questions are compulsory.</li>
               <li>Each question carries marks as indicated. Wrong answers carry negative marking where applicable.</li>
-              {printMode === "student" ? (
+              {effectivePrintMode === "student" ? (
                 <>
                   <li>Darken or mark only one response for each question clearly.</li>
                   <li>Use the blank space in margins for rough work. No separate rough sheet will be provided.</li>
@@ -535,7 +542,7 @@ export function PrintableExamPaper({
         </header>
 
         {/* ─── Teacher Mode: Master Quick Answer Key Grid ─── */}
-        {printMode === "teacher" && showAnswerKeyGrid && (
+        {effectivePrintMode === "teacher" && showAnswerKeyGrid && (
           <section className="mb-6 p-4 border-2 border-emerald-600 rounded-lg bg-emerald-50/30 print-avoid-break">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
@@ -562,7 +569,7 @@ export function PrintableExamPaper({
         )}
 
         {/* ─── Screen-only QA Check Summary (Hidden on Paper) ─── */}
-        {printMode === "teacher" && (unresolvedCount > 0 || duplicateGroups.length > 0) && (
+        {effectivePrintMode === "teacher" && (unresolvedCount > 0 || duplicateGroups.length > 0) && (
           <section className="no-print mb-6 p-4 border border-amber-400 rounded-lg bg-amber-50/50 text-xs text-slate-800">
             <h3 className="font-bold uppercase tracking-wider text-amber-950">
               Structural Quality Checks
@@ -645,7 +652,7 @@ export function PrintableExamPaper({
                     <span className="font-semibold text-slate-800">
                       [+{q.marks || 4}{q.negativeMark ? `, -${q.negativeMark}` : ""}]
                     </span>
-                    {printMode === "teacher" && q.pyqReference && (
+                    {effectivePrintMode === "teacher" && q.pyqReference && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium text-[10px]">
                         {q.pyqReference}
                       </span>
@@ -708,7 +715,7 @@ export function PrintableExamPaper({
                     {Array.isArray(q.testCases) && q.testCases.length > 0 && (
                       <div className="space-y-1.5">
                         {q.testCases
-                          .filter((tc) => printMode === "teacher" || !tc.hidden)
+                          .filter((tc) => effectivePrintMode === "teacher" || !tc.hidden)
                           .map((tc, tci) => (
                             <div key={tci} className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <div>
@@ -728,7 +735,7 @@ export function PrintableExamPaper({
                   </div>
                 ) : isDescriptive ? (
                   <div className="pl-1 pt-1.5 space-y-2">
-                    {printMode === "student" ? (
+                    {effectivePrintMode === "student" ? (
                       <div className="space-y-3 pt-1">
                         {q.wordLimit && (
                           <p className="text-[11px] text-slate-500 italic">Recommended length: ~{q.wordLimit} words</p>
@@ -758,7 +765,7 @@ export function PrintableExamPaper({
                   </div>
                 ) : qFormat === "fib" && (!q.options || q.options.length === 0) ? (
                   <div className="pl-1 pt-1">
-                    {printMode === "student" ? (
+                    {effectivePrintMode === "student" ? (
                       <div className="text-xs font-medium text-slate-600 flex items-center gap-2">
                         <span>Answer:</span>
                         <div className="flex-1 max-w-xs border-b-2 border-slate-400 h-5"></div>
@@ -780,7 +787,7 @@ export function PrintableExamPaper({
                       {displayOptions.map((opt, oi) => {
                         const letter = isTF ? (opt === "True" ? "T" : "F") : ["(A)", "(B)", "(C)", "(D)"][oi] || `(${oi + 1})`
                         const isCorrect =
-                          printMode === "teacher" &&
+                          effectivePrintMode === "teacher" &&
                           checkIsCorrect(opt, oi, q.correctAnswer, isTF, displayOptions)
 
                         return (
@@ -819,7 +826,7 @@ export function PrintableExamPaper({
                 )}
 
                 {/* Teacher Mode: Complete Step-by-Step Solution Box */}
-                {printMode === "teacher" && !isDescriptive && !isCodingProblem && (
+                {effectivePrintMode === "teacher" && !isDescriptive && !isCodingProblem && (
                   <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-800 space-y-1.5 print-avoid-break">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900 uppercase tracking-wide text-[11px] flex items-center gap-1 text-emerald-800">
@@ -842,7 +849,7 @@ export function PrintableExamPaper({
 
         {/* ─── Footer of Document ─── */}
         <footer className="mt-8 pt-4 border-t border-slate-300 text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2 print-avoid-break">
-          <span>{examTitle ? (subject && examTitle.includes(subject) ? examTitle.replaceAll(subject, customSubject) : examTitle) : `${examTarget.replace(/_/g, " ")} ${customSubject}`} · {printMode === "student" ? "Aspirant Examination Booklet" : "Teacher Solution Key"}</span>
+          <span>{examTitle ? (subject && examTitle.includes(subject) ? examTitle.replaceAll(subject, customSubject) : examTitle) : `${examTarget.replace(/_/g, " ")} ${customSubject}`} · {effectivePrintMode === "student" ? "Aspirant Examination Booklet" : "Teacher Solution Key"}</span>
           <span className="font-medium text-slate-700">*** END OF QUESTION PAPER ***</span>
           <span>{customInstitute}</span>
         </footer>

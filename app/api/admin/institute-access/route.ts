@@ -13,6 +13,7 @@ import {
   normalizeTeamPermissions,
   resolveTenantFeatureAccess,
 } from "@/lib/tenantScope"
+import { getDepartmentExamQuotaUsage, getInstituteExamQuotaUsage } from "@/lib/examQuota"
 
 const ALL_EXAM_TYPES = [
   "NEET",
@@ -142,39 +143,17 @@ export async function GET(req: Request) {
     const canEditLogo = resolved.canEditBranding && institute.limits?.features?.customLogo !== false
     const canEditThemeColor = resolved.canEditBranding && institute.limits?.features?.customThemeColor !== false
 
-    const mongoose = (await import("mongoose")).default
-    const instObjId =
-      session.instituteId && mongoose.Types.ObjectId.isValid(session.instituteId)
-        ? new mongoose.Types.ObjectId(session.instituteId)
-        : null
-
     let examCount = 0
+    let orgQuotaUsed = 0
+    let studentPracticeQuotaUsed = 0
     if (isDepartment && session.departmentId) {
-      examCount = await Exam.countDocuments(buildScopedExamQuery(session))
+      examCount = await getDepartmentExamQuotaUsage(String(session.instituteId), String(session.departmentId))
+      orgQuotaUsed = examCount
     } else {
-      const userObjId =
-        session.id && mongoose.Types.ObjectId.isValid(session.id)
-          ? new mongoose.Types.ObjectId(session.id)
-          : null
-      const adminObjId =
-        institute.adminUserId && mongoose.Types.ObjectId.isValid(institute.adminUserId)
-          ? new mongoose.Types.ObjectId(institute.adminUserId)
-          : null
-
-      const examConditions: any[] = [
-        { instituteId: session.instituteId },
-        { instituteId: String(session.instituteId) },
-        ...(instObjId ? [{ instituteId: instObjId }] : []),
-      ]
-      if (session.id) {
-        examConditions.push({ createdBy: session.id }, { createdBy: String(session.id) })
-        if (userObjId) examConditions.push({ createdBy: userObjId })
-      }
-      if (institute.adminUserId) {
-        examConditions.push({ createdBy: institute.adminUserId }, { createdBy: String(institute.adminUserId) })
-        if (adminObjId) examConditions.push({ createdBy: adminObjId })
-      }
-      examCount = await Exam.countDocuments({ $or: examConditions })
+      const quotaUsage = await getInstituteExamQuotaUsage(String(session.instituteId), institute.adminUserId)
+      examCount = quotaUsage.totalQuotaUsed
+      orgQuotaUsed = quotaUsage.orgQuotaUsed
+      studentPracticeQuotaUsed = quotaUsage.studentPracticeQuotaUsed
     }
 
     const collegeMaxExams = Number(institute.limits?.maxExams ?? 20)
@@ -193,6 +172,8 @@ export async function GET(req: Request) {
       departmentId: departmentDoc ? String(departmentDoc._id) : session.departmentId,
       departmentName: departmentDoc?.name || session.departmentName,
       departmentCode: departmentDoc?.code || session.departmentCode,
+      orgQuotaUsed,
+      studentPracticeQuotaUsed,
       teamPermissions: resolved.isTeamMember
         ? normalizeTeamPermissions(memberDoc?.teamPermissions ?? session.teamPermissions)
         : undefined,

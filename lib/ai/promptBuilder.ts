@@ -24,6 +24,7 @@ export interface PromptBuildInput {
   marks: number
   negativeMark: number
   wordLimit?: number
+  pyqYears?: string[]
   customInstructions?: string
   existingQuestionStems?: string[]
   coveredObjectives?: string[]
@@ -180,8 +181,18 @@ export function buildFormatDirectives(
   format: CanonicalFormat,
   marks: number,
   negativeMark: number,
-  opts?: { fibMode?: "blanks" | "mcq"; wordLimit?: number; codeLanguage?: string }
+  opts?: { fibMode?: "blanks" | "mcq"; wordLimit?: number; codeLanguage?: string; pyqYears?: string[] }
 ): string {
+  const pyqYearsLabel =
+    opts?.pyqYears && opts.pyqYears.length > 0
+      ? opts.pyqYears.length <= 4
+        ? opts.pyqYears.join(", ")
+        : `${opts.pyqYears.slice(0, 3).join(", ")} & ${opts.pyqYears.length - 3} more`
+      : ""
+  const pyqReferenceRule = pyqYearsLabel
+    ? `- "pyqReference": string (write "PYQ-Inspired (${pyqYearsLabel}): <concept>" reflecting authentic concepts from ${pyqYearsLabel} OR leave "" — NEVER fabricate a verbatim leaked paper claim)`
+    : `- "pyqReference": "" (leave empty string "" OR write "PYQ-Inspired Concept: <concept>" ONLY — NEVER claim an unverified official exam year like "Official JEE 2023")`
+
   const baseFields = `
 Required shared JSON keys on EVERY item:
 - "questionText": string (clear, self-contained question; wrap EVERY math symbol, subscript, superscript, fraction, Greek letter, and unit expression in inline LaTeX $...$ with JSON-escaped backslashes like "\\\\frac{1}{2}")
@@ -192,7 +203,7 @@ Required shared JSON keys on EVERY item:
 - "marks": ${marks}
 - "negativeMark": ${negativeMark}
 - "explanation": string (solve step-by-step mathematically/scientifically BEFORE stating why the correct option(s) are right and why distractors fail; wrap all formulas in $...$)
-- "pyqReference": "" (leave empty string "" OR write "PYQ-Inspired Concept: <concept>" ONLY — NEVER claim an unverified official exam year like "Official JEE 2023")
+${pyqReferenceRule}
 - CRITICAL LATEX RULE FOR OPTIONS & TEXT: In "questionText", EVERY item of "options", and "explanation", NEVER output un-delimited LaTeX or raw underscores/powers like "2.5 \\\\mu\\\\text{F}", "f_0/2", "2 \\\\Omega", "10^{-4} \\\\text{ T}", or "(2n+1)\\\\frac{\\\\lambda}{2}" without dollar signs — ALWAYS wrap them inside $...$ (e.g. "$2.5\\\\,\\\\mu\\\\text{F}$", "$f_0/2$", "$2\\\\,\\\\Omega$", "$10^{-4}\\\\text{ T}$").
 `
 
@@ -333,6 +344,7 @@ export function buildQuestionGenerationPrompt(input: PromptBuildInput): BuiltPro
     fibMode: input.fibMode,
     wordLimit: input.wordLimit,
     codeLanguage: input.codeLanguage,
+    pyqYears: input.pyqYears,
   })
 
   const chaptersText =

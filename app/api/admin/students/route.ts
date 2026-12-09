@@ -4,6 +4,7 @@ import mongoose from "mongoose"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import Attempt from "@/models/Attempt"
+import Exam from "@/models/Exam"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
@@ -41,6 +42,7 @@ export async function POST(req: Request) {
       departmentId: bodyDepartmentId,
       totalFees,
       completedFees,
+      maxPracticeExams,
     } = body
     const cleanName = String(name || "").trim()
     const cleanEmail = String(email || "").trim().toLowerCase()
@@ -51,6 +53,10 @@ export async function POST(req: Request) {
     const parsedTotalFees = Math.max(0, Number(totalFees) || 0)
     const parsedCompletedFees = Math.max(0, Number(completedFees) || 0)
     const calculatedPendingFees = Math.max(0, parsedTotalFees - parsedCompletedFees)
+    const parsedMaxPracticeExams =
+      maxPracticeExams !== undefined && maxPracticeExams !== null && maxPracticeExams !== ""
+        ? Math.max(0, Math.floor(Number(maxPracticeExams) || 0))
+        : 5
 
     if (!cleanName || !cleanEmail || !cleanRollNumber || !password) {
       return NextResponse.json({ error: "Name, email, roll number, and password are required." }, { status: 400 })
@@ -74,6 +80,7 @@ export async function POST(req: Request) {
       ? String(bodyDepartmentId)
       : undefined
 
+    let isCollegeInstitute = false
     let deptDoc: any = null
     if (instituteId) {
       const institute = (await Institute.findById(instituteId)
@@ -83,6 +90,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Your organization account is not active." }, { status: 403 })
       }
       if (institute) {
+        isCollegeInstitute = normalizeOrganizationType(institute.organizationType) === "college"
         if (
           (session.role === "institute" || session.role === "department") &&
           institute.limits?.features?.aspirantsManagement === false
@@ -93,8 +101,15 @@ export async function POST(req: Request) {
           )
         }
         const studentCount = await User.countDocuments({ instituteId, role: "student" })
-        if (studentCount >= (institute.limits?.maxStudents ?? 200)) {
-          return NextResponse.json({ error: "Student limit reached. Please contact platform admin." }, { status: 403 })
+        const orgStudentCap =
+          typeof institute.limits?.maxStudents === "number" ? institute.limits.maxStudents : 100
+        if (studentCount >= orgStudentCap) {
+          return NextResponse.json(
+            {
+              error: `Student limit reached (${studentCount}/${orgStudentCap}). Please contact platform admin.`,
+            },
+            { status: 403 }
+          )
         }
         if (
           normalizeOrganizationType(institute.organizationType) === "college" &&
@@ -145,6 +160,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Roll number is already in use at this organization." }, { status: 409 })
     }
 
+    const effectiveMaxPracticeExams = isCollegeInstitute || Boolean(resolvedDepartmentId) ? 0 : parsedMaxPracticeExams
+
     const student = await User.create({
       name: cleanName,
       email: cleanEmail,
@@ -162,6 +179,8 @@ export async function POST(req: Request) {
       isActive: true,
       deactivationReason: "",
       examPassword: String(password).trim(),
+      maxPracticeExams: effectiveMaxPracticeExams,
+      practiceExamsUsed: 0,
     })
 
     await User.updateOne(
@@ -178,6 +197,8 @@ export async function POST(req: Request) {
           isActive: true,
           deactivationReason: "",
           examPassword: String(password).trim(),
+          maxPracticeExams: effectiveMaxPracticeExams,
+          practiceExamsUsed: 0,
         },
       }
     )
@@ -202,6 +223,8 @@ export async function POST(req: Request) {
           isActive: true,
           deactivationReason: "",
           examPassword: String(password).trim(),
+          maxPracticeExams: effectiveMaxPracticeExams,
+          practiceExamsUsed: 0,
         },
       },
       { status: 201 }
@@ -254,9 +277,10 @@ export async function GET(req: Request) {
     const deptMap = Object.fromEntries(depts.map((d: any) => [String(d._id), d]))
 
     const studentEmails = students.map((s) => s.email).filter(Boolean)
-    const attempts =
+    const studentObjIds = students.map((s) => s._id)
+    const [attempts, practiceExamsByStudent] = await Promise.all([
       studentEmails.length > 0
-        ? await Attempt.aggregate([
+        ? Attempt.aggregate([
             { $match: { studentEmail: { $in: studentEmails } } },
             {
               $group: {
@@ -267,8 +291,31 @@ export async function GET(req: Request) {
               },
             },
           ])
-        : []
+        : Promise.resolve([]),
+      studentObjIds.length > 0
+        ? Exam.aggregate<{ _id: unknown; count: number }>([
+            { $match: { isStudentPractice: true, studentOwnerId: { $in: studentObjIds } } },
+            {
+              $group: {
+                _id: "$studentOwnerId",
+                count: {
+                  $sum: {
+                    $cond: [
+                      { $gt: [{ $ifNull: ["$quotaConsumed", 1] }, 1] },
+                      { $ifNull: ["$quotaConsumed", 1] },
+                      1,
+                    ],
+                  },
+                },
+              },
+            },
+          ])
+        : Promise.resolve([]),
+    ])
     const attemptMap = new Map(attempts.map((a) => [a._id, a]))
+    const practiceCountMap = new Map(
+      practiceExamsByStudent.map((row) => [String(row._id), Number(row.count) || 0])
+    )
 
     return NextResponse.json({
       students: students.map((s: any) => {
@@ -308,6 +355,12 @@ export async function GET(req: Request) {
           isActive: !isDeactivated,
           deactivationReason: s.deactivationReason || "",
           examPassword: resolvedExamPassword,
+          maxPracticeExams:
+            typeof s.maxPracticeExams === "number" ? Math.max(0, s.maxPracticeExams) : 5,
+          practiceExamsUsed: Math.max(
+            Number(s.practiceExamsUsed) || 0,
+            practiceCountMap.get(s._id.toString()) || 0
+          ),
           createdAt: s.createdAt,
           totalAttempts: attemptMap.get(s.email)?.totalAttempts || 0,
           lastAttempt: attemptMap.get(s.email)?.lastAttempt || "",
@@ -349,6 +402,7 @@ export async function PUT(req: Request) {
       departmentId: bodyDepartmentId,
       totalFees,
       completedFees,
+      maxPracticeExams,
       action,
       status,
       deactivationReason,
@@ -468,6 +522,10 @@ export async function PUT(req: Request) {
       pendingFees: calculatedPendingFees,
     }
 
+    if (maxPracticeExams !== undefined && maxPracticeExams !== null && maxPracticeExams !== "") {
+      updateSet.maxPracticeExams = Math.max(0, Math.floor(Number(maxPracticeExams) || 0))
+    }
+
     if (!isDepartmentSession(session) && bodyDepartmentId !== undefined) {
       if (bodyDepartmentId && mongoose.Types.ObjectId.isValid(String(bodyDepartmentId))) {
         updateSet.departmentId = String(bodyDepartmentId)
@@ -503,6 +561,13 @@ export async function PUT(req: Request) {
         isActive: (updated as any).isActive !== false,
         deactivationReason: (updated as any).deactivationReason || "",
         examPassword: (updated as any).examPassword || student.examPassword || "",
+        maxPracticeExams:
+          typeof (updated as any).maxPracticeExams === "number"
+            ? (updated as any).maxPracticeExams
+            : typeof (student as any).maxPracticeExams === "number"
+            ? (student as any).maxPracticeExams
+            : 5,
+        practiceExamsUsed: Number((updated as any).practiceExamsUsed ?? (student as any).practiceExamsUsed ?? 0),
       },
     })
   } catch (error) {

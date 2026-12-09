@@ -9,6 +9,7 @@ import GlobalSettings from "@/models/GlobalSettings"
 import mongoose from "mongoose"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
 import { resolveExamMarksMetadata } from "@/lib/examEditHelper"
+import { assertEditRegenerationAllowed } from "@/lib/examQuota"
 import { assertTeamCanAccessExamType } from "@/lib/teamAuth"
 import {
   extractEntranceSubjectsFromExamPayload,
@@ -61,6 +62,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             "settings.resultsPublished": 1,
             "settings.allowReview": 1,
             "settings.negativeMarking": 1,
+            "settings.timingMode": 1,
+            "settings.timingGroups": 1,
             "settings.allowCalculator": 1,
             "settings.enableCalculator": 1,
             "settings.startDate": 1,
@@ -75,6 +78,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
                 in: {
                   name: "$$sec.name",
                   title: "$$sec.title",
+                  subject: "$$sec.subject",
+                  duration: "$$sec.duration",
                   type: "$$sec.type",
                   questionCount: { $size: { $ifNull: ["$$sec.questions", []] } },
                 },
@@ -262,12 +267,46 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     // All standard custom question types (including coding) are enabled across organizations
     
     // Properly handle nested settings update with Date conversion
+    const regeneratedQuestions = Boolean(body?.regeneratedQuestions)
+    const editRegenBatchId = typeof body?.editRegenBatchId === "string" ? body.editRegenBatchId.trim() : ""
+    const alreadyChargedThisBatch = Boolean(
+      editRegenBatchId &&
+        (existingExam as any).lastChargedEditBatchId &&
+        String((existingExam as any).lastChargedEditBatchId) === editRegenBatchId
+    )
+    const needsFallbackQuotaCharge = regeneratedQuestions && !alreadyChargedThisBatch
+
+    if (needsFallbackQuotaCharge && existingExam.instituteId) {
+      const quotaCheck = await assertEditRegenerationAllowed({
+        editExamId: id,
+        editRegenBatchId: editRegenBatchId || undefined,
+        instituteId: String(existingExam.instituteId),
+        departmentId: (existingExam as any).departmentId
+          ? String((existingExam as any).departmentId)
+          : undefined,
+      })
+      if (!quotaCheck.ok) {
+        return NextResponse.json(
+          { error: quotaCheck.error || "Exam quota limit reached for regenerating questions." },
+          { status: quotaCheck.status }
+        )
+      }
+    }
+
     const updateData = { ...body }
     delete updateData.createdBy
     delete updateData.createdByName
     delete updateData.createdByRole
     delete updateData.instituteId
     delete updateData.departmentId
+    delete updateData.quotaConsumed
+    delete updateData.editCount
+    delete updateData.aiRegeneratedEditCount
+    delete updateData.lastChargedEditBatchId
+    delete updateData.editRegenBatchId
+    delete updateData.isStudentPractice
+    delete updateData.studentOwnerId
+    delete updateData.regeneratedQuestions
     if (updateData.settings) {
       const mergedSettings = {
         ...((existingExam as any).settings || {}),
@@ -313,7 +352,24 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
-    const exam = await Exam.findByIdAndUpdate(id, updateData, { returnDocument: "after", runValidators: true })
+    const currentQuota = Math.max(1, Number((existingExam as any).quotaConsumed) || 1)
+    const currentEdits = Math.max(0, Number((existingExam as any).editCount) || 0)
+    const currentAiRegens = Math.max(0, Number((existingExam as any).aiRegeneratedEditCount) || 0)
+
+    updateData.editCount = currentEdits + 1
+    if (needsFallbackQuotaCharge) {
+      updateData.quotaConsumed = currentQuota + 1
+      updateData.aiRegeneratedEditCount = currentAiRegens + 1
+      if (editRegenBatchId) {
+        updateData.lastChargedEditBatchId = editRegenBatchId
+      }
+    }
+
+    const exam = await Exam.findByIdAndUpdate(
+      id,
+      { $set: updateData },
+      { returnDocument: "after", runValidators: true }
+    )
     if (!exam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
     return NextResponse.json({ exam })
   } catch (error) {

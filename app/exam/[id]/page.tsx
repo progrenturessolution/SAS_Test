@@ -29,7 +29,14 @@ interface ExamData {
   passMarks: number
   totalQuestions?: number
   status: string
-  sections: { name: string; questionCount?: number; questions?: unknown[] }[]
+  sections: {
+    name: string
+    title?: string
+    subject?: string
+    duration?: number
+    questionCount?: number
+    questions?: unknown[]
+  }[]
   institute?: {
     name: string
     code?: string
@@ -45,6 +52,13 @@ interface ExamData {
   settings?: {
     showResults?: boolean
     resultsPublished?: boolean
+    timingMode?: "combined" | "section_wise" | "grouped"
+    timingGroups?: Array<{
+      id: string
+      label: string
+      subjects: string[]
+      duration: number
+    }>
     startDate?: string
     startTime?: string
     endDate?: string
@@ -343,7 +357,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
             {exam.class && <p className="text-gray-500 font-medium">{exam.class}</p>}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-8">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6">
             {[
               { icon: Clock, label: "Duration", value: `${exam.duration}m`, fullValue: `${exam.duration} Minutes` },
               { icon: FileText, label: "Questions", value: `${totalQuestions} Qs`, fullValue: `${totalQuestions} Questions` },
@@ -360,6 +374,91 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
               </div>
             ))}
           </div>
+
+          {exam.sections &&
+            exam.sections.length > 0 &&
+            (exam.settings?.timingMode === "section_wise" ||
+              exam.settings?.timingMode === "grouped" ||
+              exam.sections.length > 1 ||
+              Boolean(exam.sections[0]?.subject) ||
+              (exam.sections[0]?.name &&
+                !["Questions", "Multiple Choice Questions", "Default Section"].includes(exam.sections[0].name))) && (
+            <div className="mb-8 rounded-2xl border border-gray-200/80 bg-gray-50/70 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Clock size={15} className="text-[#324158]" />
+                  <span className="text-xs sm:text-sm font-bold text-[#324158] uppercase tracking-wide">
+                    Subject Sections &amp; Timing
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#324158] text-white">
+                  {exam.settings?.timingMode === "grouped"
+                    ? "Grouped Timer Pools"
+                    : exam.settings?.timingMode === "section_wise"
+                      ? "Section-Wise Timer"
+                      : `Combined Timer · ${exam.duration}m`}
+                </span>
+              </div>
+              {exam.settings?.timingMode === "grouped" &&
+              Array.isArray(exam.settings.timingGroups) &&
+              exam.settings.timingGroups.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {exam.settings.timingGroups.map((grp, idx) => {
+                    const grpQuestions = exam.sections
+                      .filter((sec) => grp.subjects.includes(String(sec.subject || sec.name || "")))
+                      .reduce((sum, sec) => sum + (sec.questionCount ?? (Array.isArray(sec.questions) ? sec.questions.length : 0)), 0)
+                    return (
+                      <div
+                        key={grp.id || idx}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/90 bg-white px-3.5 py-2.5 shadow-2xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[#324158] truncate">
+                            {grp.label || grp.subjects.join(" + ")}
+                          </p>
+                          <p className="text-[11px] text-gray-500">
+                            {grp.subjects.length > 1 ? "Combined Pool · " : ""}
+                            {grpQuestions} Questions
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#eaf0f8] text-[#324158] border border-[#324158]/15">
+                          {grp.duration} min
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {exam.sections.map((sec, idx) => {
+                    const qCount = sec.questionCount ?? (Array.isArray(sec.questions) ? sec.questions.length : 0)
+                    const secMins =
+                      sec.duration && Number(sec.duration) > 0
+                        ? Number(sec.duration)
+                        : Math.max(1, Math.round(exam.duration / Math.max(1, exam.sections.length)))
+                    return (
+                      <div
+                        key={`${sec.name}_${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-gray-200/90 bg-white px-3.5 py-2.5 shadow-2xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold text-[#324158] truncate">
+                            {sec.subject || sec.name || `Section ${idx + 1}`}
+                          </p>
+                          <p className="text-[11px] text-gray-500">{qCount} Questions</p>
+                        </div>
+                        <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#eaf0f8] text-[#324158] border border-[#324158]/15">
+                          {exam.settings?.timingMode === "section_wise"
+                            ? `${secMins} min`
+                            : "Shared"}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {exam.settings?.proctoring && (
             <div className="mb-6 p-4 bg-gray-50 border border-gray-100 rounded-xl">

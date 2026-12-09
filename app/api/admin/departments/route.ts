@@ -8,6 +8,7 @@ import User from "@/models/User"
 import Exam from "@/models/Exam"
 import Attempt from "@/models/Attempt"
 import { isCollegeAdminSession, isSuperAdminSession } from "@/lib/tenantScope"
+import { getInstituteExamQuotaUsage } from "@/lib/examQuota"
 
 // GET /api/admin/departments - List all departments for the College
 export async function GET(req: Request) {
@@ -79,8 +80,11 @@ export async function GET(req: Request) {
       examStatsByDept.set(deptKey, current)
     }
 
-    const totalCollegeStudents = await User.countDocuments({ role: "student", instituteId: instObjId })
-    const totalCollegeExams = await Exam.countDocuments({ instituteId: instObjId })
+    const [totalCollegeStudents, quotaUsage] = await Promise.all([
+      User.countDocuments({ role: "student", instituteId: instObjId }),
+      getInstituteExamQuotaUsage(String(instObjId)),
+    ])
+    const totalCollegeExams = quotaUsage.totalQuotaUsed
 
     return NextResponse.json({
       college: {

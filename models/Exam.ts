@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from "mongoose"
+import type { ExamTimingMode, TimingGroupConfig } from "@/lib/examTiming"
 
 export interface IQuestion {
   _id?: string
@@ -53,7 +54,10 @@ export interface IExam extends Document {
   status: "draft" | "active" | "closed"
   sections: {
     name: string
-    type: "mcq" | "assertion" | "truefalse" | "descriptive" | "fillblanks" | "coding"
+    title?: string
+    subject?: string
+    duration?: number
+    type: "mcq" | "mcq_multi" | "assertion" | "truefalse" | "descriptive" | "fillblanks" | "diagram" | "coding"
     questionRange: string
     negativeMarking?: boolean
     sectionNegativeMark?: number // Default negative marks for all questions in this section
@@ -73,6 +77,8 @@ export interface IExam extends Document {
     resultsPublished?: boolean
     allowReview: boolean
     negativeMarking: boolean
+    timingMode?: ExamTimingMode
+    timingGroups?: TimingGroupConfig[]
     allowCalculator?: boolean
     enableCalculator?: boolean
     startDate?: Date
@@ -103,6 +109,10 @@ export interface IExam extends Document {
       difficulty: string
       pattern: string
       focusPYQ: boolean
+      pyqYears?: string[]
+      timingMode?: ExamTimingMode
+      timingGroups?: TimingGroupConfig[]
+      sectionDurations?: Record<string, number>
     }
   }
   createdBy: string
@@ -110,6 +120,12 @@ export interface IExam extends Document {
   createdByRole?: string
   instituteId?: mongoose.Types.ObjectId | string
   departmentId?: mongoose.Types.ObjectId | string
+  isStudentPractice?: boolean
+  studentOwnerId?: mongoose.Types.ObjectId | string
+  quotaConsumed?: number
+  editCount?: number
+  aiRegeneratedEditCount?: number
+  lastChargedEditBatchId?: string
   sharedWith?: string[]
   createdAt: Date
   updatedAt: Date
@@ -173,6 +189,9 @@ const ExamSchema = new Schema<IExam>(
     sections: [
       {
         name: String,
+        title: String,
+        subject: String,
+        duration: { type: Number, min: 0 },
         type: { type: String, enum: ["mcq", "mcq_multi", "assertion", "truefalse", "descriptive", "fillblanks", "diagram", "coding"] },
         questionRange: String,
         negativeMarking: { type: Boolean, default: false },
@@ -194,6 +213,15 @@ const ExamSchema = new Schema<IExam>(
       resultsPublished: { type: Boolean, default: false },
       allowReview: { type: Boolean, default: false },
       negativeMarking: { type: Boolean, default: false },
+      timingMode: { type: String, enum: ["combined", "section_wise", "grouped"], default: "combined" },
+      timingGroups: [
+        {
+          id: { type: String },
+          label: { type: String },
+          subjects: [String],
+          duration: { type: Number, min: 1 },
+        },
+      ],
       allowCalculator: { type: Boolean, default: false },
       enableCalculator: { type: Boolean, default: false },
       startDate: { type: Date },
@@ -213,6 +241,12 @@ const ExamSchema = new Schema<IExam>(
     createdByRole: { type: String, trim: true },
     instituteId: { type: Schema.Types.ObjectId, ref: "Institute", index: true },
     departmentId: { type: Schema.Types.ObjectId, ref: "Department", index: true },
+    isStudentPractice: { type: Boolean, default: false, index: true },
+    studentOwnerId: { type: Schema.Types.ObjectId, ref: "User", index: true },
+    quotaConsumed: { type: Number, default: 1, min: 1 },
+    editCount: { type: Number, default: 0, min: 0 },
+    aiRegeneratedEditCount: { type: Number, default: 0, min: 0 },
+    lastChargedEditBatchId: { type: String, default: "" },
     sharedWith: [{ type: String }],
   },
   { timestamps: true }

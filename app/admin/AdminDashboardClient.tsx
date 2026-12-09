@@ -34,6 +34,7 @@ interface Stats {
   }
   totalExams: number
   activeExams: number
+  examQuotaUsed?: number
   totalQuestions: number
   studentsEnrolled: number
   examsThisMonth: number
@@ -237,7 +238,7 @@ export default function AdminDashboardClient() {
   }
 
   const effectiveMaxExams = stats?.institute?.maxExams ?? maxExams
-  const effectiveExamCount = isTeamMember ? examCount : (stats?.totalExams ?? examCount)
+  const effectiveExamCount = isTeamMember ? examCount : (stats?.examQuotaUsed ?? stats?.totalExams ?? examCount)
   const effectiveQuotaReached = isExamQuotaReached || Boolean(effectiveMaxExams && effectiveExamCount >= effectiveMaxExams)
   const quotaReachedMessage = `Exam Limit Reached: Your organization has reached the limit of ${effectiveMaxExams} exams (${effectiveExamCount}/${effectiveMaxExams} used). Contact administrator to increase your exam quota.`
   const primaryCreateExamHref = hasExamAccess

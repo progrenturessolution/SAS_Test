@@ -335,6 +335,8 @@ function OtherExamsContent() {
   const searchParams = useSearchParams()
   const editExamId = searchParams.get("edit")
   const [editingExamId, setEditingExamId] = useState<string | null>(editExamId)
+  const [hasRegeneratedQuestions, setHasRegeneratedQuestions] = useState(false)
+  const activeEditRegenBatchRef = useRef<string | null>(null)
   const [isLoadingExistingExam, setIsLoadingExistingExam] = useState(false)
   const [hasOtherExamsAccess, setHasOtherExamsAccess] = useState<boolean | null>(null)
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
@@ -570,6 +572,8 @@ function OtherExamsContent() {
   // Load existing exam for editing if ?edit=<id> is present
   useEffect(() => {
     if (!editExamId) return
+    setHasRegeneratedQuestions(false)
+    activeEditRegenBatchRef.current = null
     setIsLoadingExistingExam(true)
     fetch(`/api/exams/${editExamId}`, { credentials: "include" })
       .then((res) => res.json())
@@ -913,6 +917,15 @@ function OtherExamsContent() {
       return
     }
 
+    const prevBackup = generatedQuestions
+    const prevSelectedBackup = selectedQuestionIds
+    if (editingExamId) {
+      activeEditRegenBatchRef.current =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `regen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    }
+
     setErrorMsg(null)
     setIsGenerating(true)
     setGenerationStep(1)
@@ -1023,6 +1036,10 @@ function OtherExamsContent() {
                   marksPerQuestion: batch.marks || 4,
                   negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
                   focusPYQ: true,
+                  isEditSession: Boolean(editingExamId),
+                  ...(editingExamId
+                    ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
+                    : {}),
                   existingQuestions: existingTexts,
                   stream: false,
                 }),
@@ -1049,6 +1066,7 @@ function OtherExamsContent() {
                 }
 
                 if (uniqueNew.length > 0) {
+                  if (editingExamId) setHasRegeneratedQuestions(true)
                   allGenerated = [...allGenerated, ...uniqueNew]
                   showQuestions(allGenerated)
 
@@ -1083,9 +1101,18 @@ function OtherExamsContent() {
         throw new Error(batchErrors[0] || "No questions were created. Please verify your connection and try again.")
       }
 
+      if (editingExamId && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("institute-settings-updated"))
+      }
       toast.success(`Generated ${allGenerated.length} questions successfully!`)
     } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred while generating.")
+      if (prevBackup.length > 0) {
+        setGeneratedQuestions(prevBackup)
+        setSelectedQuestionIds(prevSelectedBackup)
+      }
+      const message = err.message || "An unexpected error occurred while generating."
+      setErrorMsg(message)
+      toast.error(message)
       window.scrollTo({ top: 0, behavior: "auto" })
     } finally {
       clearTimeout(timer1)
@@ -1100,6 +1127,12 @@ function OtherExamsContent() {
     const missingCount = Math.max(0, totalQuestions - generatedQuestions.length)
     if (missingCount <= 0 || isGeneratingMissing) return
 
+    if (editingExamId && !activeEditRegenBatchRef.current) {
+      activeEditRegenBatchRef.current =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `regen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    }
     setIsGeneratingMissing(true)
     setErrorMsg(null)
     const existingTexts = generatedQuestions.map((q) => q.questionText)
@@ -1127,6 +1160,10 @@ function OtherExamsContent() {
           marksPerQuestion: 4,
           negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
           focusPYQ: true,
+          isEditSession: Boolean(editingExamId),
+          ...(editingExamId
+            ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
+            : {}),
           existingQuestions: existingTexts.slice(-30),
           stream: false,
         }),
@@ -1134,6 +1171,12 @@ function OtherExamsContent() {
 
       const data = await res.json()
       if (res.ok && data.success && Array.isArray(data.questions) && data.questions.length > 0) {
+        if (editingExamId) {
+          setHasRegeneratedQuestions(true)
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new Event("institute-settings-updated"))
+          }
+        }
         const newItems: GeneratedQuestionItem[] = data.questions.map((q: any) => ({
           ...q,
           type: q.type || "mcq",
@@ -1295,6 +1338,12 @@ function OtherExamsContent() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
+          ...(editingExamId
+            ? {
+                regeneratedQuestions: hasRegeneratedQuestions,
+                editRegenBatchId: activeEditRegenBatchRef.current || undefined,
+              }
+            : {}),
           title: examTitle.trim(),
           examType: "OTHER",
           subject: selectedCategoryObj.title,
@@ -1354,6 +1403,9 @@ function OtherExamsContent() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to publish exam")
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("institute-settings-updated"))
+      }
       toast.success(editingExamId ? "Exam paper updated successfully!" : "Exam paper published successfully!")
       router.push("/admin/exams")
     } catch (err: any) {
