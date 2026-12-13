@@ -995,8 +995,8 @@ function OtherExamsContent() {
       let openedReview = false
       const batchErrors: string[] = []
 
-      // Concurrency 2 ensures 2 parallel requests across rotated Gemini API keys
-      const CONCURRENCY = 2
+      // Scale concurrency across rotated Gemini API keys
+      const CONCURRENCY = 5
 
       const runWorker = async () => {
         while (queue.length > 0) {
@@ -1008,7 +1008,9 @@ function OtherExamsContent() {
 
           while (retries >= 0 && !batchSuccess) {
             try {
-              const existingTexts = allGenerated.map((q) => q.questionText).slice(-25)
+              const existingTexts = allGenerated
+                .map((q) => (q.questionText || "").slice(0, 90))
+                .slice(-60)
 
               const res = await fetch("/api/admin/generate-competitive-questions", {
                 method: "POST",
@@ -1042,6 +1044,7 @@ function OtherExamsContent() {
                     ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
                     : {}),
                   existingQuestions: existingTexts,
+                  fastPartialReturn: true,
                   stream: false,
                 }),
               })
@@ -1165,7 +1168,9 @@ function OtherExamsContent() {
           ...(editingExamId
             ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
             : {}),
-          existingQuestions: existingTexts.slice(-30),
+          existingQuestions: existingTexts.map((t) => (t || "").slice(0, 90)).slice(-60),
+          isDeficitTopUp: true,
+          fastPartialReturn: true,
           stream: false,
         }),
       })

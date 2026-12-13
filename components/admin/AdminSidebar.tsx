@@ -21,7 +21,6 @@ import {
   LogOut,
   GraduationCap,
   Building2,
-  Shield,
   Menu,
   X,
   Lock,
@@ -564,8 +563,7 @@ export default function AdminSidebar({
             {/* Role / Tenant Badge */}
             <div className="px-5 pt-3 pb-2">
               {isSuperAdmin ? (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2D3A4A] text-white text-[11px] font-medium w-fit shadow-xs">
-                  <Shield className="w-3 h-3 text-amber-400" />
+                <div className="flex items-center px-2.5 py-1 rounded-md bg-[#2D3A4A] text-white text-[11px] font-medium w-fit shadow-xs">
                   <span>Super Admin Portal</span>
                 </div>
               ) : (
@@ -798,8 +796,7 @@ export default function AdminSidebar({
           {/* Role / Tenant Badge */}
           <div className="mt-3">
             {isSuperAdmin ? (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#2D3A4A] text-white text-[11px] font-medium w-fit shadow-xs">
-                <Shield className="w-3 h-3 text-amber-400" />
+              <div className="flex items-center px-2.5 py-1 rounded-md bg-[#2D3A4A] text-white text-[11px] font-medium w-fit shadow-xs">
                 <span>Super Admin Portal</span>
               </div>
             ) : (

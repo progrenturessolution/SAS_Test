@@ -31,6 +31,7 @@ export interface GenerationBatchRequest {
   preferredModel?: string
   maxRetriesForDeficit?: number
   requireExplanation?: boolean
+  hedgeDelayMs?: number
   transportOverride?: GeminiTransportFn
 }
 
@@ -106,14 +107,21 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
     }
   }
 
-  const maxAttempts = 1 + (req.maxRetriesForDeficit ?? 2)
+  const retriesAllowed = req.maxRetriesForDeficit ?? 1
+  const maxAttempts = 1 + retriesAllowed
   let retriesExecuted = 0
 
   for (let attempt = 0; attempt < maxAttempts && accepted.length < targetCount; attempt++) {
     if (attempt > 0) retriesExecuted++
 
     const needed = targetCount - accepted.length
-    const requestCount = attempt === 0 ? needed : Math.min(20, needed + Math.min(2, Math.ceil(needed * 0.25)))
+    const shouldOverFetchPrimary = attempt === 0 && targetCount >= 2
+    const primaryExtra = targetCount <= 4 ? (req.format === "diagram" ? 1 : 2) : 1
+    const requestCount = shouldOverFetchPrimary
+      ? Math.min(20, targetCount + primaryExtra)
+      : attempt === 0
+        ? needed
+        : Math.min(20, needed + Math.min(2, Math.ceil(needed * 0.25)))
     const remDiff = computeRemainingDifficultyCounts(difficultyTarget, accepted)
     const diffSum = remDiff.easy + remDiff.medium + remDiff.hard
     const attemptDiffCounts =
@@ -156,13 +164,22 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
       coveredObjectives,
     })
 
+    const batchTimeoutMs =
+      requestCount <= 5
+        ? (req.format === "diagram" ? 14000 : 11000)
+        : requestCount <= 8
+          ? 17000
+          : 21000
     const { data, meta } = await callGeminiJson<unknown>(
       {
         systemInstruction: prompt.systemInstruction,
         userPrompt: prompt.taskPrompt,
         temperature: attempt === 0 ? 0.55 : 0.4,
-        maxOutputTokens: Math.min(32768, Math.max(8192, requestCount * 1600)),
+        maxOutputTokens: Math.min(24576, Math.max(3072, requestCount * 1100)),
         preferredModel: req.preferredModel,
+        timeoutMs: batchTimeoutMs,
+        fastThinking: true,
+        hedgeDelayMs: req.hedgeDelayMs ?? (targetCount <= 5 ? 3500 : undefined),
       },
       req.transportOverride
     )

@@ -2066,6 +2066,312 @@ test("callGeminiJson fast-fails over on HTTP 404 model unavailability and AbortE
   assert.equal(res503.meta.attempts, 2)
 })
 
+test("fastThinking applies minimal reasoning config and strips unsupported thinkingConfig on 400", async () => {
+  const seenConfigs: Array<{ model: string; thinkingConfig: unknown }> = []
+  let calls = 0
+  const transportThinking: GeminiTransportFn = async ({ model, payload }) => {
+    calls++
+    const genCfg = (payload.generationConfig || {}) as Record<string, unknown>
+    seenConfigs.push({ model, thinkingConfig: genCfg.thinkingConfig })
+    if (calls === 1) {
+      return {
+        status: 400,
+        bodyText: '{"error":{"code":400,"message":"Unknown name \\"thinkingConfig\\": Cannot find field."}}',
+      }
+    }
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: { parts: [{ text: JSON.stringify({ ok: true }) }] },
+          },
+        ],
+      }),
+    }
+  }
+
+  const res = await callGeminiJson<{ ok: boolean }>(
+    {
+      userPrompt: "Test thinking config strip fallback",
+      preferredModel: "gemini-3.5-flash-lite",
+      fastThinking: true,
+      maxAttemptsPerKeyModel: 1,
+    },
+    transportThinking
+  )
+  assert.equal(res.data.ok, true)
+  assert.deepEqual(seenConfigs[0].thinkingConfig, { thinkingLevel: "minimal", includeThoughts: false })
+  assert.equal(seenConfigs[1].thinkingConfig, undefined)
+})
+
+test("orchestrator buffers larger primary passes to prevent tail deficit retries", async () => {
+  const promptRequestedCounts: number[] = []
+  let apiCalls = 0
+  const bufferTransport: GeminiTransportFn = async ({ payload }) => {
+    apiCalls++
+    const promptText = String((payload as any)?.contents?.[0]?.parts?.[0]?.text || "")
+    const m = promptText.match(/Generate EXACTLY (\d+)/)
+    promptRequestedCounts.push(m ? Number(m[1]) : 0)
+    // Return 6 items where 1 is broken so exact target=5 completes on pass 1 with 0 deficit retries!
+    const items = [
+      {
+        questionText: "A ball is dropped from rest from a cliff of height 45 m. Taking g = 10 m/s^2, find its speed just before hitting the ground.",
+        chapter: "Kinematics",
+        difficulty: "easy",
+        marks: 4,
+        negativeMark: 1,
+        options: ["20 m/s", "30 m/s", "40 m/s", "45 m/s"],
+        correctAnswer: "30 m/s",
+        explanation: "Using $v^2 = u^2 + 2gh$ with $u=0$, $v = \\sqrt{2 \\times 10 \\times 45} = 30\\text{ m/s}$.",
+      },
+      {
+        questionText: "A projectile is launched at 30 degrees above horizontal with speed 20 m/s. Find the maximum height attained (g = 10 m/s^2).",
+        chapter: "Kinematics",
+        difficulty: "medium",
+        marks: 4,
+        negativeMark: 1,
+        options: ["5 m", "10 m", "15 m", "20 m"],
+        correctAnswer: "5 m",
+        explanation: "Maximum height $H = \\frac{u^2 \\sin^2\\theta}{2g} = \\frac{400 \\times 0.25}{20} = 5\\text{ m}$.",
+      },
+      {
+        questionText: "A cyclist travels north for 3 km and then east for 4 km. What is the magnitude of net displacement?",
+        chapter: "Kinematics",
+        difficulty: "medium",
+        marks: 4,
+        negativeMark: 1,
+        options: ["1 km", "5 km", "7 km", "12 km"],
+        correctAnswer: "5 km",
+        explanation: "By Pythagoras theorem, displacement is $\\sqrt{3^2 + 4^2} = 5\\text{ km}$.",
+      },
+      {
+        questionText: "Two trains move on parallel tracks in opposite directions at 54 km/h and 36 km/h. What is their relative speed?",
+        chapter: "Kinematics",
+        difficulty: "medium",
+        marks: 4,
+        negativeMark: 1,
+        options: ["5 m/s", "15 m/s", "25 m/s", "30 m/s"],
+        correctAnswer: "25 m/s",
+        explanation: "Opposite speeds add: $54 + 36 = 90\\text{ km/h} = 25\\text{ m/s}$.",
+      },
+      {
+        questionText: "A particle's position varies as x(t) = 3t^2 - 6t + 4 meters. At what instant does its velocity become zero?",
+        chapter: "Kinematics",
+        difficulty: "hard",
+        marks: 4,
+        negativeMark: 1,
+        options: ["0.5 s", "1 s", "2 s", "3 s"],
+        correctAnswer: "1 s",
+        explanation: "Velocity $v = dx/dt = 6t - 6 = 0 \\implies t = 1\\text{ s}$.",
+      },
+      {
+        questionText: "Broken item to simulate single validation drop",
+        chapter: "Kinematics",
+        difficulty: "medium",
+        marks: 4,
+        negativeMark: 1,
+        options: ["1", "2", "3", "4"],
+        correctAnswer: "99",
+        explanation: "Broken.",
+      },
+    ]
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(items) }] } }],
+      }),
+    }
+  }
+
+  const out = await generateQuestionBatch({
+    examName: "NEET",
+    subject: "Physics",
+    grade: "11",
+    chapters: ["Kinematics"],
+    format: "mcq_single",
+    count: 5,
+    difficulty: "mixed",
+    marks: 4,
+    negativeMark: 1,
+    maxRetriesForDeficit: 1,
+    transportOverride: bufferTransport,
+  })
+  assert.deepEqual(promptRequestedCounts, [6])
+  assert.equal(apiCalls, 1)
+  assert.equal(out.questions.length, 5)
+  assert.equal(out.qualityReport.retriesExecuted, 0)
+})
+
+test("callGeminiJson hedges stalled small requests across keys and aborts slower branch", async () => {
+  const prevPrimary = process.env.GEMINI_API_KEY
+  const prevK1 = process.env.GEMINI_API_KEY_1
+  const prevK2 = process.env.GEMINI_API_KEY_2
+  const prevKeys = process.env.GEMINI_API_KEYS
+  process.env.GEMINI_API_KEY = "AIzaTestHedgePrimaryKey12345"
+  process.env.GEMINI_API_KEY_1 = "AIzaTestHedgeSecondaryKey67890"
+  delete process.env.GEMINI_API_KEY_2
+  delete process.env.GEMINI_API_KEYS
+
+  let firstAborted = false
+  let callIndex = 0
+  const seenKeys: string[] = []
+  try {
+    const hedgedTransport: GeminiTransportFn = async ({ apiKey, signal }) => {
+      seenKeys.push(apiKey)
+      callIndex++
+      if (callIndex === 1) {
+        return await new Promise<{ status: number; bodyText: string }>((_, reject) => {
+          signal?.addEventListener(
+            "abort",
+            () => {
+              firstAborted = true
+              reject(Object.assign(new Error("Aborted"), { name: "AbortError" }))
+            },
+            { once: true }
+          )
+        })
+      }
+      return {
+        status: 200,
+        bodyText: JSON.stringify({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: JSON.stringify({ ok: true, winnerKey: "hedge" }) }] },
+            },
+          ],
+        }),
+      }
+    }
+
+    const res = await callGeminiJson<{ ok: boolean; winnerKey: string }>(
+      {
+        userPrompt: "Hedged tail probe",
+        hedgeDelayMs: 25,
+        timeoutMs: 2000,
+      },
+      hedgedTransport
+    )
+
+    assert.equal(res.data.ok, true)
+    assert.equal(res.data.winnerKey, "hedge")
+    assert.equal(seenKeys.length, 2)
+    assert.notEqual(seenKeys[0], seenKeys[1])
+    assert.equal(firstAborted, true)
+  } finally {
+    if (prevPrimary === undefined) delete process.env.GEMINI_API_KEY
+    else process.env.GEMINI_API_KEY = prevPrimary
+    if (prevK1 === undefined) delete process.env.GEMINI_API_KEY_1
+    else process.env.GEMINI_API_KEY_1 = prevK1
+    if (prevK2 === undefined) delete process.env.GEMINI_API_KEY_2
+    else process.env.GEMINI_API_KEY_2 = prevK2
+    if (prevKeys === undefined) delete process.env.GEMINI_API_KEYS
+    else process.env.GEMINI_API_KEYS = prevKeys
+  }
+})
+
+test("orchestrator over-fetches small tail batches even when fast partial return disables server retry", async () => {
+  const promptCounts: number[] = []
+  const transport: GeminiTransportFn = async ({ payload }) => {
+    const promptText = String((payload as any)?.contents?.[0]?.parts?.[0]?.text || "")
+    const m = promptText.match(/Generate EXACTLY (\d+)/)
+    promptCounts.push(m ? Number(m[1]) : 0)
+    const items = [
+      {
+        questionText: "What is the SI unit of luminous intensity?",
+        chapter: "Units and Measurements",
+        difficulty: "easy",
+        options: ["Candela", "Lumen", "Lux", "Watt"],
+        correctAnswer: "Candela",
+        explanation: "Candela (cd) is the SI base unit of luminous intensity.",
+      },
+      {
+        questionText: "Broken tail item to verify +2 over-fetch buffer absorbs drops",
+        chapter: "Units and Measurements",
+        difficulty: "medium",
+        options: ["1", "2", "3", "4"],
+        correctAnswer: "99",
+        explanation: "Broken.",
+      },
+      {
+        questionText: "Which physical quantity is dimensionless among these choices?",
+        chapter: "Units and Measurements",
+        difficulty: "medium",
+        options: ["Strain", "Stress", "Pressure", "Impulse"],
+        correctAnswer: "Strain",
+        explanation: "Strain is ratio of change in dimension to original dimension.",
+      },
+    ]
+    return {
+      status: 200,
+      bodyText: JSON.stringify({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(items) }] } }],
+      }),
+    }
+  }
+
+  const out = await generateQuestionBatch({
+    examName: "NEET",
+    subject: "Physics",
+    grade: "11",
+    chapters: ["Units and Measurements"],
+    format: "mcq_single",
+    count: 2,
+    difficulty: "mixed",
+    marks: 4,
+    negativeMark: 1,
+    maxRetriesForDeficit: 0,
+    transportOverride: transport,
+  })
+
+  assert.deepEqual(promptCounts, [4])
+  assert.equal(out.questions.length, 2)
+  assert.equal(out.qualityReport.retriesExecuted, 0)
+})
+
+test("buildEntranceGenerationBatches absorbs 1-question tails and schedules diagrams early", () => {
+  const batches = buildEntranceGenerationBatches({
+    exam: "MHT_CET",
+    grade: "12",
+    subjects: ["Physics"],
+    subjectDist: {
+      Physics: { questions: 29, marksPerQuestion: 1, marks: 29 },
+    },
+    subjectTypeDist: {
+      Physics: [
+        { rowId: "Physics_mcq", formatId: "mcq", count: 25, marks: 1 },
+        { rowId: "Physics_diag", formatId: "diagram", count: 4, marks: 1 },
+      ],
+    },
+    generationMode: "manual",
+    selectedChapters: [],
+    hasTopicsOrPdf: false,
+    class11Weightage: 0,
+    negativeMarkingEnabled: false,
+    negativeMarkPenalty: 0,
+    difficulty: "balanced",
+    defaultMarksPerQuestion: 1,
+    resolveClassDistributionFn: ({ totalQuestions }) => ({
+      class11Count: 0,
+      class12Count: totalQuestions,
+    }),
+  })
+
+  // Diagrams front-loaded cleanly in balanced 2+2 chunks, and 25 MCQs absorbed as 12+13 (no 1-Q orphan tail)
+  assert.equal(batches.reduce((sum, b) => sum + b.count, 0), 29)
+  assert.equal(batches[0].formatId, "diagram")
+  assert.deepEqual(
+    batches.filter((b) => b.formatId === "diagram").map((b) => b.count),
+    [2, 2]
+  )
+  assert.deepEqual(
+    batches.filter((b) => b.formatId === "mcq").map((b) => b.count),
+    [12, 13]
+  )
+})
+
 test("codingRunner attaches typing-safe drivers even without stored driverCode and matches multi-format outputs", () => {
   // Python attaches typing + __future__ prelude and robust driver even if driverCode is omitted
   const pyFull = assembleFullCode(

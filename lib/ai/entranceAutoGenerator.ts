@@ -253,9 +253,19 @@ export function buildEntranceGenerationBatches(params: {
     const ch11 = usableChapters.filter((name) => all11Chapters.includes(name))
     const ch12 = usableChapters.filter((name) => all12Chapters.includes(name))
 
+    const formatPriority = (formatId: string) => {
+      if (formatId === "diagram") return 0
+      if (formatId === "descriptive") return 1
+      if (formatId === "assertion" || formatId === "mcq_multi") return 2
+      return 3
+    }
+    const orderedTypeRows = [...typeRows].sort(
+      (a, b) => formatPriority(a.formatId) - formatPriority(b.formatId)
+    )
+
     let subBatchCursor = 0
 
-    for (const row of typeRows) {
+    for (const row of orderedTypeRows) {
       const classDist = resolveClassDistributionFn({
         totalQuestions: row.count,
         hasClass11Chapters: ch11.length > 0,
@@ -266,10 +276,16 @@ export function buildEntranceGenerationBatches(params: {
 
       const pushGradeBatches = (gradeLabel: string, count: number, targetChapters: string[]) => {
         let rem = count
-        const chunkSize = row.formatId === "diagram" ? 2 : 8
+        const chunkSize = row.formatId === "diagram" ? 3 : 12
         const pool = targetChapters.length > 0 ? targetChapters : usableChapters
         while (rem > 0) {
-          const take = Math.min(rem, chunkSize)
+          let take = Math.min(rem, chunkSize)
+          if (row.formatId === "diagram") {
+            if (rem === 4) take = 2
+          } else if (rem > chunkSize && rem <= chunkSize + 2) {
+            // Absorb tiny 1-2 question tails directly into the chunk to prevent orphan tail calls
+            take = rem
+          }
           const batchChapters = sliceChaptersForBatch(pool, subBatchCursor++)
           rawBatches.push({
             id: `${sub}_${gradeLabel}_${row.formatId}_${rawBatches.length}_${Math.random().toString(36).slice(2, 6)}`,

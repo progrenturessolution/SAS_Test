@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { memo, useMemo, useState } from "react"
 import { ZoomIn, ZoomOut, Maximize2, X } from "lucide-react"
 import { validateAndSanitizeSvg } from "@/lib/ai/diagramValidator"
 
@@ -11,53 +11,59 @@ interface QuestionDiagramProps {
   title?: string
 }
 
-export function QuestionDiagram({ src, alt = "Question Diagram", className = "", title }: QuestionDiagramProps) {
+export const QuestionDiagram = memo(function QuestionDiagram({ src, alt = "Question Diagram", className = "", title }: QuestionDiagramProps) {
   const [isZoomed, setIsZoomed] = useState(false)
 
-  if (!src || typeof src !== "string") return null
-  let trimmed = src.trim()
-  if (!trimmed) return null
+  const { hasContent, isSvg, cleanSvg, imageSrc } = useMemo(() => {
+    if (!src || typeof src !== "string") {
+      return { hasContent: false, isSvg: false, cleanSvg: "", imageSrc: "" }
+    }
+    let trimmed = src.trim()
+    if (!trimmed) {
+      return { hasContent: false, isSvg: false, cleanSvg: "", imageSrc: "" }
+    }
 
-  // If SVG was HTML-escaped, unescape it
-  if (trimmed.includes("&lt;svg") && trimmed.includes("&gt;")) {
-    trimmed = trimmed
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&#039;/g, "'")
-      .replace(/&amp;/g, "&")
-  }
+    if (trimmed.includes("&lt;svg") && trimmed.includes("&gt;")) {
+      trimmed = trimmed
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#039;/g, "'")
+        .replace(/&amp;/g, "&")
+    }
 
-  // Check if string contains raw SVG markup
-  const isSvg = trimmed.startsWith("<svg") || (trimmed.includes("<svg") && trimmed.includes("</svg>"))
-
-  let cleanSvg = ""
-  if (isSvg) {
-    const svgCheck = validateAndSanitizeSvg(trimmed)
-    if (svgCheck.valid && svgCheck.sanitizedSvg) {
-      cleanSvg = svgCheck.sanitizedSvg
-    } else {
-      // Fall back to safe static strip of active elements so even legacy malformed SVGs remain safe
-      cleanSvg = trimmed
-        .replace(/<\s*(script|foreignObject|iframe|object|embed)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-        .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      const match = cleanSvg.match(/<svg[\s\S]*?<\/svg>/i)
-      cleanSvg = match ? match[0] : ""
-      if (cleanSvg && !cleanSvg.includes("viewBox") && !cleanSvg.includes("viewbox")) {
-        const wMatch = cleanSvg.match(/width=["']?(\d+)["']?/i)
-        const hMatch = cleanSvg.match(/height=["']?(\d+)["']?/i)
-        if (wMatch && hMatch) {
-          cleanSvg = cleanSvg.replace(/<svg\b/i, `<svg viewBox="0 0 ${wMatch[1]} ${hMatch[1]}"`)
+    const svgDetected = trimmed.startsWith("<svg") || (trimmed.includes("<svg") && trimmed.includes("</svg>"))
+    let sanitized = ""
+    if (svgDetected) {
+      const svgCheck = validateAndSanitizeSvg(trimmed)
+      if (svgCheck.valid && svgCheck.sanitizedSvg) {
+        sanitized = svgCheck.sanitizedSvg
+      } else {
+        sanitized = trimmed
+          .replace(/<\s*(script|foreignObject|iframe|object|embed)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+          .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+        const match = sanitized.match(/<svg[\s\S]*?<\/svg>/i)
+        sanitized = match ? match[0] : ""
+        if (sanitized && !sanitized.includes("viewBox") && !sanitized.includes("viewbox")) {
+          const wMatch = sanitized.match(/width=["']?(\d+)["']?/i)
+          const hMatch = sanitized.match(/height=["']?(\d+)["']?/i)
+          if (wMatch && hMatch) {
+            sanitized = sanitized.replace(/<svg\b/i, `<svg viewBox="0 0 ${wMatch[1]} ${hMatch[1]}"`)
+          }
         }
       }
     }
-  }
 
-  const imageSrc = !isSvg
-    ? trimmed.startsWith("data:") || trimmed.startsWith("http") || trimmed.startsWith("/")
-      ? trimmed
-      : `data:image/svg+xml;utf8,${encodeURIComponent(trimmed)}`
-    : ""
+    const img = !svgDetected
+      ? trimmed.startsWith("data:") || trimmed.startsWith("http") || trimmed.startsWith("/")
+        ? trimmed
+        : `data:image/svg+xml;utf8,${encodeURIComponent(trimmed)}`
+      : ""
+
+    return { hasContent: true, isSvg: svgDetected, cleanSvg: sanitized, imageSrc: img }
+  }, [src])
+
+  if (!hasContent) return null
 
   return (
     <>
@@ -143,5 +149,5 @@ export function QuestionDiagram({ src, alt = "Question Diagram", className = "",
       )}
     </>
   )
-}
+})
 

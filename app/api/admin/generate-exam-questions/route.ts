@@ -44,10 +44,10 @@ function splitIntoFastTasks(params: {
 }): BlueprintTask[] {
   const chunkSize =
     params.format === "diagram" || params.format === "descriptive"
-      ? 2
+      ? 3
       : params.format === "coding_mcq"
-        ? 4
-        : 5
+        ? 6
+        : 10
   const tasks: BlueprintTask[] = []
   let remaining = params.count
   while (remaining > 0) {
@@ -77,7 +77,8 @@ async function runBoundedTasks(params: {
   const dedup = new QuestionDeduplicator(params.seedExisting)
   const collected: CanonicalQuestion[] = []
   const queue = [...params.tasks]
-  const concurrency = Math.min(3, Math.max(1, queue.length))
+  const keyPoolSize = Math.max(1, getGeminiApiKeys().length)
+  const concurrency = Math.min(Math.max(3, keyPoolSize), 6, Math.max(1, queue.length))
 
   const workers = Array.from({ length: concurrency }, async () => {
     while (queue.length > 0) {

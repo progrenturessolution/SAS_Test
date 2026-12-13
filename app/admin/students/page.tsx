@@ -33,6 +33,8 @@ import {
   FileSpreadsheet,
   Upload,
   Download,
+  Filter,
+  ChevronDown,
 } from "lucide-react"
 import * as XLSX from "xlsx"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
@@ -1041,10 +1043,10 @@ export default function StudentsPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      {/* ── Top Header Bar with Center Search & Right-Aligned Add Student Button ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 border-b border-gray-200 pb-5">
+      {/* ── Top Header Bar ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         {/* Left: Title & Subtitle */}
-        <div className="shrink-0">
+        <div>
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {organizationType === "college" ? "Students" : "Aspirants"}
           </h1>
@@ -1055,31 +1057,8 @@ export default function StudentsPage() {
           </p>
         </div>
 
-        {/* Center: Search Bar */}
-        <div className="flex-1 w-full max-w-full md:max-w-md mx-auto">
-          <div className="relative w-full">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-            <input
-              className="w-full pl-10 pr-9 py-2.5 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 shadow-2xs transition-all"
-              placeholder="Search by name, email, roll number, batch..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
-                title="Clear search"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Right: Bulk Upload & Add Student Buttons */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0 w-full md:w-auto">
+        {/* Right: Actions */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto w-full sm:w-auto">
           {organizationType !== "college" && (
             <button
               type="button"
@@ -1088,7 +1067,7 @@ export default function StudentsPage() {
                 navigator.clipboard.writeText(url)
                 toast.success("Student portal login link copied!")
               }}
-              className="w-full sm:w-auto rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="flex-1 sm:flex-initial rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-2"
               title="Copy coaching student login URL"
             >
               <KeyRound size={15} className="text-[#324158]" />
@@ -1101,7 +1080,7 @@ export default function StudentsPage() {
               resetBulkUploadState()
               setShowBulkUpload(true)
             }}
-            className="w-full sm:w-auto rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-2"
+            className="flex-1 sm:flex-initial rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <FileSpreadsheet size={16} className="text-emerald-600" />
             <span>Upload Excel</span>
@@ -1121,7 +1100,7 @@ export default function StudentsPage() {
         </div>
       </div>
 
-      {/* ── Stat Cards (2x2 on Mobile, 4 Cols on Desktop - Brand Styling) ── */}
+      {/* ── Stat Cards (2x2 on Mobile, 4 Cols on Desktop) ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
         <button
           type="button"
@@ -1132,13 +1111,17 @@ export default function StudentsPage() {
           className={getStatCardClass()}
         >
           <div className="flex items-center justify-between mb-2">
-            <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Aspirants</p>
+            <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              {organizationType === "college" ? "Total Students" : "Total Aspirants"}
+            </p>
             <div className="w-8 h-8 rounded-xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center">
               <Users size={16} />
             </div>
           </div>
           <p className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#324158] tracking-tight">{students.length}</p>
-          <p className="text-[10px] sm:text-xs text-slate-500 mt-1">Enrolled students</p>
+          <p className="text-[10px] sm:text-xs text-slate-500 mt-1">
+            {organizationType === "college" ? "Enrolled students" : "Registered aspirants"}
+          </p>
         </button>
 
         <button
@@ -1199,101 +1182,46 @@ export default function StudentsPage() {
         </div>
       </div>
 
-      {/* ── Filters Bar: Status & Fees Filters ── */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-        {/* Left: Filter Buttons */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {/* Status Filters */}
-          {/* Status Filters */}
-          <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/70">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider px-2">Status:</span>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("all")}
-              style={statusFilter === "all" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                statusFilter === "all"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              All ({students.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("active")}
-              style={statusFilter === "active" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                statusFilter === "active"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              Active ({activeCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("deactivated")}
-              style={statusFilter === "deactivated" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                statusFilter === "deactivated"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              Deactivated ({deactivatedCount})
-            </button>
+      {/* ── Dedicated Search & Filters Bar (Below Cards, Same Layout as Results) ── */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center">
+          {/* Search Input */}
+          <div
+            className={`relative h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10 ${
+              isCollegeAdmin && departments.length > 0
+                ? "lg:col-span-4"
+                : "sm:col-span-2 lg:col-span-6"
+            }`}
+          >
+            <Search className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" size={15} />
+            <input
+              type="text"
+              placeholder="Search by name, email, roll number, batch..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full h-full bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-800 placeholder:text-slate-400 placeholder:font-normal focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
 
-          {/* Fees Filters */}
-          <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/70">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider px-2">Fees:</span>
-            <button
-              type="button"
-              onClick={() => setFeesFilter("all")}
-              style={feesFilter === "all" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                feesFilter === "all"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeesFilter("completed")}
-              style={feesFilter === "completed" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                feesFilter === "completed"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              Completed Fees ({completedFeesCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeesFilter("pending")}
-              style={feesFilter === "pending" ? { backgroundColor: themeColor } : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                feesFilter === "pending"
-                  ? "text-white shadow-xs font-bold"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white"
-              }`}
-            >
-              Pending Fees ({pendingFeesCount})
-            </button>
-          </div>
-
-          {/* Department Filter (College Admin) */}
+          {/* Dropdown 1: Department Filter (College Admin only) */}
           {isCollegeAdmin && departments.length > 0 && (
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200/70">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dept:</span>
+            <div className="relative lg:col-span-3 h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10">
+              <Filter size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
               <select
                 value={departmentFilter}
                 onChange={(e) => setDepartmentFilter(e.target.value)}
-                className="bg-transparent text-xs font-semibold text-slate-800 outline-none py-1 cursor-pointer"
+                aria-label="Filter by department"
+                className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
               >
                 <option value="">All Departments</option>
                 {departments.map((d) => (
@@ -1302,10 +1230,55 @@ export default function StudentsPage() {
                   </option>
                 ))}
               </select>
+              <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
             </div>
           )}
 
-          {/* Reset Filters Button */}
+          {/* Dropdown 2: Account Status Filter */}
+          <div
+            className={`relative h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10 ${
+              isCollegeAdmin && departments.length > 0 ? "lg:col-span-2" : "lg:col-span-3"
+            }`}
+          >
+            <Users size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "deactivated")}
+              aria-label="Filter by status"
+              className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Status ({students.length})</option>
+              <option value="active">Active ({activeCount})</option>
+              <option value="deactivated">Deactivated ({deactivatedCount})</option>
+            </select>
+            <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
+          </div>
+
+          {/* Dropdown 3: Fees Status Filter */}
+          <div className="relative lg:col-span-3 h-10 flex items-center bg-slate-50/70 hover:bg-white focus-within:bg-white border border-slate-200 rounded-xl shadow-2xs transition-all focus-within:border-[#324158] focus-within:ring-2 focus-within:ring-[#324158]/10">
+            <CreditCard size={14} className="absolute left-3.5 text-slate-400 pointer-events-none shrink-0" />
+            <select
+              value={feesFilter}
+              onChange={(e) => setFeesFilter(e.target.value as "all" | "completed" | "pending")}
+              aria-label="Filter by fees status"
+              className="w-full h-full appearance-none bg-transparent pl-9 pr-8 text-xs sm:text-[13px] font-medium text-slate-700 focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Fees ({students.length})</option>
+              <option value="completed">Completed Fees ({completedFeesCount})</option>
+              <option value="pending">Pending Fees ({pendingFeesCount})</option>
+            </select>
+            <ChevronDown size={14} className="absolute right-3 text-slate-400 pointer-events-none shrink-0" />
+          </div>
+        </div>
+
+        {/* Bottom Status & Reset Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+          <p className="text-xs font-medium text-slate-500">
+            Showing <span className="font-bold text-[#324158]">{filtered.length}</span> of{" "}
+            <span className="font-semibold text-slate-700">{students.length}</span>{" "}
+            {organizationType === "college" ? "students" : "aspirants"}
+          </p>
+
           {(statusFilter !== "all" || feesFilter !== "all" || search || departmentFilter) && (
             <button
               type="button"
@@ -1315,18 +1288,13 @@ export default function StudentsPage() {
                 setSearch("")
                 setDepartmentFilter("")
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
+              title="Reset all filters and search"
             >
               <X size={12} />
-              <span>Reset</span>
+              <span>Reset Filters</span>
             </button>
           )}
-        </div>
-
-        {/* Right: Counter */}
-        <div className="text-xs text-slate-500 font-medium">
-          Showing <span className="font-bold text-[#324158]">{filtered.length}</span> of {students.length}{" "}
-          {organizationType === "college" ? "students" : "aspirants"}
         </div>
       </div>
 

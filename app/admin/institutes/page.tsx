@@ -605,9 +605,8 @@ export default function InstitutesManagementPage() {
             <span>•</span>
             <span>Multi-Tenant Architecture</span>
           </div>
-          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900 flex items-center gap-2">
-            <Building2 className="w-5 h-5 text-slate-900" />
-            <span>Organizations</span>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
+            Organizations
           </h1>
           <p className="text-xs text-gray-500 mt-1">
             Register organizations, allocate aspirant & exam quotas, and configure access permissions.

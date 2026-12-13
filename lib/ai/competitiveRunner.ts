@@ -45,6 +45,8 @@ export interface CompetitiveGenerationBody {
   pyqYears?: string[]
   verifyAcademically?: boolean
   stream?: boolean
+  isDeficitTopUp?: boolean
+  fastPartialReturn?: boolean
 }
 
 function mergeQualityReports(
@@ -126,6 +128,8 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
     pyqYears = [],
     verifyAcademically = false,
     stream = false,
+    isDeficitTopUp = false,
+    fastPartialReturn = false,
   } = body
 
   const chaptersArray: string[] = Array.isArray(chapters)
@@ -178,7 +182,7 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
         canonicalFmt === "descriptive" ? 0 : Math.max(0, Number(fmt.negativeMark ?? defaultNeg) || 0)
       let rem = Number(fmt.count)
       while (rem > 0) {
-        const take = Math.min(12, rem)
+        const take = Math.min(14, rem)
         rawTasks.push({ format: canonicalFmt, count: take, marks: fmtMarks, negativeMark: fmtNeg })
         rem -= take
       }
@@ -196,7 +200,7 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
     ] as Array<[CanonicalFormat, number]>) {
       let rem = cnt
       while (rem > 0) {
-        const take = Math.min(12, rem)
+        const take = Math.min(14, rem)
         rawTasks.push({ format: k, count: take, marks: defaultMarks, negativeMark: defaultNeg })
         rem -= take
       }
@@ -205,7 +209,7 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
     const canonicalFmt = normalizeFormatInput(String(questionPattern))
     let rem = rawCount
     while (rem > 0) {
-      const take = Math.min(12, rem)
+      const take = Math.min(14, rem)
       rawTasks.push({
         format: canonicalFmt,
         count: take,
@@ -235,12 +239,14 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
   )
 
   const seedExisting = Array.isArray(existingQuestions)
-    ? existingQuestions.map((q: any, i: number) => ({
-        id: String(q?.id || `existing_${i}`),
-        questionText: typeof q === "string" ? q : String(q?.questionText || ""),
-        options: Array.isArray(q?.options) ? q.options : undefined,
-        learningObjective: q?.learningObjective,
-      }))
+    ? existingQuestions
+        .slice(-60)
+        .map((q: any, i: number) => ({
+          id: String(q?.id || `existing_${i}`),
+          questionText: typeof q === "string" ? q : String(q?.questionText || ""),
+          options: Array.isArray(q?.options) ? q.options : undefined,
+          learningObjective: q?.learningObjective,
+        }))
     : []
 
   const dedup = new QuestionDeduplicator(seedExisting)
@@ -290,7 +296,8 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
       strictSyllabusCheck: chaptersArray.length > 0,
       allowedSubtopics,
       verifyAcademically: Boolean(verifyAcademically),
-      maxRetriesForDeficit: 2,
+      maxRetriesForDeficit: isDeficitTopUp || fastPartialReturn ? 0 : 1,
+      hedgeDelayMs: isDeficitTopUp || task.count <= 5 ? 3500 : undefined,
     })
   }
 
@@ -359,7 +366,8 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
   const collected: CanonicalQuestion[] = []
   const reports: GenerationQualityReport[] = []
 
-  const CONCURRENCY = 2
+  const keyPoolSize = Math.max(1, getGeminiApiKeys().length)
+  const CONCURRENCY = Math.min(Math.max(3, keyPoolSize), 6)
   for (let start = 0; start < rawTasks.length; start += CONCURRENCY) {
     const slice = rawTasks.slice(start, start + CONCURRENCY)
     const results = await Promise.all(slice.map((task, offset) => executeTask(task, start + offset)))

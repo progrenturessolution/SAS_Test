@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useRef, useEffect, useCallback, KeyboardEvent, Suspense } from "react"
+import { useState, useMemo, useRef, useEffect, useCallback, memo, KeyboardEvent, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import {
@@ -100,6 +100,338 @@ export interface GeneratedCompetitiveQuestion {
   pyqReference?: string
   wordLimit?: number
 }
+
+function parseAssertionReason(text: string) {
+  if (!text) return null
+  const match = text.match(
+    /(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*([\s\S]*?)(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*([\s\S]*)$/i
+  )
+  if (match && match[1]?.trim() && match[2]?.trim()) {
+    return {
+      assertion: match[1].trim(),
+      reason: match[2].trim(),
+    }
+  }
+  return null
+}
+
+function getQuestionFormat(q: GeneratedCompetitiveQuestion): string {
+  const rawFmt = String(q.questionFormat || q.type || "").toLowerCase().trim()
+  const rawType = String(q.type || "").toLowerCase().trim()
+  if (rawFmt === "true_false" || rawFmt === "truefalse" || rawType === "truefalse") {
+    return "true_false"
+  }
+  if (
+    rawFmt === "fib" ||
+    rawFmt === "fillblanks" ||
+    rawType === "fillblanks" ||
+    (Array.isArray((q as any).blanks) && (q as any).blanks.length > 0)
+  ) {
+    return "fib"
+  }
+  if (
+    rawFmt === "assertion" ||
+    rawFmt === "assertion_reason" ||
+    rawType === "assertion" ||
+    Boolean(parseAssertionReason(q.questionText || ""))
+  ) {
+    return "assertion"
+  }
+  if (
+    rawFmt === "mcq_multi" ||
+    rawFmt === "mcq_multiple" ||
+    rawType === "mcq_multi" ||
+    (Array.isArray(q.correctAnswer) && q.correctAnswer.length > 1)
+  ) {
+    return "mcq_multi"
+  }
+  if (
+    rawFmt === "diagram" ||
+    rawType === "diagram" ||
+    Boolean(q.questionImage && String(q.questionImage).includes("<svg"))
+  ) {
+    return "diagram"
+  }
+  if (rawType === "descriptive" || rawFmt === "descriptive") {
+    return "descriptive"
+  }
+  if (!q.options || q.options.length === 0) {
+    if (["true", "false"].includes(String(q.correctAnswer || "").trim().toLowerCase())) return "true_false"
+    if (q.questionText?.includes("___")) return "fib"
+    return "descriptive"
+  }
+  return "mcq"
+}
+
+interface GeneratedQuestionReviewCardProps {
+  q: GeneratedCompetitiveQuestion
+  idx: number
+  isSelected: boolean
+  isExpanded: boolean
+  onToggleSelect: (id: string) => void
+  onEdit: (q: GeneratedCompetitiveQuestion) => void
+  onDelete: (id: string) => void
+  onToggleSolution: (id: string) => void
+}
+
+const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
+  q,
+  idx,
+  isSelected,
+  isExpanded,
+  onToggleSelect,
+  onEdit,
+  onDelete,
+  onToggleSolution,
+}: GeneratedQuestionReviewCardProps) {
+  const qFormat = getQuestionFormat(q)
+  const isDescriptive = qFormat === "descriptive" || q.type === "descriptive"
+  const isTF = qFormat === "true_false"
+  const parsedAR = parseAssertionReason(q.questionText)
+  const isAR = qFormat === "assertion" || Boolean(parsedAR)
+
+  const displayOptions = isTF ? ["True", "False"] : (q.options || [])
+  const displayCorrectAnswer = isTF
+    ? (String(q.correctAnswer).toLowerCase().includes("false") || q.correctAnswer === "Option B" ? "False" : "True")
+    : q.correctAnswer
+
+  const isMulti = qFormat === "mcq_multi"
+
+  const formatLabel =
+    isDescriptive ? "Descriptive" :
+    isTF ? "True / False" :
+    isAR ? "Assertion & Reason" :
+    qFormat === "diagram" ? "Diagram Based" :
+    qFormat === "fib" ? "Fill in the Blanks" :
+    isMulti ? "MCQ (Multiple Correct)" : "MCQ"
+
+  return (
+    <div
+      className={`bg-white rounded-2xl border transition-all p-3.5 sm:p-5 shadow-xs ${
+        isSelected
+          ? "border-slate-300 ring-2 ring-slate-900/5 shadow-2xs"
+          : "border-slate-200 opacity-60 bg-slate-50/40"
+      }`}
+    >
+      {/* Question Card Header: Two clean, structured tiers */}
+      <div className="space-y-2 mb-3.5 pb-2.5 border-b border-slate-100">
+        {/* Tier 1: Checkbox + Number + Chapter (Left) & Marks + Edit/Delete (Right) */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={() => onToggleSelect(q.id)}
+              className="w-4 h-4 rounded text-[#324158] focus:ring-[#1E293B] cursor-pointer accent-[#1E293B] shrink-0"
+            />
+            <span className="w-6 h-6 rounded-lg bg-[#1E293B] text-white text-xs font-medium flex items-center justify-center shadow-2xs shrink-0">
+              {idx + 1}
+            </span>
+            {q.subject && (
+              <span className="text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200/70 px-2 py-0.5 rounded-md shrink-0">
+                {q.subject}
+              </span>
+            )}
+            {q.grade && (
+              <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md shrink-0">
+                Class {q.grade}th
+              </span>
+            )}
+            <span className="text-xs font-medium text-slate-800 truncate" title={q.chapter}>
+              {q.chapter}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+              +{q.marks}m{q.negativeMark > 0 ? ` / -${q.negativeMark}m` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => onEdit(q)}
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              title="Edit Question"
+            >
+              <Edit3 size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(q.id)}
+              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+              title="Delete Question"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </div>
+
+        {/* Tier 2: Format Tag, PYQ Reference, Difficulty Tag in a neat clean row */}
+        <div className="flex items-center gap-1.5 flex-wrap pl-6 sm:pl-8 text-[11px]">
+          <span className={`px-2 py-0.5 rounded-md border font-normal ${
+            qFormat === "assertion"
+                ? "bg-amber-50 text-amber-800 border-amber-200"
+                : qFormat === "fib"
+                ? "bg-purple-50 text-purple-800 border-purple-200"
+                : qFormat === "diagram"
+                ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                : isTF
+                ? "bg-cyan-50 text-cyan-800 border-cyan-200"
+                : isDescriptive
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                : "bg-blue-50 text-blue-800 border-blue-200"
+          }`}>
+            {formatLabel}
+          </span>
+
+          {q.pyqReference && (
+            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/60 flex items-center gap-1 font-normal">
+              <Target className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span>{q.pyqReference}</span>
+            </span>
+          )}
+
+          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium uppercase text-[10px] tracking-wider">
+            {q.difficulty}
+          </span>
+        </div>
+      </div>
+
+      {/* Question Statement with LaTeX Math & Matrices */}
+      {parsedAR ? (
+        <div className="space-y-2.5 pl-0 sm:pl-8 mb-4">
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-amber-50/40 border border-amber-200/70 text-slate-900 shadow-2xs">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-amber-900 bg-amber-100/90 border border-amber-300/60 px-2 py-0.5 rounded shadow-2xs">
+                Assertion (A)
+              </span>
+            </div>
+            <div className="text-xs sm:text-sm font-normal leading-relaxed text-slate-800 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <MathRenderer content={parsedAR.assertion} />
+            </div>
+          </div>
+
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-purple-50/40 border border-purple-200/70 text-slate-900 shadow-2xs">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-purple-900 bg-purple-100/90 border border-purple-300/60 px-2 py-0.5 rounded shadow-2xs">
+                Reason (R)
+              </span>
+            </div>
+            <div className="text-xs sm:text-sm font-normal leading-relaxed text-slate-800 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <MathRenderer content={parsedAR.reason} />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="text-xs sm:text-sm font-normal text-slate-800 pl-0 sm:pl-8 mb-4 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          <MathRenderer content={q.questionText} />
+        </div>
+      )}
+
+      {/* Diagram / Figure reference */}
+      {q.questionImage && (
+        <div className="pl-0 sm:pl-8 mb-4 max-w-xl">
+          <QuestionDiagram src={q.questionImage} />
+        </div>
+      )}
+
+      {/* Descriptive Model Answer & Rubric OR MCQ Options Grid */}
+      {isDescriptive ? (
+        <div className="space-y-3 pl-0 sm:pl-8 mb-4">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                Model / Reference Answer
+              </span>
+              {q.wordLimit && (
+                <span className="text-[11px] text-slate-500 font-medium bg-white border border-slate-200 px-2 py-0.5 rounded">
+                  Word Limit: ~{q.wordLimit} words
+                </span>
+              )}
+            </div>
+            <div className="text-xs sm:text-sm font-normal text-slate-800 leading-relaxed overflow-x-auto">
+              <MathRenderer content={Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : (q.correctAnswer || "Model answer / key concepts to be evaluated by AI.")} />
+            </div>
+          </div>
+          {q.explanation && (
+            <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/60">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900 block mb-1">
+                Scoring Rubric &amp; Key Evaluation Points
+              </span>
+              <div className="text-xs sm:text-sm font-normal text-emerald-950 leading-relaxed overflow-x-auto">
+                <MathRenderer content={q.explanation} />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+      <div className={`grid gap-2.5 sm:gap-3 pl-0 sm:pl-8 mb-4 ${isTF ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-2"}`}>
+        {displayOptions.map((opt, oi) => {
+          const label = isTF ? (opt === "True" ? "T" : "F") : ["A", "B", "C", "D"][oi]
+          const isCorrect = isTF
+            ? opt === displayCorrectAnswer
+            : Array.isArray(q.correctAnswer)
+            ? (q.correctAnswer.includes(label) || q.correctAnswer.some(a => String(a).trim().toLowerCase() === opt.trim().toLowerCase()))
+            : (opt === displayCorrectAnswer || q.correctAnswer === label || String(q.correctAnswer).trim().toLowerCase() === opt.trim().toLowerCase())
+
+          return (
+            <div
+              key={oi}
+              className={`p-3 sm:p-3.5 rounded-xl border flex items-start gap-2.5 sm:gap-3 transition-all ${
+                isCorrect
+                  ? "bg-emerald-50/70 border-emerald-500 text-emerald-950 font-normal shadow-2xs"
+                  : "bg-slate-50/60 border-slate-200 text-slate-700 hover:bg-white"
+              }`}
+            >
+              <span
+                className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-xs font-medium flex items-center justify-center shrink-0 mt-0.5 ${
+                  isCorrect
+                    ? "bg-emerald-600 text-white shadow-2xs"
+                    : isTF
+                    ? "bg-slate-200 text-slate-700"
+                    : "bg-white border border-slate-200 text-slate-700"
+                }`}
+              >
+                {isCorrect ? "✓" : label}
+              </span>
+
+              <div className="flex-1 text-xs sm:text-sm font-normal pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <MathRenderer content={opt} />
+              </div>
+
+              {isCorrect && (
+                <span className="text-[10px] font-medium text-emerald-700 bg-emerald-100/90 border border-emerald-200/80 px-1.5 py-0.5 rounded shrink-0 self-start mt-0.5">
+                  Correct
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      )}
+
+      {/* Solution Accordion */}
+      <div className="pl-0 sm:pl-8 pt-1">
+        <button
+          type="button"
+          onClick={() => onToggleSolution(q.id)}
+          className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline flex items-center gap-1.5 cursor-pointer"
+        >
+          {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          <span>{isExpanded ? "Hide Solution" : "View Step-by-Step Solution"}</span>
+        </button>
+
+        {isExpanded && (
+          <div className="mt-2.5 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-2 overflow-x-auto">
+            <span className="font-medium text-slate-600 block text-xs uppercase tracking-wider">
+              Concept &amp; Detailed Solution:
+            </span>
+            <MathRenderer content={q.explanation} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+})
 
 const QUESTION_FORMAT_LABELS: Record<string, string> = {
   mcq: "MCQ – Single Correct",
@@ -1147,68 +1479,6 @@ export function EntranceExamStudio({
     return options.includes(currentMinute) ? options : [...options, currentMinute].sort()
   }
 
-  const parseAssertionReason = (text: string) => {
-    if (!text) return null
-    const match = text.match(
-      /(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*([\s\S]*?)(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*([\s\S]*)$/i
-    )
-    if (match && match[1]?.trim() && match[2]?.trim()) {
-      return {
-        assertion: match[1].trim(),
-        reason: match[2].trim(),
-      }
-    }
-    return null
-  }
-
-  const getQuestionFormat = (q: GeneratedCompetitiveQuestion): string => {
-    const rawFmt = String(q.questionFormat || q.type || "").toLowerCase().trim()
-    const rawType = String(q.type || "").toLowerCase().trim()
-    if (rawFmt === "true_false" || rawFmt === "truefalse" || rawType === "truefalse") {
-      return "true_false"
-    }
-    if (
-      rawFmt === "fib" ||
-      rawFmt === "fillblanks" ||
-      rawType === "fillblanks" ||
-      (Array.isArray((q as any).blanks) && (q as any).blanks.length > 0)
-    ) {
-      return "fib"
-    }
-    if (
-      rawFmt === "assertion" ||
-      rawFmt === "assertion_reason" ||
-      rawType === "assertion" ||
-      Boolean(parseAssertionReason(q.questionText || ""))
-    ) {
-      return "assertion"
-    }
-    if (
-      rawFmt === "mcq_multi" ||
-      rawFmt === "mcq_multiple" ||
-      rawType === "mcq_multi" ||
-      (Array.isArray(q.correctAnswer) && q.correctAnswer.length > 1)
-    ) {
-      return "mcq_multi"
-    }
-    if (
-      rawFmt === "diagram" ||
-      rawType === "diagram" ||
-      Boolean(q.questionImage && String(q.questionImage).includes("<svg"))
-    ) {
-      return "diagram"
-    }
-    if (rawType === "descriptive" || rawFmt === "descriptive") {
-      return "descriptive"
-    }
-    if (!q.options || q.options.length === 0) {
-      if (["true", "false"].includes(String(q.correctAnswer || "").trim().toLowerCase())) return "true_false"
-      if (q.questionText?.includes("___")) return "fib"
-      return "descriptive"
-    }
-    return "mcq"
-  }
-
   const filteredGeneratedQuestions = useMemo(() => {
     return generatedQuestions.filter((q) => {
       if (subjectFilter !== "all" && (q.subject || "") !== subjectFilter) return false
@@ -2173,6 +2443,8 @@ export function EntranceExamStudio({
     negativeMark: number
     difficultyCounts?: { easy: number; medium: number; hard: number }
     existingQuestions: string[]
+    isDeficitTopUp?: boolean
+    fastPartialReturn?: boolean
   }): Promise<GeneratedCompetitiveQuestion[]> => {
     const genEndpoint = isStudent
       ? "/api/student/generate-competitive-questions"
@@ -2208,6 +2480,8 @@ export function EntranceExamStudio({
         isEditSession: Boolean(editingExamId),
         ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
         existingQuestions: params.existingQuestions,
+        isDeficitTopUp: Boolean(params.isDeficitTopUp),
+        fastPartialReturn: Boolean(params.fastPartialReturn),
         stream: false,
       }),
     })
@@ -2351,10 +2625,14 @@ export function EntranceExamStudio({
     const countToGenerate = Math.max(1, effectiveTotalQ)
     setExamTitle(nextTitle)
 
-    const showQuestions = (questions: GeneratedCompetitiveQuestion[]) => {
+    const showQuestions = (
+      questions: GeneratedCompetitiveQuestion[],
+      opts?: { syncMetadata?: boolean }
+    ) => {
       const safeQuestions = questions.slice(0, countToGenerate)
       setGeneratedQuestions(safeQuestions)
       setSelectedQuestionIds(new Set(safeQuestions.map((q) => q.id)))
+      if (!opts?.syncMetadata) return
       const calculatedTotal = safeQuestions.reduce((sum, q) => sum + (q.marks || 1), 0) || effectiveTotalM || 200
       setExamTotalMarks(calculatedTotal)
       setPassMarks(
@@ -2414,7 +2692,7 @@ export function EntranceExamStudio({
       let allGenerated: GeneratedCompetitiveQuestion[] = []
       const seenTexts = new Set<string>()
       const batchErrors: string[] = []
-      const CONCURRENCY = 4
+      const CONCURRENCY = 6
 
       const runWorker = async () => {
         while (queue.length > 0) {
@@ -2438,8 +2716,8 @@ export function EntranceExamStudio({
             try {
               const subjectExistingTexts = allGenerated
                 .filter((q) => q.subject === batch.subject)
-                .map((q) => q.questionText)
-                .slice(-25)
+                .map((q) => (q.questionText || "").slice(0, 90))
+                .slice(-60)
 
               const received = await requestQuestionBatch({
                 ...batch,
@@ -2449,6 +2727,7 @@ export function EntranceExamStudio({
                     ? batch.difficultyCounts
                     : computeDifficultyCounts(remainingForBatch, difficulty),
                 existingQuestions: subjectExistingTexts,
+                fastPartialReturn: true,
               })
 
               const uniqueNew: GeneratedCompetitiveQuestion[] = []
@@ -2467,11 +2746,7 @@ export function EntranceExamStudio({
                   allGenerated = [...allGenerated, ...toAdd]
                   showQuestions(allGenerated)
                 }
-                remainingForBatch = Math.max(0, remainingForBatch - uniqueNew.length)
-                if (remainingForBatch > 0 && retries > 0) {
-                  retries--
-                  continue
-                }
+                // Let the consolidated final top-up handle small partial deficits instead of stalling this worker
                 break
               } else {
                 throw new Error("No unique questions in batch response")
@@ -2501,8 +2776,8 @@ export function EntranceExamStudio({
         )
       }
 
-      // Subject & format-aware top-up across ALL subjects if any planned slot has a deficit
-      if (allGenerated.length < countToGenerate) {
+      // Subject & format-aware fast parallel top-up (up to 2 rapid passes with dedup buffer)
+      for (let topUpPass = 0; topUpPass < 2 && allGenerated.length < countToGenerate; topUpPass++) {
         const slotTargets = new Map<
           string,
           { subject: string; grade: string; formatId: string; formatLabel: string; marks: number; negativeMark: number; chapters: string[]; target: number; actual: number }
@@ -2534,42 +2809,99 @@ export function EntranceExamStudio({
           if (slot) slot.actual += 1
         }
 
-        const deficitQueue = Array.from(slotTargets.values())
+        let deficitQueue = Array.from(slotTargets.values())
           .filter((s) => s.actual < s.target)
           .sort((a, b) => (b.target - b.actual) - (a.target - a.actual))
           .slice(0, 8)
+
+        if (deficitQueue.length === 0 && allGenerated.length < countToGenerate) {
+          const remainingOverall = countToGenerate - allGenerated.length
+          const subShortfalls = selectedSubjects
+            .map((sub) => {
+              const targetSubQ = Math.max(0, Number(effectiveDist[sub]?.questions) || 0)
+              const actualSubQ = allGenerated.filter((q) => (q.subject || targetSubject) === sub).length
+              const fallbackBatch = batches.find((b) => b.subject === sub) || batches[0]
+              return {
+                sub,
+                gap: targetSubQ - actualSubQ,
+                batch: fallbackBatch,
+              }
+            })
+            .filter((entry) => entry.gap > 0 && entry.batch)
+
+          if (subShortfalls.length > 0) {
+            deficitQueue = subShortfalls.map((entry) => ({
+              subject: entry.sub,
+              grade: entry.batch.grade,
+              formatId: entry.batch.formatId,
+              formatLabel: entry.batch.formatLabel,
+              marks: entry.batch.marks,
+              negativeMark: entry.batch.negativeMark,
+              chapters: [...entry.batch.chapters],
+              target: entry.gap,
+              actual: 0,
+            }))
+          } else if (batches[0]) {
+            deficitQueue = [
+              {
+                subject: batches[0].subject,
+                grade: batches[0].grade,
+                formatId: batches[0].formatId,
+                formatLabel: batches[0].formatLabel,
+                marks: batches[0].marks,
+                negativeMark: batches[0].negativeMark,
+                chapters: [...batches[0].chapters],
+                target: remainingOverall,
+                actual: 0,
+              },
+            ]
+          }
+        }
+
+        if (deficitQueue.length === 0) break
 
         const runDeficitWorker = async () => {
           while (deficitQueue.length > 0 && allGenerated.length < countToGenerate) {
             const slot = deficitQueue.shift()
             if (!slot) break
-            const slotGap = Math.min(5, slot.target - slot.actual, countToGenerate - allGenerated.length)
-            if (slotGap <= 0) continue
+            const slotShortfall = Math.min(8, Math.max(1, slot.target - slot.actual), countToGenerate - allGenerated.length)
+            if (slotShortfall <= 0) continue
+            const requestCount = slotShortfall <= 4 ? Math.min(6, slotShortfall + 1) : Math.min(10, slotShortfall)
+            const rotatedChapters =
+              topUpPass === 1 && slot.chapters.length > 1
+                ? [...slot.chapters.slice(1), slot.chapters[0]]
+                : slot.chapters
             try {
               const received = await requestQuestionBatch({
                 subject: slot.subject,
                 grade: slot.grade,
-                chapters: slot.chapters,
+                chapters: rotatedChapters,
                 formatId: slot.formatId,
                 formatLabel: slot.formatLabel,
-                count: slotGap,
+                count: requestCount,
                 marks: slot.marks,
                 negativeMark: slot.negativeMark,
                 existingQuestions: allGenerated
                   .filter((q) => q.subject === slot.subject)
-                  .map((q) => q.questionText)
-                  .slice(-30),
+                  .map((q) => (q.questionText || "").slice(0, 90))
+                  .slice(-60),
+                isDeficitTopUp: true,
+                fastPartialReturn: true,
               })
+              let addedForSlot = 0
               for (const q of received) {
-                if (allGenerated.length >= countToGenerate) break
+                if (allGenerated.length >= countToGenerate || addedForSlot >= slotShortfall) break
                 const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
                 if (norm && !seenTexts.has(norm)) {
                   seenTexts.add(norm)
                   allGenerated.push(q)
+                  addedForSlot++
                 }
               }
-              allGenerated = allGenerated.slice(0, countToGenerate)
-              showQuestions(allGenerated)
+              if (addedForSlot > 0) {
+                allGenerated = allGenerated.slice(0, countToGenerate)
+                showQuestions(allGenerated)
+              }
             } catch (gapErr) {
               console.warn("[CompetitiveAI] Final gap top-up non-blocking warning:", gapErr)
             }
@@ -2577,12 +2909,12 @@ export function EntranceExamStudio({
         }
 
         await Promise.all(
-          Array.from({ length: Math.min(3, deficitQueue.length) }, () => runDeficitWorker())
+          Array.from({ length: Math.min(5, deficitQueue.length) }, () => runDeficitWorker())
         )
       }
 
       allGenerated = allGenerated.slice(0, countToGenerate)
-      showQuestions(allGenerated)
+      showQuestions(allGenerated, { syncMetadata: true })
       if (editingExamId) {
         refreshQuotaState()
       }
@@ -2767,12 +3099,14 @@ export function EntranceExamStudio({
           try {
             const received = await requestQuestionBatch({
               ...batch,
-              count: need,
-              difficultyCounts: computeDifficultyCounts(need, difficulty),
+              count: need <= 4 ? need + 1 : need,
+              difficultyCounts: computeDifficultyCounts(need <= 4 ? need + 1 : need, difficulty),
               existingQuestions: currentQuestions
                 .filter((q) => q.subject === batch.subject)
-                .map((q) => q.questionText)
-                .slice(-30),
+                .map((q) => (q.questionText || "").slice(0, 90))
+                .slice(-60),
+              isDeficitTopUp: true,
+              fastPartialReturn: true,
             })
 
             const newlyAdded: GeneratedCompetitiveQuestion[] = []
@@ -2800,7 +3134,7 @@ export function EntranceExamStudio({
       }
 
       await Promise.all(
-        Array.from({ length: Math.min(4, Math.max(1, remainingQueue.length)) }, () => missingWorker())
+        Array.from({ length: Math.min(5, Math.max(1, remainingQueue.length)) }, () => missingWorker())
       )
 
       if (addedCount > 0) {
@@ -2818,34 +3152,34 @@ export function EntranceExamStudio({
 
 
   // Toggle question selection in review
-  const toggleQuestionSelection = (id: string) => {
+  const toggleQuestionSelection = useCallback((id: string) => {
     setSelectedQuestionIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
   // Delete question
-  const handleDeleteQuestion = (id: string) => {
+  const handleDeleteQuestion = useCallback((id: string) => {
     setGeneratedQuestions((prev) => prev.filter((q) => q.id !== id))
     setSelectedQuestionIds((prev) => {
       const next = new Set(prev)
       next.delete(id)
       return next
     })
-  }
+  }, [])
 
   // Toggle solution
-  const toggleSolution = (id: string) => {
+  const toggleSolution = useCallback((id: string) => {
     setExpandedSolutions((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
 
   // Save inline edit
   const handleSaveEdit = (updated: GeneratedCompetitiveQuestion) => {
@@ -5077,259 +5411,19 @@ export function EntranceExamStudio({
 
                   {/* Generated Questions List */}
                   <div className="space-y-4">
-                    {filteredGeneratedQuestions.map((q, idx) => {
-                      const isSelected = selectedQuestionIds.has(q.id)
-                      const isExpanded = expandedSolutions.has(q.id)
-                      const qFormat = getQuestionFormat(q)
-                      const isDescriptive = qFormat === "descriptive" || q.type === "descriptive"
-                      const isTF = qFormat === "true_false"
-                      const parsedAR = parseAssertionReason(q.questionText)
-                      const isAR = qFormat === "assertion" || Boolean(parsedAR)
-
-                      const displayOptions = isTF ? ["True", "False"] : (q.options || [])
-                      const displayCorrectAnswer = isTF
-                        ? (String(q.correctAnswer).toLowerCase().includes("false") || q.correctAnswer === "Option B" ? "False" : "True")
-                        : q.correctAnswer
-
-                      const isMulti = qFormat === "mcq_multi"
-
-                      const formatLabel =
-                        isDescriptive ? "Descriptive" :
-                        isTF ? "True / False" :
-                        isAR ? "Assertion & Reason" :
-                        qFormat === "diagram" ? "Diagram Based" :
-                        qFormat === "fib" ? "Fill in the Blanks" :
-                        isMulti ? "MCQ (Multiple Correct)" : "MCQ"
-
-                      return (
-                        <div
-                          key={q.id || idx}
-                          className={`bg-white rounded-2xl border transition-all p-3.5 sm:p-5 shadow-xs ${
-                            isSelected
-                              ? "border-slate-300 ring-2 ring-slate-900/5 shadow-2xs"
-                              : "border-slate-200 opacity-60 bg-slate-50/40"
-                          }`}
-                        >
-                          {/* Question Card Header: Two clean, structured tiers */}
-                          <div className="space-y-2 mb-3.5 pb-2.5 border-b border-slate-100">
-                            {/* Tier 1: Checkbox + Number + Chapter (Left) & Marks + Edit/Delete (Right) */}
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={isSelected}
-                                  onChange={() => toggleQuestionSelection(q.id)}
-                                  className="w-4 h-4 rounded text-[#324158] focus:ring-[#1E293B] cursor-pointer accent-[#1E293B] shrink-0"
-                                />
-                                <span className="w-6 h-6 rounded-lg bg-[#1E293B] text-white text-xs font-medium flex items-center justify-center shadow-2xs shrink-0">
-                                  {idx + 1}
-                                </span>
-                                {q.subject && (
-                                  <span className="text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200/70 px-2 py-0.5 rounded-md shrink-0">
-                                    {q.subject}
-                                  </span>
-                                )}
-                                {q.grade && (
-                                  <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md shrink-0">
-                                    Class {q.grade}th
-                                  </span>
-                                )}
-                                <span className="text-xs font-medium text-slate-800 truncate" title={q.chapter}>
-                                  {q.chapter}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[11px] sm:text-xs font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                                  +{q.marks}m{q.negativeMark > 0 ? ` / -${q.negativeMark}m` : ""}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingQuestion(q)}
-                                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                                  title="Edit Question"
-                                >
-                                  <Edit3 size={15} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteQuestion(q.id)}
-                                  className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                                  title="Delete Question"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Tier 2: Format Tag, PYQ Reference, Difficulty Tag in a neat clean row */}
-                            <div className="flex items-center gap-1.5 flex-wrap pl-6 sm:pl-8 text-[11px]">
-                              <span className={`px-2 py-0.5 rounded-md border font-normal ${
-                                qFormat === "assertion"
-                                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                                    : qFormat === "fib"
-                                    ? "bg-purple-50 text-purple-800 border-purple-200"
-                                    : qFormat === "diagram"
-                                    ? "bg-indigo-50 text-indigo-800 border-indigo-200"
-                                    : isTF
-                                    ? "bg-cyan-50 text-cyan-800 border-cyan-200"
-                                    : isDescriptive
-                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                    : "bg-blue-50 text-blue-800 border-blue-200"
-                              }`}>
-                                {formatLabel}
-                              </span>
-
-                              {q.pyqReference && (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/60 flex items-center gap-1 font-normal">
-                                  <Target className="w-3 h-3 text-emerald-600 shrink-0" />
-                                  <span>{q.pyqReference}</span>
-                                </span>
-                              )}
-
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium uppercase text-[10px] tracking-wider">
-                                {q.difficulty}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Question Statement with LaTeX Math & Matrices */}
-                          {parsedAR ? (
-                            <div className="space-y-2.5 pl-0 sm:pl-8 mb-4">
-                              <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-amber-50/40 border border-amber-200/70 text-slate-900 shadow-2xs">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-amber-900 bg-amber-100/90 border border-amber-300/60 px-2 py-0.5 rounded shadow-2xs">
-                                    Assertion (A)
-                                  </span>
-                                </div>
-                                <div className="text-xs sm:text-sm font-normal leading-relaxed text-slate-800 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                                  <MathRenderer content={parsedAR.assertion} />
-                                </div>
-                              </div>
-
-                              <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-purple-50/40 border border-purple-200/70 text-slate-900 shadow-2xs">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-purple-900 bg-purple-100/90 border border-purple-300/60 px-2 py-0.5 rounded shadow-2xs">
-                                    Reason (R)
-                                  </span>
-                                </div>
-                                <div className="text-xs sm:text-sm font-normal leading-relaxed text-slate-800 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                                  <MathRenderer content={parsedAR.reason} />
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="text-xs sm:text-sm font-normal text-slate-800 pl-0 sm:pl-8 mb-4 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                              <MathRenderer content={q.questionText} />
-                            </div>
-                          )}
-
-                          {/* Diagram / Figure reference */}
-                          {q.questionImage && (
-                            <div className="pl-0 sm:pl-8 mb-4 max-w-xl">
-                              <QuestionDiagram src={q.questionImage} />
-                            </div>
-                          )}
-
-                          {/* Descriptive Model Answer & Rubric OR MCQ Options Grid */}
-                          {isDescriptive ? (
-                            <div className="space-y-3 pl-0 sm:pl-8 mb-4">
-                              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                                <div className="flex items-center justify-between gap-2 mb-1.5">
-                                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-700">
-                                    Model / Reference Answer
-                                  </span>
-                                  {q.wordLimit && (
-                                    <span className="text-[11px] text-slate-500 font-medium bg-white border border-slate-200 px-2 py-0.5 rounded">
-                                      Word Limit: ~{q.wordLimit} words
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-xs sm:text-sm font-normal text-slate-800 leading-relaxed overflow-x-auto">
-                                  <MathRenderer content={Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : (q.correctAnswer || "Model answer / key concepts to be evaluated by AI.")} />
-                                </div>
-                              </div>
-                              {q.explanation && (
-                                <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/60">
-                                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900 block mb-1">
-                                    Scoring Rubric &amp; Key Evaluation Points
-                                  </span>
-                                  <div className="text-xs sm:text-sm font-normal text-emerald-950 leading-relaxed overflow-x-auto">
-                                    <MathRenderer content={q.explanation} />
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                          <div className={`grid gap-2.5 sm:gap-3 pl-0 sm:pl-8 mb-4 ${isTF ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-2"}`}>
-                            {displayOptions.map((opt, oi) => {
-                              const label = isTF ? (opt === "True" ? "T" : "F") : ["A", "B", "C", "D"][oi]
-                                const isCorrect = isTF
-                                  ? opt === displayCorrectAnswer
-                                  : Array.isArray(q.correctAnswer)
-                                  ? (q.correctAnswer.includes(label) || q.correctAnswer.some(a => String(a).trim().toLowerCase() === opt.trim().toLowerCase()))
-                                  : (opt === displayCorrectAnswer || q.correctAnswer === label || String(q.correctAnswer).trim().toLowerCase() === opt.trim().toLowerCase())
-
-                              return (
-                                <div
-                                  key={oi}
-                                  className={`p-3 sm:p-3.5 rounded-xl border flex items-start gap-2.5 sm:gap-3 transition-all ${
-                                    isCorrect
-                                      ? "bg-emerald-50/70 border-emerald-500 text-emerald-950 font-normal shadow-2xs"
-                                      : "bg-slate-50/60 border-slate-200 text-slate-700 hover:bg-white"
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-xs font-medium flex items-center justify-center shrink-0 mt-0.5 ${
-                                      isCorrect
-                                        ? "bg-emerald-600 text-white shadow-2xs"
-                                        : isTF
-                                        ? "bg-slate-200 text-slate-700"
-                                        : "bg-white border border-slate-200 text-slate-700"
-                                    }`}
-                                  >
-                                    {isCorrect ? "✓" : label}
-                                  </span>
-
-                                  <div className="flex-1 text-xs sm:text-sm font-normal pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                                    <MathRenderer content={opt} />
-                                  </div>
-
-                                  {isCorrect && (
-                                    <span className="text-[10px] font-medium text-emerald-700 bg-emerald-100/90 border border-emerald-200/80 px-1.5 py-0.5 rounded shrink-0 self-start mt-0.5">
-                                      Correct
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                          )}
-
-                          {/* Solution Accordion */}
-                          <div className="pl-0 sm:pl-8 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => toggleSolution(q.id)}
-                              className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                              <span>{isExpanded ? "Hide Solution" : "View Step-by-Step Solution"}</span>
-                            </button>
-
-                            {isExpanded && (
-                              <div className="mt-2.5 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed space-y-2 overflow-x-auto">
-                                <span className="font-medium text-slate-600 block text-xs uppercase tracking-wider">
-                                  Concept &amp; Detailed Solution:
-                                </span>
-                                <MathRenderer content={q.explanation} />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })}
-
+                    {filteredGeneratedQuestions.map((q, idx) => (
+                      <GeneratedQuestionReviewCard
+                        key={q.id || idx}
+                        q={q}
+                        idx={idx}
+                        isSelected={selectedQuestionIds.has(q.id)}
+                        isExpanded={expandedSolutions.has(q.id)}
+                        onToggleSelect={toggleQuestionSelection}
+                        onEdit={setEditingQuestion}
+                        onDelete={handleDeleteQuestion}
+                        onToggleSolution={toggleSolution}
+                      />
+                    ))}
                   </div>
                 </>
               )}

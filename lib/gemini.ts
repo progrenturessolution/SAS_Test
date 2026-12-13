@@ -25,8 +25,10 @@ export const DEFAULT_GEMINI_MODELS = [
 
 // In-memory set of permanently disabled or deleted keys
 const disabledKeysSet = new Set<string>()
-// Short-lived in-memory cooldown for models returning global 503 overload
+// Short-lived in-memory cooldown for models returning global 503/404 overload
 const overloadedModelsUntil = new Map<string, number>()
+// Per-(apiKey, model) cooldown when a specific free key hits temporary 429 RPM/TPM limits
+const rateLimitedKeyModelUntil = new Map<string, number>()
 
 export function isPermanentGeminiKeyError(status: number, message: string): boolean {
   const lower = String(message || "").toLowerCase()
@@ -59,6 +61,35 @@ export function markGeminiKeyDisabled(apiKey: string): void {
 export function markGeminiModelOverloaded(model: string, cooldownMs = 60_000): void {
   if (!model) return
   overloadedModelsUntil.set(model, Date.now() + cooldownMs)
+}
+
+export function markGeminiKeyModelRateLimited(
+  apiKey: string,
+  model: string,
+  cooldownMs = 25_000
+): void {
+  if (!apiKey || !model) return
+  rateLimitedKeyModelUntil.set(`${apiKey}::${model}`, Date.now() + cooldownMs)
+}
+
+export function isGeminiKeyModelCoolingDown(apiKey: string, model: string): boolean {
+  const compositeKey = `${apiKey}::${model}`
+  const until = rateLimitedKeyModelUntil.get(compositeKey)
+  if (!until) return false
+  if (until <= Date.now()) {
+    rateLimitedKeyModelUntil.delete(compositeKey)
+    return false
+  }
+  return true
+}
+
+export function hasAnyHealthyKeyModel(keys: string[], models: string[]): boolean {
+  for (const model of models) {
+    for (const apiKey of keys) {
+      if (!isGeminiKeyModelCoolingDown(apiKey, model)) return true
+    }
+  }
+  return false
 }
 
 export function sortGeminiModelsByHealth(models: string[]): string[] {
@@ -177,6 +208,9 @@ export async function generateContentWithKeyRotation(
       : "***"
 
     for (const model of models) {
+      if (isGeminiKeyModelCoolingDown(apiKey, model) && hasAnyHealthyKeyModel(keys, models)) {
+        continue
+      }
       try {
         const controller = new AbortController()
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
@@ -214,8 +248,13 @@ export async function generateContentWithKeyRotation(
             errorMsg.toLowerCase().includes("api_key")
 
           if (isKeyExhausted) {
+            markGeminiKeyModelRateLimited(apiKey, model, 25_000)
             console.warn(`[GeminiPool] Key ${keyIndex + 1} quota limit hit (${res.status}). Switching to next key in pool...`)
             break // Break model loop, proceed immediately to NEXT key in pool!
+          }
+
+          if (res.status === 404) {
+            markGeminiModelOverloaded(model, 300_000)
           }
 
           if (res.status === 503 && errorMsg.toLowerCase().includes("demand")) {
@@ -246,6 +285,9 @@ export async function generateContentWithKeyRotation(
         console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${maskedKey}) on ${model}: ${lastErrorMessage}`)
       } catch (err: any) {
         const isTimeout = err?.name === "AbortError"
+        if (isTimeout) {
+          markGeminiKeyModelRateLimited(apiKey, model, 15_000)
+        }
         lastErrorMessage = redactSecrets(
           isTimeout ? `Timeout after ${timeoutMs}ms` : (err?.message || "Network request failed")
         )
