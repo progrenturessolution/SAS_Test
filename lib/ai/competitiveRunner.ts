@@ -28,6 +28,8 @@ export interface CompetitiveGenerationBody {
   grade?: string
   subject?: string
   chapters?: string[]
+  focusSubtopics?: string[]
+  batchIndex?: number
   topics?: string[] | string
   syllabusText?: string
   difficulty?: string
@@ -111,6 +113,8 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
     grade = "12",
     subject = "Physics",
     chapters = [],
+    focusSubtopics = [],
+    batchIndex,
     topics = [],
     syllabusText = "",
     difficulty = "mixed",
@@ -251,6 +255,13 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
 
   const dedup = new QuestionDeduplicator(seedExisting)
 
+  const BATCH_FOCUS_LENSES = [
+    "Emphasize fundamental definitions, laws, and direct single-concept quantitative problems.",
+    "Emphasize multi-step analytical numericals, equations, and formula relationships.",
+    "Emphasize conceptual reasoning, comparative/exception cases, and edge conditions.",
+    "Emphasize applied scenarios, graphs/unit ratios, and non-trivial problem solving.",
+  ]
+
   const executeTask = async (task: SubTask, taskIdx: number) => {
     const assignedChapters =
       chaptersArray.length > 1
@@ -263,6 +274,22 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
         String(ch.subject).toLowerCase() === String(subject).toLowerCase() &&
         effectiveSet.has(ch.name.toLowerCase())
     ).flatMap((ch) => ch.subtopics || [])
+
+    const clientFocusSubtopics = Array.isArray(focusSubtopics)
+      ? focusSubtopics.map((s: any) => String(s).trim()).filter(Boolean)
+      : []
+    const taskFocusSubtopics =
+      clientFocusSubtopics.length > 0
+        ? clientFocusSubtopics
+        : rawTasks.length > 1 && allowedSubtopics.length > 0
+          ? allowedSubtopics.filter((_, idx) => idx % rawTasks.length === taskIdx)
+          : allowedSubtopics
+
+    const lensCursor =
+      typeof batchIndex === "number" && Number.isFinite(batchIndex)
+        ? Math.abs(Math.round(batchIndex)) + taskIdx
+        : taskIdx
+    const batchFocusHint = BATCH_FOCUS_LENSES[lensCursor % BATCH_FOCUS_LENSES.length]
 
     const cleanPyqYears = focusPYQ === false ? [] : normalizePyqYears(pyqYears)
     const pyqDirective =
@@ -281,8 +308,10 @@ export async function runCompetitiveQuestionGeneration(body: CompetitiveGenerati
       subject: String(subject),
       grade: grade === "both" ? undefined : String(grade),
       chapters: effectiveChapters,
+      focusSubtopics: taskFocusSubtopics.length > 0 ? taskFocusSubtopics : allowedSubtopics,
       topics: topicsArray,
       syllabusSummary: String(syllabusText || "").trim() || undefined,
+      batchFocusHint,
       format: task.format,
       fibMode: fibMode === "mcq" ? "mcq" : "blanks",
       count: task.count,

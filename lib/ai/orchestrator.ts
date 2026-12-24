@@ -11,8 +11,10 @@ export interface GenerationBatchRequest {
   subject: string
   grade?: string
   chapters: string[]
+  focusSubtopics?: string[]
   topics?: string[]
   syllabusSummary?: string
+  batchFocusHint?: string
   format: CanonicalFormat
   fibMode?: "blanks" | "mcq"
   codeLanguage?: string
@@ -147,8 +149,10 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
       subject: req.subject,
       grade: req.grade,
       chapters: req.chapters,
+      focusSubtopics: req.focusSubtopics,
       topics: req.topics,
       syllabusSummary: req.syllabusSummary,
+      batchFocusHint: req.batchFocusHint,
       format: req.format,
       fibMode: req.fibMode,
       codeLanguage: req.codeLanguage,

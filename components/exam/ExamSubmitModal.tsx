@@ -1,4 +1,4 @@
-﻿import React from "react"
+import React from "react"
 
 export interface ExamSubmitModalProps {
   isOpen: boolean
@@ -106,20 +106,28 @@ export function ExamSubmitModal({
           </div>
         </div>
 
-        {/* Action Buttons (Right-aligned) */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        {/* Warning banner when questions remain unanswered */}
+        {remaining > 0 && (
+          <div className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs sm:text-sm font-medium text-amber-900 leading-relaxed">
+            You still have <strong>{remaining}</strong> unanswered question{remaining === 1 ? "" : "s"}. Tap{" "}
+            <strong>Go Back to Exam</strong> if you want to continue attempting.
+          </div>
+        )}
+
+        {/* Action Buttons (Safe Go Back placed at bottom-thumb position on mobile) */}
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl border border-slate-300 hover:border-slate-400 bg-white text-slate-900 text-xs sm:text-sm font-bold hover:bg-slate-50 transition-colors cursor-pointer"
+            className="w-full sm:w-auto px-6 sm:px-7 py-3 rounded-2xl border border-slate-300 hover:border-slate-400 bg-white text-slate-900 text-xs sm:text-sm font-bold hover:bg-slate-50 transition-colors cursor-pointer touch-manipulation"
           >
-            Cancel
+            Go Back to Exam
           </button>
           <button
             type="button"
             onClick={onConfirm}
             disabled={submitting}
-            className="inline-flex items-center gap-2.5 px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl bg-[#0F172A] hover:bg-[#1E293B] active:bg-[#020617] text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 rounded-2xl bg-[#0F172A] hover:bg-[#1E293B] active:bg-[#020617] text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer disabled:opacity-60 touch-manipulation"
           >
             <span>{submitting ? "Submitting..." : confirmText}</span>
             <span className="text-sm sm:text-base leading-none">→</span>

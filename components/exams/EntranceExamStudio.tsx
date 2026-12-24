@@ -53,6 +53,8 @@ import {
   type SubjectTypeRow,
 } from "@/lib/ai/entranceAutoGenerator"
 import { normalizeFormatInput, normalizeStoredQuestion, toExamQuestionPayload, formatToDbType } from "@/lib/ai/canonicalSchema"
+import { QuestionDeduplicator } from "@/lib/ai/deduplication"
+import { detectExclusiveSubjectConflict, normalizeScienceSubject } from "@/lib/ai/mathAndScienceValidator"
 import {
   EXAM_TARGETS,
   ExamTarget,
@@ -92,6 +94,7 @@ export interface GeneratedCompetitiveQuestion {
   marks: number
   negativeMark: number
   options: string[]
+  optionImages?: string[]
   correctAnswer: string | string[]
   explanation: string
   chapter: string
@@ -394,8 +397,17 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
                 {isCorrect ? "✓" : label}
               </span>
 
-              <div className="flex-1 text-xs sm:text-sm font-normal pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex-1 text-xs sm:text-sm font-normal pt-0.5 leading-relaxed overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden space-y-1.5">
                 <MathRenderer content={opt} />
+                {q.optionImages?.[oi] && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={q.optionImages[oi]}
+                    alt={`Option ${label}`}
+                    loading="lazy"
+                    className="max-h-36 max-w-full rounded-lg border border-slate-200/80 bg-white p-1 object-contain"
+                  />
+                )}
               </div>
 
               {isCorrect && (
@@ -569,7 +581,44 @@ export function EntranceExamStudio({
   })
 
   // Blueprint Format Matrix & Per-Subject Distribution
-  const [generationMode, setGenerationMode] = useState<"manual" | "auto">("manual")
+  const [generationMode, setGenerationMode] = useState<"manual" | "auto" | "bank">("manual")
+  const [bankFilterMode, setBankFilterMode] = useState<"all" | "pyq_only" | "practice_only">("all")
+  const [bankFillShortfallWithAi, setBankFillShortfallWithAi] = useState<boolean>(false)
+  const [bankSubMode, setBankSubMode] = useState<"shift_paper" | "chapter_wise">("shift_paper")
+  const [selectedBankShiftYear, setSelectedBankShiftYear] = useState<string>("")
+  const [selectedBankShiftId, setSelectedBankShiftId] = useState<string>("")
+  const [loadedShiftId, setLoadedShiftId] = useState<string>("")
+  const [autoSyncHuggingFace, setAutoSyncHuggingFace] = useState<boolean>(true)
+  const [bankAvailability, setBankAvailability] = useState<{
+    totalAvailable: number
+    bySubject: Record<string, number>
+    byChapter: Record<string, number>
+    yearDetails: Array<{ year: number; total: number; bySubject: Record<string, number> }>
+    shiftOptions: Array<{
+      id: string
+      year: number
+      label: string
+      source: "bank" | "huggingface" | "both"
+      cachedCount: number
+      approxQuestions: number
+      subjects: string[]
+      hfEntryId?: string
+    }>
+    examShiftCounts: Record<string, number>
+    hfSupportedForChapters: boolean
+    practiceAvailable: number
+    loading: boolean
+  }>({
+    totalAvailable: 0,
+    bySubject: {},
+    byChapter: {},
+    yearDetails: [],
+    shiftOptions: [],
+    examShiftCounts: {},
+    hfSupportedForChapters: false,
+    practiceAvailable: 0,
+    loading: false,
+  })
   const [blueprintFormats, setBlueprintFormats] = useState(initialSynchronizedSetup.formats)
 
   // Subject-wise Marks & Syllabus Weightage States
@@ -888,6 +937,7 @@ export function EntranceExamStudio({
             marks: q.marks || (q.type === "descriptive" ? 5 : 4),
             negativeMark: q.type === "descriptive" ? 0 : (q.negativeMark !== undefined ? q.negativeMark : (exam.settings?.negativeMarking ? (loadedNegMark || 1) : 0)),
             options: Array.isArray(q.options) ? q.options : [],
+            optionImages: Array.isArray(q.optionImages) ? q.optionImages : undefined,
             correctAnswer: q.correctAnswer || "",
             explanation: q.explanation || "",
             chapter: q.chapter || exam.subject || "General",
@@ -1026,8 +1076,19 @@ export function EntranceExamStudio({
           if (savedGeneratorSetup.subjectTypeDist && typeof savedGeneratorSetup.subjectTypeDist === "object") {
             setSubjectTypeDist(savedGeneratorSetup.subjectTypeDist)
           }
-          if (savedGeneratorSetup.generationMode === "auto" || savedGeneratorSetup.generationMode === "manual") {
+          if (
+            savedGeneratorSetup.generationMode === "auto" ||
+            savedGeneratorSetup.generationMode === "manual" ||
+            savedGeneratorSetup.generationMode === "bank"
+          ) {
             setGenerationMode(savedGeneratorSetup.generationMode)
+          }
+          if (
+            savedGeneratorSetup.bankFilterMode === "all" ||
+            savedGeneratorSetup.bankFilterMode === "pyq_only" ||
+            savedGeneratorSetup.bankFilterMode === "practice_only"
+          ) {
+            setBankFilterMode(savedGeneratorSetup.bankFilterMode)
           }
           if (typeof savedGeneratorSetup.class11Weightage === "number") {
             const class11 = Math.max(0, Math.min(100, savedGeneratorSetup.class11Weightage))
@@ -1676,9 +1737,21 @@ export function EntranceExamStudio({
       setNegativeMarkPenalty(targetMeta.defaultNegativeMarks > 0 ? targetMeta.defaultNegativeMarks : 1)
       setEvalSettings((prev) => ({ ...prev, enableNegativeMarking: false }))
     }
-    // Reset selected chapters when exam changes
+    // Reset selected chapters and active shift filter when exam changes
     setSelectedChapters([])
     setChapterSearch("")
+    setSelectedBankShiftYear("")
+    setSelectedBankShiftId("")
+    setLoadedShiftId("")
+    setBankAvailability((prev) => ({
+      ...prev,
+      shiftOptions: [],
+      loading: generationMode === "bank",
+    }))
+    if (!editingExamId && generationMode === "bank") {
+      setGeneratedQuestions([])
+      setSelectedQuestionIds(new Set())
+    }
     setExamDropdownOpen(false)
   }
 
@@ -1946,6 +2019,41 @@ export function EntranceExamStudio({
     })
   }
 
+  const updateSubjectMarksPerQuestion = (sub: string, rawVal: any) => {
+    const parsed = typeof rawVal === "number" ? rawVal : parseInt(String(rawVal), 10)
+    const safeMpq = isNaN(parsed) ? 1 : Math.max(1, Math.min(100, Math.round(parsed)))
+    const prevCfg = subjectDist[sub] || { questions: 0, marksPerQuestion: 4, marks: 0 }
+    const q = Math.max(0, prevCfg.questions)
+    const nextM = q * safeMpq
+
+    setSubjectDist((prev) => ({
+      ...prev,
+      [sub]: {
+        questions: q,
+        marksPerQuestion: safeMpq,
+        marks: nextM,
+      },
+    }))
+
+    setSubjectTypeDist((prev) => {
+      const existing = prev[sub] || []
+      if (existing.length <= 1) {
+        return {
+          ...prev,
+          [sub]: [
+            {
+              rowId: existing[0]?.rowId || `${sub}_mcq`,
+              formatId: existing[0]?.formatId || "mcq",
+              count: q,
+              marks: safeMpq,
+            },
+          ],
+        }
+      }
+      return prev
+    })
+  }
+
   const addSubjectTypeRow = (sub: string) => {
     const currentRows = getSubjectTypeRows(sub)
     const usedFormats = new Set(currentRows.map((r) => r.formatId))
@@ -2189,11 +2297,19 @@ export function EntranceExamStudio({
       errors.push("Select at least one subject in Step 1.")
     }
 
+    if (generationMode === "bank" && bankSubMode === "shift_paper") {
+      return errors
+    }
+
     if (totalQuestions <= 0) {
-      errors.push("Enter at least 1 question in Subject-wise Configuration.")
+      errors.push("Enter at least 1 question across your selected subjects.")
     }
     if (totalQuestions > 200) {
       errors.push("This generator supports up to 200 questions per paper.")
+    }
+
+    if (generationMode === "bank" && bankSubMode === "chapter_wise") {
+      return errors
     }
 
     if (generationMode === "manual") {
@@ -2230,6 +2346,7 @@ export function EntranceExamStudio({
     selectedSubjects,
     totalQuestions,
     generationMode,
+    bankSubMode,
     subjectDist,
     subjectTypeDist,
     selectedGrade,
@@ -2436,6 +2553,8 @@ export function EntranceExamStudio({
     subject: string
     grade: string
     chapters: string[]
+    focusSubtopics?: string[]
+    batchIndex?: number
     formatId: string
     formatLabel: string
     count: number
@@ -2458,6 +2577,8 @@ export function EntranceExamStudio({
         grade: params.grade,
         subject: params.subject,
         chapters: params.chapters,
+        focusSubtopics: params.focusSubtopics,
+        batchIndex: params.batchIndex,
         topics: selectedTopics,
         syllabusText: uploadedSyllabusText,
         difficulty,
@@ -2500,7 +2621,26 @@ export function EntranceExamStudio({
       setHasRegeneratedQuestions(true)
     }
 
-    return data.questions.map((q: any) => ({
+    const expectedSciSub = normalizeScienceSubject(params.subject)
+    const onSubjectQuestions = data.questions.filter((q: any) => {
+      if (q?.subject && String(q.subject).trim()) {
+        const qSciSub = normalizeScienceSubject(String(q.subject))
+        if (expectedSciSub && qSciSub && qSciSub !== expectedSciSub) {
+          return false
+        }
+      }
+      const combined = `${q?.questionText || ""} ${(Array.isArray(q?.options) ? q.options : []).join(" ")} ${q?.chapter || ""} ${q?.topic || ""}`
+      if (detectExclusiveSubjectConflict(combined, params.subject)) {
+        return false
+      }
+      return true
+    })
+
+    if (onSubjectQuestions.length === 0) {
+      throw new Error(`Batch returned off-subject items instead of ${params.subject}; retrying cleanly`)
+    }
+
+    return onSubjectQuestions.map((q: any) => ({
       ...q,
       subject: params.subject,
       grade: params.grade,
@@ -2510,9 +2650,353 @@ export function EntranceExamStudio({
     }))
   }
 
-  // Generate Questions via API (Fast Parallel Concurrent Chunking - Zero Vercel Timeout)
+  // Live Question Bank availability check when Step 2 uses Question Bank mode
+  useEffect(() => {
+    if (currentStep !== 2 || generationMode !== "bank" || selectedSubjects.length === 0) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setBankAvailability((prev) => ({ ...prev, loading: true }))
+      try {
+        const endpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action: "availability",
+            exam: selectedExam,
+            subjects: selectedSubjects,
+            chapters: selectedChapters,
+            pyqYears: focusPYQ ? selectedPyqYears : [],
+            bankFilterMode,
+          }),
+        })
+        const data = await res.json()
+        if (!cancelled && res.ok && data.success) {
+          const nextShiftOptions = Array.isArray(data.shiftOptions) ? data.shiftOptions : []
+          setBankAvailability({
+            totalAvailable: Number(data.totalAvailable || 0),
+            bySubject: data.bySubject || {},
+            byChapter: data.byChapter || {},
+            yearDetails: Array.isArray(data.yearDetails) ? data.yearDetails : [],
+            shiftOptions: nextShiftOptions,
+            examShiftCounts: data.examShiftCounts || {},
+            hfSupportedForChapters: Boolean(data.hfSupportedForChapters),
+            practiceAvailable: Number(data.practiceAvailable || 0),
+            loading: false,
+          })
+          if (nextShiftOptions.length > 0) {
+            const availYears: string[] = Array.from(
+              new Set<string>(nextShiftOptions.map((s: any) => String(s.year)))
+            ).sort((a, b) => Number(b) - Number(a))
+            setSelectedBankShiftYear((prevYr) =>
+              prevYr && availYears.includes(prevYr) ? prevYr : availYears[0] || "2026"
+            )
+          } else {
+            setSelectedBankShiftYear((prevYr) => prevYr || "2026")
+            setSelectedBankShiftId("")
+          }
+        } else if (!cancelled) {
+          setBankAvailability((prev) => ({ ...prev, loading: false }))
+        }
+      } catch {
+        if (!cancelled) setBankAvailability((prev) => ({ ...prev, loading: false }))
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [currentStep, generationMode, isStudent, selectedExam, selectedSubjects, selectedChapters, focusPYQ, selectedPyqYears, bankFilterMode])
+
+  const shiftYearChoices = useMemo(() => {
+    const set = new Set<string>(PYQ_YEAR_OPTIONS.filter((y) => Number(y) >= 2015))
+    for (const s of bankAvailability.shiftOptions) {
+      if (s.year) set.add(String(s.year))
+    }
+    return Array.from(set).sort((a, b) => Number(b) - Number(a))
+  }, [bankAvailability.shiftOptions])
+
+  const filteredShiftChoices = useMemo(() => {
+    if (!selectedBankShiftYear) return bankAvailability.shiftOptions
+    return bankAvailability.shiftOptions.filter((s) => String(s.year) === selectedBankShiftYear)
+  }, [bankAvailability.shiftOptions, selectedBankShiftYear])
+
+  useEffect(() => {
+    if (filteredShiftChoices.length === 0) {
+      if (selectedBankShiftId) setSelectedBankShiftId("")
+      return
+    }
+    if (!filteredShiftChoices.some((s) => s.id === selectedBankShiftId)) {
+      setSelectedBankShiftId(filteredShiftChoices[0].id)
+    }
+  }, [filteredShiftChoices, selectedBankShiftId])
+
+  const activeShiftOption = useMemo(
+    () => filteredShiftChoices.find((s) => s.id === selectedBankShiftId) || filteredShiftChoices[0] || null,
+    [filteredShiftChoices, selectedBankShiftId]
+  )
+
+  const handleLoadShiftPaper = async (shiftOverride?: typeof activeShiftOption) => {
+    const targetShift = shiftOverride ?? activeShiftOption
+    if (!targetShift) {
+      toast.error("Please select an available Year & Shift/Paper first.")
+      return
+    }
+    setSelectedBankShiftId(targetShift.id)
+    if (editingExamId && activeEditRegenBatchRef.current === null) {
+      activeEditRegenBatchRef.current = `edit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    }
+
+    const previousQuestionsBackup = generatedQuestions
+    const previousSelectedBackup = selectedQuestionIds
+    setErrorMsg("")
+    setIsGenerating(true)
+    setGenerationStep(1)
+
+    try {
+      const fullPaperSubjects =
+        EXAM_TARGETS.find((e) => e.id === selectedExam)?.subjects || selectedSubjects
+      const endpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "pick_shift",
+          exam: selectedExam,
+          year: targetShift.year,
+          shiftLabel: targetShift.label,
+          hfEntryId: targetShift.hfEntryId,
+          subjects: fullPaperSubjects,
+          marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
+          negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
+          isEditSession: Boolean(editingExamId),
+          ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to load shift paper (${res.status})`)
+      }
+
+      const loaded: GeneratedCompetitiveQuestion[] = Array.isArray(data.questions) ? data.questions : []
+      if (loaded.length === 0) {
+        throw new Error("No questions returned for the selected shift.")
+      }
+
+      if (editingExamId) setHasRegeneratedQuestions(true)
+
+      // Synchronize subjects, Step 2 counts, marks & official duration to exact loaded paper
+      const SUBJECT_PRIORITY = ["Physics", "Chemistry", "Mathematics", "Biology"]
+      const loadedSubjectSet = new Set(
+        loaded.map((q) => String(q.subject || "").trim()).filter(Boolean)
+      )
+      const paperSubjects = fullPaperSubjects.filter((s) => loadedSubjectSet.has(s))
+      const effectiveSubs = (paperSubjects.length > 0 ? paperSubjects : fullPaperSubjects).sort(
+        (a, b) => SUBJECT_PRIORITY.indexOf(a) - SUBJECT_PRIORITY.indexOf(b)
+      ) as CompetitiveSubject[]
+      setSelectedSubjects(effectiveSubs)
+      if (!effectiveSubs.includes(activeSubjectTab)) {
+        setActiveSubjectTab(effectiveSubs[0] || "Physics")
+      }
+
+      const nextDist: Record<string, SubjectConfig> = { ...subjectDist }
+      for (const sub of effectiveSubs) {
+        const subQs = loaded.filter((q) => q.subject === sub)
+        const marksSum = subQs.reduce((s, q) => s + (Number(q.marks) || 4), 0)
+        nextDist[sub] = {
+          questions: subQs.length,
+          marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
+          marks: marksSum,
+        }
+      }
+      setSubjectDist(nextDist)
+      setGeneratedQuestions(loaded)
+      setSelectedQuestionIds(new Set(loaded.map((q) => q.id)))
+      setLoadedShiftId(targetShift.id)
+      setExamTitle(targetShift.label)
+      const totalM = loaded.reduce((s, q) => s + (Number(q.marks) || 4), 0)
+      setExamTotalMarks(totalM)
+      setPassMarks(Math.round(totalM * 0.4))
+      const dur =
+        selectedExam === "NEET"
+          ? Math.max(180, loaded.length)
+          : selectedExam === "JEE_MAIN"
+            ? 180
+            : Math.max(30, Math.round(loaded.length * 1.5))
+      setDuration(dur)
+
+      toast.success(
+        `Loaded exact paper: ${loaded.length} real questions from "${targetShift.label}" (${
+          data.source === "huggingface_live" ? "Hugging Face Live — Zero AI" : "Question Bank — Zero AI"
+        })!`
+      )
+      setTimeout(() => {
+        document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      }, 80)
+    } catch (err: any) {
+      if (previousQuestionsBackup.length > 0) {
+        setGeneratedQuestions(previousQuestionsBackup)
+        setSelectedQuestionIds(previousSelectedBackup)
+      }
+      const message = err?.message || "Could not load shift paper"
+      setErrorMsg(message)
+      toast.error(message)
+    } finally {
+      setIsGenerating(false)
+      setGenerationStep(0)
+    }
+  }
+
+  // Clean 3-step Chapter-Wise Question Bank + Hugging Face Loader (Zero AI, Pure Text)
+  const handleLoadChapterWiseQuestions = async () => {
+    if (selectedSubjects.length === 0) {
+      toast.error("Select at least one subject first.")
+      return
+    }
+    const activeSubs = selectedSubjects.filter((s) => Math.max(0, Number(subjectDist[s]?.questions) || 0) > 0)
+    if (activeSubs.length === 0) {
+      toast.error("Enter at least 1 question for any subject below.")
+      return
+    }
+    if (totalQuestions > 200) {
+      toast.error("Please keep total questions within 200 per test.")
+      return
+    }
+
+    if (editingExamId && activeEditRegenBatchRef.current === null) {
+      activeEditRegenBatchRef.current = `edit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    }
+
+    const previousQuestionsBackup = generatedQuestions
+    const previousSelectedBackup = selectedQuestionIds
+    setLoadedShiftId("")
+    setErrorMsg(null)
+    setIsGenerating(true)
+    setGenerationStep(1)
+
+    try {
+      const selectedSet = new Set(selectedChapters)
+      const slots = activeSubs.map((sub) => {
+        const subCfg = subjectDist[sub] || { questions: 0, marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4, marks: 0 }
+        const subQ = Math.max(1, Number(subCfg.questions) || 0)
+        const mpq =
+          subCfg.marksPerQuestion > 0
+            ? subCfg.marksPerQuestion
+            : subQ > 0 && subCfg.marks > 0
+              ? Math.max(1, Math.round(subCfg.marks / subQ))
+              : currentExamMeta.defaultMarksPerQuestion || 4
+        const subChapterNames = getChapters(selectedExam, "both", sub).map((c) => c.name)
+        const subSelected = subChapterNames.filter((name) => selectedSet.has(name))
+
+        return {
+          subject: sub,
+          grade: selectedGrade === "both" ? "both" : selectedGrade,
+          formatId: "any",
+          formatLabel: "Pure Text (MCQ / Numerical)",
+          count: subQ,
+          marks: mpq,
+          negativeMark: negativeMarkingEnabled ? negativeMarkPenalty : 0,
+          chapters: subSelected,
+        }
+      })
+
+      const endpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "pick",
+          exam: selectedExam,
+          subjects: activeSubs,
+          chapters: slots.flatMap((s) => s.chapters),
+          difficulty,
+          pyqYears: [],
+          bankFilterMode,
+          autoSyncHuggingFace,
+          slots,
+          isEditSession: Boolean(editingExamId),
+          ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || `Failed loading chapter-wise questions (${res.status})`)
+      }
+
+      const loaded: GeneratedCompetitiveQuestion[] = Array.isArray(data.questions) ? data.questions : []
+      if (loaded.length === 0) {
+        throw new Error(
+          "No matching pure-text questions found in Bank or Hugging Face for those chapters. Try adding a few more chapters or toggling 'All (Bank + Hugging Face)'."
+        )
+      }
+
+      if (editingExamId) setHasRegeneratedQuestions(true)
+
+      setGeneratedQuestions(loaded)
+      setSelectedQuestionIds(new Set(loaded.map((q) => q.id)))
+      const examLabel = EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam
+      const chSummary =
+        selectedChapters.length === 1
+          ? selectedChapters[0]
+          : selectedChapters.length > 1
+            ? `${selectedChapters.length} Chapters`
+            : "Chapter-Wise Practice"
+      setExamTitle(`${examLabel} — ${chSummary} (${activeSubs.join(", ")})`)
+
+      const totalM = loaded.reduce((s, q) => s + (Number(q.marks) || 4), 0)
+      setExamTotalMarks(totalM)
+      setPassMarks(Math.round(totalM * 0.4))
+      const dur = Math.max(30, Math.round(loaded.length * 1.5))
+      setDuration(dur)
+
+      const nextSecDurs: Record<string, number> = {}
+      let allocated = 0
+      activeSubs.forEach((subName, idx) => {
+        const subQCount = loaded.filter((q) => q.subject === subName).length
+        const isLast = idx === activeSubs.length - 1
+        const mins = isLast
+          ? Math.max(5, dur - allocated)
+          : Math.max(5, Math.round((subQCount / Math.max(1, loaded.length)) * dur))
+        nextSecDurs[subName] = mins
+        allocated += mins
+      })
+      setSectionDurations(nextSecDurs)
+
+      const hfCount = Number(data.hfSyncedCount || 0)
+      toast.success(
+        hfCount > 0
+          ? `Fetched & loaded ${loaded.length} pure-text chapter questions (${hfCount} newly synced from Hugging Face — Zero AI)!`
+          : `Loaded ${loaded.length} pure-text chapter questions (Zero AI)!`
+      )
+      if (Array.isArray(data.shortfalls) && data.shortfalls.length > 0) {
+        const missingMsg = data.shortfalls
+          .map((sf: any) => `${sf.subject}: got ${sf.fulfilled}/${sf.requested}`)
+          .join(", ")
+        toast.info(`Partial chapter pool (${missingMsg}). You can select additional chapters or continue with ${loaded.length} questions.`)
+      }
+      setTimeout(() => {
+        document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      }, 80)
+    } catch (err: any) {
+      if (previousQuestionsBackup.length > 0) {
+        setGeneratedQuestions(previousQuestionsBackup)
+        setSelectedQuestionIds(previousSelectedBackup)
+      }
+      const message = err?.message || "Failed to fetch chapter questions"
+      setErrorMsg(message)
+      toast.error(message)
+    } finally {
+      setIsGenerating(false)
+      setGenerationStep(0)
+    }
+  }
+
+  // Generate Questions via API or Instant Question Bank
   const handleGenerate = async (overrides?: {
-    mode?: "manual" | "auto"
+    mode?: "manual" | "auto" | "bank"
     chapters?: string[]
     subjectDistOverride?: Record<string, SubjectConfig>
     customTitle?: string
@@ -2532,7 +3016,7 @@ export function EntranceExamStudio({
     const hasTopicsOrPdf = selectedTopics.length > 0 || Boolean(uploadedSyllabusText.trim())
 
     let effectiveChapters = overrides?.chapters ?? selectedChapters
-    if (effectiveMode === "auto" && !hasTopicsOrPdf) {
+    if ((effectiveMode === "auto" || (effectiveMode === "bank" && effectiveChapters.length === 0)) && !hasTopicsOrPdf) {
       const autoRes = resolveAutoChaptersForSubjects({
         exam: selectedExam,
         grade: selectedGrade,
@@ -2541,7 +3025,9 @@ export function EntranceExamStudio({
       })
       if (autoRes.selectedChapters.length > effectiveChapters.length) {
         effectiveChapters = autoRes.selectedChapters
-        setSelectedChapters(effectiveChapters)
+        if (effectiveMode === "auto") {
+          setSelectedChapters(effectiveChapters)
+        }
       }
     }
 
@@ -2555,7 +3041,7 @@ export function EntranceExamStudio({
     if (effectiveTotalQ > 200) {
       errors.push("This generator supports up to 200 questions per paper.")
     }
-    if (effectiveMode === "manual") {
+    if (effectiveMode === "manual" || effectiveMode === "bank") {
       for (const sub of selectedSubjects) {
         const subCfg = effectiveDist[sub] || { questions: 0, marksPerQuestion: 1, marks: 0 }
         const rows = subjectTypeDist[sub] || []
@@ -2580,7 +3066,7 @@ export function EntranceExamStudio({
     if (focusPYQ && selectedPyqYears.length === 0) {
       errors.push("Please select at least one PYQ year (or uncheck PYQ-Style Rigor).")
     }
-    if (effectiveMode !== "auto" && effectiveChapters.length === 0 && !hasTopicsOrPdf) {
+    if (effectiveMode === "manual" && effectiveChapters.length === 0 && !hasTopicsOrPdf) {
       errors.push("Please select at least one chapter, add custom topics, or upload a syllabus PDF.")
     }
 
@@ -2677,7 +3163,7 @@ export function EntranceExamStudio({
         subjects: selectedSubjects,
         subjectDist: effectiveDist,
         subjectTypeDist,
-        generationMode: effectiveMode,
+        generationMode: effectiveMode === "auto" ? "auto" : "manual",
         selectedChapters: effectiveChapters,
         hasTopicsOrPdf,
         class11Weightage,
@@ -2688,10 +3174,102 @@ export function EntranceExamStudio({
         resolveClassDistributionFn: resolveClassDistribution,
       })
 
-      const queue = batches.map((b) => ({ ...b }))
+      let queue = batches.map((b) => ({ ...b }))
       let allGenerated: GeneratedCompetitiveQuestion[] = []
-      const seenTexts = new Set<string>()
+      const batchDeduplicator = new QuestionDeduplicator()
       const batchErrors: string[] = []
+      let loadedFromBankCount = 0
+
+      if (effectiveMode === "bank") {
+        // Aggregate batches into Subject::Grade::Format slots for instant MongoDB Question Bank fetch
+        const slotMap = new Map<
+          string,
+          {
+            subject: string
+            grade: string
+            formatId: string
+            formatLabel: string
+            count: number
+            marks: number
+            negativeMark: number
+            chapters: string[]
+          }
+        >()
+        for (const b of batches) {
+          const key = `${b.subject}::${b.grade}::${b.formatId}`
+          const cur = slotMap.get(key)
+          if (cur) {
+            cur.count += b.count
+            cur.chapters = Array.from(new Set([...cur.chapters, ...b.chapters]))
+          } else {
+            slotMap.set(key, {
+              subject: b.subject,
+              grade: b.grade,
+              formatId: b.formatId,
+              formatLabel: b.formatLabel,
+              count: b.count,
+              marks: b.marks,
+              negativeMark: b.negativeMark,
+              chapters: [...b.chapters],
+            })
+          }
+        }
+
+        const bankEndpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
+        const bankRes = await fetch(bankEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action: "pick",
+            exam: selectedExam,
+            subjects: selectedSubjects,
+            difficulty,
+            pyqYears: focusPYQ ? selectedPyqYears : [],
+            bankFilterMode,
+            autoSyncHuggingFace,
+            slots: Array.from(slotMap.values()),
+            isEditSession: Boolean(editingExamId),
+            ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
+          }),
+        })
+        const bankData = await bankRes.json()
+        if (!bankRes.ok) {
+          throw new Error(bankData.error || `Question Bank error (${bankRes.status})`)
+        }
+
+        const bankQs: GeneratedCompetitiveQuestion[] = Array.isArray(bankData.questions) ? bankData.questions : []
+        for (const q of bankQs) {
+          if (allGenerated.length >= countToGenerate) break
+          const dedupItem = {
+            id: q.id || `bank_${allGenerated.length}`,
+            questionText: q.questionText || "",
+            options: q.options,
+            questionImage: q.questionImage,
+            codeSnippet: (q as any).codeSnippet,
+            learningObjective: (q as any).learningObjective,
+          }
+          if (dedupItem.questionText && !batchDeduplicator.check(dedupItem).isDuplicate) {
+            batchDeduplicator.add(dedupItem)
+            allGenerated.push(q)
+          }
+        }
+        loadedFromBankCount = allGenerated.length
+        if (allGenerated.length > 0) {
+          if (editingExamId) setHasRegeneratedQuestions(true)
+          showQuestions(allGenerated)
+        }
+
+        if (allGenerated.length === 0) {
+          throw new Error(
+            "No matching questions found in the Question Bank or Hugging Face for your selected chapters/years. Try selecting another year/chapter or switching to Auto Generate Test."
+          )
+        }
+
+        // Strict Zero-AI policy in PYQ & Question Bank mode: never call Gemini AI inside Bank tab
+        queue = []
+      }
+
       const CONCURRENCY = 6
 
       const runWorker = async () => {
@@ -2716,7 +3294,7 @@ export function EntranceExamStudio({
             try {
               const subjectExistingTexts = allGenerated
                 .filter((q) => q.subject === batch.subject)
-                .map((q) => (q.questionText || "").slice(0, 90))
+                .map((q) => (q.questionText || "").slice(0, 180))
                 .slice(-60)
 
               const received = await requestQuestionBatch({
@@ -2732,9 +3310,16 @@ export function EntranceExamStudio({
 
               const uniqueNew: GeneratedCompetitiveQuestion[] = []
               for (const q of received) {
-                const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                if (norm && !seenTexts.has(norm)) {
-                  seenTexts.add(norm)
+                const dedupItem = {
+                  id: q.id || `gen_${allGenerated.length}_${uniqueNew.length}`,
+                  questionText: q.questionText || "",
+                  options: q.options,
+                  questionImage: q.questionImage,
+                  codeSnippet: (q as any).codeSnippet,
+                  learningObjective: (q as any).learningObjective,
+                }
+                if (dedupItem.questionText && !batchDeduplicator.check(dedupItem).isDuplicate) {
+                  batchDeduplicator.add(dedupItem)
                   uniqueNew.push(q)
                 }
               }
@@ -2766,7 +3351,9 @@ export function EntranceExamStudio({
         { length: Math.min(CONCURRENCY, queue.length) },
         () => runWorker()
       )
-      await Promise.all(activeWorkers)
+      if (activeWorkers.length > 0) {
+        await Promise.all(activeWorkers)
+      }
 
       allGenerated = allGenerated.slice(0, countToGenerate)
 
@@ -2776,8 +3363,9 @@ export function EntranceExamStudio({
         )
       }
 
-      // Subject & format-aware fast parallel top-up (up to 2 rapid passes with dedup buffer)
-      for (let topUpPass = 0; topUpPass < 2 && allGenerated.length < countToGenerate; topUpPass++) {
+      // Subject & format-aware fast parallel top-up (never runs in PYQ & Question Bank mode — Zero AI)
+      const shouldRunAiTopUp = effectiveMode !== "bank"
+      for (let topUpPass = 0; topUpPass < 2 && shouldRunAiTopUp && allGenerated.length < countToGenerate; topUpPass++) {
         const slotTargets = new Map<
           string,
           { subject: string; grade: string; formatId: string; formatLabel: string; marks: number; negativeMark: number; chapters: string[]; target: number; actual: number }
@@ -2820,14 +3408,14 @@ export function EntranceExamStudio({
             .map((sub) => {
               const targetSubQ = Math.max(0, Number(effectiveDist[sub]?.questions) || 0)
               const actualSubQ = allGenerated.filter((q) => (q.subject || targetSubject) === sub).length
-              const fallbackBatch = batches.find((b) => b.subject === sub) || batches[0]
+              const fallbackBatch = batches.find((b) => b.subject === sub)
               return {
                 sub,
                 gap: targetSubQ - actualSubQ,
                 batch: fallbackBatch,
               }
             })
-            .filter((entry) => entry.gap > 0 && entry.batch)
+            .filter((entry): entry is { sub: CompetitiveSubject; gap: number; batch: NonNullable<typeof entry.batch> } => entry.gap > 0 && Boolean(entry.batch))
 
           if (subShortfalls.length > 0) {
             deficitQueue = subShortfalls.map((entry) => ({
@@ -2841,7 +3429,7 @@ export function EntranceExamStudio({
               target: entry.gap,
               actual: 0,
             }))
-          } else if (batches[0]) {
+          } else if (batches[0] && selectedSubjects.length === 1) {
             deficitQueue = [
               {
                 subject: batches[0].subject,
@@ -2883,17 +3471,25 @@ export function EntranceExamStudio({
                 negativeMark: slot.negativeMark,
                 existingQuestions: allGenerated
                   .filter((q) => q.subject === slot.subject)
-                  .map((q) => (q.questionText || "").slice(0, 90))
+                  .map((q) => (q.questionText || "").slice(0, 180))
                   .slice(-60),
+                batchIndex: topUpPass + 5,
                 isDeficitTopUp: true,
                 fastPartialReturn: true,
               })
               let addedForSlot = 0
               for (const q of received) {
                 if (allGenerated.length >= countToGenerate || addedForSlot >= slotShortfall) break
-                const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                if (norm && !seenTexts.has(norm)) {
-                  seenTexts.add(norm)
+                const dedupItem = {
+                  id: q.id || `topup_${allGenerated.length}_${addedForSlot}`,
+                  questionText: q.questionText || "",
+                  options: q.options,
+                  questionImage: q.questionImage,
+                  codeSnippet: (q as any).codeSnippet,
+                  learningObjective: (q as any).learningObjective,
+                }
+                if (dedupItem.questionText && !batchDeduplicator.check(dedupItem).isDuplicate) {
+                  batchDeduplicator.add(dedupItem)
                   allGenerated.push(q)
                   addedForSlot++
                 }
@@ -2918,7 +3514,16 @@ export function EntranceExamStudio({
       if (editingExamId) {
         refreshQuotaState()
       }
-      toast.success(`Generated ${allGenerated.length} questions across ${selectedSubjects.join(", ")}!`)
+      if (effectiveMode === "bank") {
+        const aiAdded = Math.max(0, allGenerated.length - loadedFromBankCount)
+        toast.success(
+          aiAdded > 0
+            ? `Loaded ${loadedFromBankCount} from Question Bank + ${aiAdded} via AI (${allGenerated.length} total)!`
+            : `Loaded ${allGenerated.length} questions instantly from Question Bank!`
+        )
+      } else {
+        toast.success(`Generated ${allGenerated.length} questions across ${selectedSubjects.join(", ")}!`)
+      }
     } catch (err: any) {
       if (previousQuestionsBackup.length > 0) {
         setGeneratedQuestions(previousQuestionsBackup)
@@ -2997,7 +3602,7 @@ export function EntranceExamStudio({
     }
   }, [autoConfirmModalOpen, totalQuestions, totalMarks, autoDurTouched, autoPassTouched])
 
-  const handleModeSwitch = (mode: "manual" | "auto") => {
+  const handleModeSwitch = (mode: "manual" | "auto" | "bank") => {
     setGenerationMode(mode)
     if (mode !== "auto") return
     openAutoGenerateConfirm()
@@ -3049,7 +3654,7 @@ export function EntranceExamStudio({
         subjects: selectedSubjects,
         subjectDist,
         subjectTypeDist,
-        generationMode,
+        generationMode: generationMode === "auto" ? "auto" : "manual",
         selectedChapters,
         hasTopicsOrPdf,
         class11Weightage,
@@ -3084,8 +3689,15 @@ export function EntranceExamStudio({
       }
 
       let currentQuestions = [...generatedQuestions]
-      const seenTexts = new Set(
-        currentQuestions.map((q) => (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean)
+      const missingDeduplicator = new QuestionDeduplicator(
+        currentQuestions.map((q, idx) => ({
+          id: q.id || `cur_${idx}`,
+          questionText: q.questionText || "",
+          options: q.options,
+          questionImage: q.questionImage,
+          codeSnippet: (q as any).codeSnippet,
+          learningObjective: (q as any).learningObjective,
+        }))
       )
       let addedCount = 0
 
@@ -3103,7 +3715,7 @@ export function EntranceExamStudio({
               difficultyCounts: computeDifficultyCounts(need <= 4 ? need + 1 : need, difficulty),
               existingQuestions: currentQuestions
                 .filter((q) => q.subject === batch.subject)
-                .map((q) => (q.questionText || "").slice(0, 90))
+                .map((q) => (q.questionText || "").slice(0, 180))
                 .slice(-60),
               isDeficitTopUp: true,
               fastPartialReturn: true,
@@ -3112,9 +3724,16 @@ export function EntranceExamStudio({
             const newlyAdded: GeneratedCompetitiveQuestion[] = []
             for (const q of received) {
               if (currentQuestions.length + newlyAdded.length >= targetTotalQuestions) break
-              const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-              if (norm && !seenTexts.has(norm)) {
-                seenTexts.add(norm)
+              const dedupItem = {
+                id: q.id || `miss_${currentQuestions.length}_${newlyAdded.length}`,
+                questionText: q.questionText || "",
+                options: q.options,
+                questionImage: q.questionImage,
+                codeSnippet: (q as any).codeSnippet,
+                learningObjective: (q as any).learningObjective,
+              }
+              if (dedupItem.questionText && !missingDeduplicator.check(dedupItem).isDuplicate) {
+                missingDeduplicator.add(dedupItem)
                 newlyAdded.push(q)
               }
             }
@@ -3411,6 +4030,7 @@ export function EntranceExamStudio({
               subjectDist,
               subjectTypeDist,
               generationMode,
+              bankFilterMode,
               class11Weightage,
               class12Weightage,
               questionCount,
@@ -3501,6 +4121,110 @@ export function EntranceExamStudio({
     )
   }
 
+  const renderInlineLoadedPaperPreview = (subtitle: string) => {
+    if (isGenerating || generatedQuestions.length === 0) return null
+    return (
+      <div
+        id="inline-loaded-paper"
+        className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+      >
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <h4 className="text-xs sm:text-sm font-bold text-[#324158]">
+              Question Paper Ready: {examTitle || activeShiftOption?.label} ({generatedQuestions.length} Questions)
+            </h4>
+            <p className="text-[11px] text-slate-500">{subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentStep(3)
+              window.scrollTo({ top: 0, behavior: "smooth" })
+            }}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs font-semibold cursor-pointer shrink-0"
+          >
+            <span>Use This Paper &amp; Continue</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3 max-h-[480px] overflow-y-auto">
+          {generatedQuestions.map((q, qIdx) => (
+            <div
+              key={q.id}
+              className="rounded-xl border border-slate-200/80 p-3.5 bg-slate-50/40 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded bg-[#26354B] text-white">
+                    Q{qIdx + 1}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#eaf0f8] text-[#324158]">
+                    {q.subject}
+                  </span>
+                  {q.chapter && (
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                      {q.chapter}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  +{q.marks} / -{q.negativeMark || 0}
+                </span>
+              </div>
+
+              <div className="text-xs text-slate-800">
+                <MathRenderer content={q.questionText} />
+              </div>
+
+              {q.questionImage && (
+                <div className="max-w-xs">
+                  <QuestionDiagram src={q.questionImage} alt={`Q${qIdx + 1} Diagram`} />
+                </div>
+              )}
+
+              {Array.isArray(q.options) && q.options.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                  {q.options.map((opt, oi) => {
+                    const isAns = Array.isArray(q.correctAnswer)
+                      ? q.correctAnswer.includes(opt)
+                      : q.correctAnswer === opt
+                    return (
+                      <div
+                        key={oi}
+                        className={`px-2.5 py-1.5 rounded-lg border space-y-1.5 ${
+                          isAns
+                            ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold"
+                            : "bg-white border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        <MathRenderer content={opt} />
+                        {q.optionImages?.[oi] && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={q.optionImages[oi]}
+                            alt={`Option ${oi + 1}`}
+                            loading="lazy"
+                            className="max-h-28 max-w-full rounded border border-slate-200 bg-white p-1 object-contain"
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">
+                  Numerical Answer:{" "}
+                  {Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : q.correctAnswer}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={`min-h-screen bg-[#F8FAFC] pt-6 sm:pt-8 ${currentStep === 3 && generatedQuestions.length > 0 ? "pb-28 sm:pb-32" : "pb-16"}`}>
       <div className="mx-auto max-w-[1400px] px-3 sm:px-8 lg:px-10">
@@ -3543,7 +4267,7 @@ export function EntranceExamStudio({
                 {!focusPYQ
                   ? "Concept Practice"
                   : selectedPyqYears.length === PYQ_YEAR_OPTIONS.length
-                    ? "10-Yr PYQ Bank"
+                    ? "1999–2026 PYQ Bank"
                     : selectedPyqYears.length > 0
                       ? `PYQ: ${selectedPyqYears.length} Yr${selectedPyqYears.length > 1 ? "s" : ""}`
                       : "Select PYQ Years"}
@@ -3893,14 +4617,14 @@ export function EntranceExamStudio({
                 </button>
               </div>
 
-              {/* ─── Top Mode Toggle Cards ─── */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* ─── Top Mode Toggle Cards (3 Modes: Manual AI, Auto AI, PYQ & Question Bank) ─── */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {(
                   [
                     {
                       id: "manual",
                       title: "Create with Questions",
-                      subtitle: "Pick chapters, types & marks manually.",
+                      subtitle: "Pick chapters, types & marks (AI).",
                       icon: <Edit3 className="w-3.5 h-3.5" />,
                       disabled: false,
                     },
@@ -3910,12 +4634,27 @@ export function EntranceExamStudio({
                       subtitle:
                         isGenerating && generationMode === "auto"
                           ? "Generating questions..."
-                          : "Auto-pick syllabus & generate exam.",
+                          : "Auto-pick syllabus & generate via AI.",
                       icon:
                         isGenerating && generationMode === "auto" ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <Sparkles className="w-3.5 h-3.5" />
+                        ),
+                      disabled: isGenerating,
+                    },
+                    {
+                      id: "bank",
+                      title: "PYQ & Question Bank",
+                      subtitle:
+                        isGenerating && generationMode === "bank"
+                          ? "Loading from Question Bank..."
+                          : "Instant pick from 1999–2026 PYQ & Chapter Bank.",
+                      icon:
+                        isGenerating && generationMode === "bank" ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <BookOpen className="w-3.5 h-3.5" />
                         ),
                       disabled: isGenerating,
                     },
@@ -3972,6 +4711,747 @@ export function EntranceExamStudio({
                 })}
               </div>
 
+              {generationMode === "bank" && (
+                <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-200/70">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBankSubMode("shift_paper")}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                          bankSubMode === "shift_paper"
+                            ? "bg-[#26354B] text-white shadow-2xs"
+                            : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        1. Full Question Paper (Year → Exam → Shift)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBankSubMode("chapter_wise")}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                          bankSubMode === "chapter_wise"
+                            ? "bg-[#26354B] text-white shadow-2xs"
+                            : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        2. Chapter-Wise Questions (Bank + Hugging Face)
+                      </button>
+                    </div>
+
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                      Zero AI · Real Questions Only
+                    </span>
+                  </div>
+
+                  {bankSubMode === "shift_paper" ? (
+                    <div className="space-y-4">
+                      {/* 1. Select Exam with live shift count badges */}
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                          1. Select Exam
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {EXAM_TARGETS.map((ex) => {
+                            const active = selectedExam === ex.id
+                            const cnt = bankAvailability.examShiftCounts[ex.id] || 0
+                            return (
+                              <button
+                                key={ex.id}
+                                type="button"
+                                disabled={isGenerating}
+                                onClick={() => handleExamChange(ex.id)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                                  active
+                                    ? "bg-[#26354B] text-white border-[#26354B] shadow-2xs"
+                                    : "bg-white text-slate-700 border-slate-200 hover:border-[#26354B]"
+                                }`}
+                              >
+                                <span>{ex.title}</span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                                    active
+                                      ? "bg-white/20 text-white"
+                                      : cnt > 0
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-slate-100 text-slate-500"
+                                  }`}
+                                >
+                                  {cnt} {cnt === 1 ? "paper" : "papers"}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 2. Select Year (All Years 2015–2026) — Auto-loads directly when 1 official paper exists */}
+                      <div className="space-y-1.5">
+                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                          2. Select PYQ Year (2015–2026)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {shiftYearChoices.map((yr) => {
+                            const active = selectedBankShiftYear === yr
+                            const yearPapers = bankAvailability.shiftOptions.filter(
+                              (s) => String(s.year) === yr
+                            )
+                            const papersInYr = yearPapers.length
+                            return (
+                              <button
+                                key={yr}
+                                type="button"
+                                disabled={isGenerating}
+                                onClick={() => {
+                                  setSelectedBankShiftYear(yr)
+                                  if (yearPapers.length === 1) {
+                                    void handleLoadShiftPaper(yearPapers[0])
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                                  active
+                                    ? "bg-[#26354B] text-white border-[#26354B] shadow-2xs"
+                                    : papersInYr > 0
+                                      ? "bg-white text-slate-700 border-slate-200 hover:border-[#26354B]"
+                                      : "bg-slate-50/80 text-slate-500 border-slate-200/80 hover:border-slate-300"
+                                }`}
+                              >
+                                <span>{yr}</span>
+                                <span
+                                  className={`px-1.5 rounded text-[10px] ${
+                                    active
+                                      ? "bg-white/20 text-white"
+                                      : papersInYr > 0
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-slate-200/70 text-slate-500"
+                                  }`}
+                                >
+                                  {papersInYr}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 3. Official Paper / Shift Cards ({selectedBankShiftYear}) */}
+                      {filteredShiftChoices.length > 0 ? (
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                            3. Official Paper / Shift ({selectedBankShiftYear}) — Exact Paper &amp; Exact Count
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {filteredShiftChoices.map((sh) => {
+                              const isActiveShift = activeShiftOption?.id === sh.id
+                              const isLoadedHere = loadedShiftId === sh.id && generatedQuestions.length > 0
+                              const displayCount = isLoadedHere
+                                ? generatedQuestions.length
+                                : Math.max(sh.cachedCount || 0, sh.approxQuestions || 0)
+                              return (
+                                <button
+                                  key={sh.id}
+                                  type="button"
+                                  disabled={isGenerating}
+                                  onClick={() => void handleLoadShiftPaper(sh)}
+                                  className={`text-left rounded-xl border p-3 transition-all cursor-pointer disabled:opacity-60 ${
+                                    isLoadedHere
+                                      ? "bg-[#26354B] text-white border-[#26354B] shadow-sm"
+                                      : isActiveShift
+                                        ? "bg-white border-[#26354B] ring-1 ring-[#26354B]"
+                                        : "bg-white border-slate-200 hover:border-[#26354B]"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold truncate">{sh.label}</span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                        isLoadedHere
+                                          ? "bg-white/20 text-white"
+                                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                      }`}
+                                    >
+                                      {displayCount} Q
+                                    </span>
+                                  </div>
+                                  <p
+                                    className={`text-[10px] mt-1 truncate ${
+                                      isLoadedHere ? "text-slate-200" : "text-slate-500"
+                                    }`}
+                                  >
+                                    {sh.source === "huggingface"
+                                      ? "Exact Official Paper · Text + Clean Figures (No Watermark)"
+                                      : "Official Paper Cached in Bank"}{" "}
+                                    · {sh.subjects.join(", ")}
+                                  </p>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ) : bankAvailability.loading ? (
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center gap-2.5 text-xs font-medium text-slate-600">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#26354B]" />
+                          <span>
+                            Checking available papers for{" "}
+                            {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}...
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 space-y-2.5">
+                          <p className="text-[11px] text-amber-900 leading-relaxed">
+                            No verified watermark-free full paper is available yet in open Hugging Face archives for{" "}
+                            <strong>
+                              {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}{" "}
+                              {selectedBankShiftYear}
+                            </strong>
+                            . Live full official papers (Zero Watermark, Zero AI) currently cover{" "}
+                            <strong>NEET (UG) 2025–2026 (180 Q each)</strong>,{" "}
+                            <strong>JEE (Main) 2015–2026</strong>, and{" "}
+                            <strong>JEE Advanced 2015–2026</strong>.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setBankSubMode("chapter_wise")}
+                              className="px-3 py-1.5 rounded-lg bg-[#26354B] hover:bg-[#1a2637] text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Switch to Chapter-Wise Questions (Zero AI)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setGenerationMode("auto")}
+                              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#26354B] border border-slate-300 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Use Auto Generate Test
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Loading state indicator when fetching paper */}
+                      {isGenerating && (
+                        <div className="rounded-xl border border-emerald-300 bg-white p-4 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                          <span>
+                            Fetching {activeShiftOption?.label || "Question Paper"} directly from Question Bank / Hugging Face (Zero AI)...
+                          </span>
+                        </div>
+                      )}
+
+                      {/* 4. Loaded Question Paper Appears Directly In Front of User */}
+                      {renderInlineLoadedPaperPreview(
+                        "Real PYQ paper loaded directly (Zero AI, Pure Text). Review questions below, then click Use This Paper & Continue."
+                      )}
+                    </div>
+                  ) : (
+                    /* Sub-Mode 2: Simple 3-Step Chapter-Wise Questions (From Hugging Face + Bank, Zero AI) */
+                    <div className="space-y-4">
+                      {/* STEP 1: Select Chapters for Each Subject */}
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                              1
+                            </span>
+                            <div>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Select Chapters for Each Subject
+                              </h4>
+                              <p className="text-[11px] text-slate-500">
+                                Pick specific chapters per subject (leave blank in a subject to pull across all chapters).
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                            {selectedChapters.length > 0
+                              ? `${selectedChapters.length} Chapter(s) Selected`
+                              : "All Chapters Mode"}
+                          </span>
+                        </div>
+
+                        {/* Subject Switcher Tabs */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {selectedSubjects.map((sub) => {
+                            const counts = subjectChapterCounts[sub] || { selected: 0, total: 0 }
+                            const isActive = activeSubjectTab === sub
+                            return (
+                              <button
+                                key={sub}
+                                type="button"
+                                onClick={() => {
+                                  setActiveSubjectTab(sub)
+                                  setSelectedSubject(sub)
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                                  isActive
+                                    ? "bg-[#26354B] text-white border-[#26354B] shadow-2xs"
+                                    : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#26354B]"
+                                }`}
+                              >
+                                <span>{sub}</span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                    isActive
+                                      ? "bg-white/20 text-white"
+                                      : counts.selected > 0
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-slate-200/80 text-slate-600"
+                                  }`}
+                                >
+                                  {counts.selected}/{counts.total}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+
+                        {/* Grade Chips + Chapter Search + Bulk Select */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {[
+                              { id: "all", label: `All (${currentSubjectChapters.length})` },
+                              { id: "11", label: `Class 11 (${class11Chapters.length})` },
+                              { id: "12", label: `Class 12 (${class12Chapters.length})` },
+                            ].map((cf) => (
+                              <button
+                                key={cf.id}
+                                type="button"
+                                onClick={() => setClassFilter(cf.id as any)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  classFilter === cf.id
+                                    ? "bg-blue-50 text-blue-900 border border-blue-200 font-bold"
+                                    : "bg-white border border-slate-200 text-slate-600 hover:border-slate-300"
+                                }`}
+                              >
+                                {cf.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1 sm:w-52">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="text"
+                                value={chapterSearch}
+                                onChange={(e) => setChapterSearch(e.target.value)}
+                                placeholder={`Search ${activeSubjectTab} chapters...`}
+                                className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                              />
+                              {chapterSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setChapterSearch("")}
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleSelectAllChapters}
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                            >
+                              Select All
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDeselectSubjectChapters}
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-500 hover:text-slate-700 cursor-pointer shrink-0"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Class 11 & Class 12 Clean Chapter Checkboxes */}
+                        <div className="space-y-2.5">
+                          {(classFilter === "all" || classFilter === "11") && filteredClass11Chapters.length > 0 && (
+                            <div className="rounded-xl border border-slate-200/80 overflow-hidden">
+                              <div className="px-3.5 py-2.5 bg-slate-50/80 flex items-center justify-between">
+                                <div className="flex items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedClasses((prev) => ({ ...prev, "11": !prev["11"] }))}
+                                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                                  >
+                                    <ChevronDown
+                                      className={`w-4 h-4 transition-transform ${
+                                        expandedClasses["11"] || chapterSearch.trim() ? "rotate-180" : ""
+                                      }`}
+                                    />
+                                  </button>
+                                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={
+                                        class11Chapters.length > 0 &&
+                                        class11Chapters.every((c) => selectedChapters.includes(c.name))
+                                      }
+                                      onChange={() => toggleAllClass("11")}
+                                      className="w-4 h-4 rounded text-[#26354B] border-slate-300 cursor-pointer"
+                                    />
+                                    <span className="font-bold text-slate-800 text-xs">
+                                      Class 11 ({filteredClass11Chapters.length} chapters)
+                                    </span>
+                                  </label>
+                                </div>
+                              </div>
+                              {(expandedClasses["11"] || Boolean(chapterSearch.trim())) && (
+                                <div className="px-3.5 py-2.5 bg-white border-t border-slate-100 max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                                  {filteredClass11Chapters.map((ch, idx) => {
+                                    const isChecked = selectedChapters.includes(ch.name)
+                                    const bankChCount = bankAvailability.byChapter[ch.name] || 0
+                                    return (
+                                      <label
+                                        key={ch.id || ch.name}
+                                        className={`flex items-center gap-2 text-xs p-2 rounded-lg cursor-pointer transition-colors ${
+                                          isChecked ? "bg-slate-100/90 text-slate-900 font-semibold" : "text-slate-700 hover:bg-slate-50"
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() => toggleChapter(ch.name)}
+                                          className="w-4 h-4 rounded text-[#26354B] border-slate-300 cursor-pointer shrink-0"
+                                        />
+                                        <span className="truncate">
+                                          <span className="text-slate-400 mr-1">{idx + 1}.</span>
+                                          {ch.name}
+                                        </span>
+                                        {bankChCount > 0 && (
+                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                                            {bankChCount} Q
+                                          </span>
+                                        )}
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {(classFilter === "all" || classFilter === "12") && filteredClass12Chapters.length > 0 && (
+                            <div className="rounded-xl border border-slate-200/80 overflow-hidden">
+                              <div className="px-3.5 py-2.5 bg-slate-50/80 flex items-center justify-between">
+                                <div className="flex items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedClasses((prev) => ({ ...prev, "12": !prev["12"] }))}
+                                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                                  >
+                                    <ChevronDown
+                                      className={`w-4 h-4 transition-transform ${
+                                        expandedClasses["12"] || chapterSearch.trim() ? "rotate-180" : ""
+                                      }`}
+                                    />
+                                  </button>
+                                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={
+                                        class12Chapters.length > 0 &&
+                                        class12Chapters.every((c) => selectedChapters.includes(c.name))
+                                      }
+                                      onChange={() => toggleAllClass("12")}
+                                      className="w-4 h-4 rounded text-[#26354B] border-slate-300 cursor-pointer"
+                                    />
+                                    <span className="font-bold text-slate-800 text-xs">
+                                      Class 12 ({filteredClass12Chapters.length} chapters)
+                                    </span>
+                                  </label>
+                                </div>
+                              </div>
+                              {(expandedClasses["12"] || Boolean(chapterSearch.trim())) && (
+                                <div className="px-3.5 py-2.5 bg-white border-t border-slate-100 max-h-56 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                                  {filteredClass12Chapters.map((ch, idx) => {
+                                    const isChecked = selectedChapters.includes(ch.name)
+                                    const bankChCount = bankAvailability.byChapter[ch.name] || 0
+                                    return (
+                                      <label
+                                        key={ch.id || ch.name}
+                                        className={`flex items-center gap-2 text-xs p-2 rounded-lg cursor-pointer transition-colors ${
+                                          isChecked ? "bg-slate-100/90 text-slate-900 font-semibold" : "text-slate-700 hover:bg-slate-50"
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() => toggleChapter(ch.name)}
+                                          className="w-4 h-4 rounded text-[#26354B] border-slate-300 cursor-pointer shrink-0"
+                                        />
+                                        <span className="truncate">
+                                          <span className="text-slate-400 mr-1">{idx + 1}.</span>
+                                          {ch.name}
+                                        </span>
+                                        {bankChCount > 0 && (
+                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                                            {bankChCount} Q
+                                          </span>
+                                        )}
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {filteredClass11Chapters.length === 0 && filteredClass12Chapters.length === 0 && (
+                            <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                              No chapters matched &ldquo;{chapterSearch}&rdquo; in {activeSubjectTab}.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* STEP 2: Questions Count & Marks per Subject */}
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                              2
+                            </span>
+                            <div>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Set How Many Questions per Subject
+                              </h4>
+                              <p className="text-[11px] text-slate-500">
+                                Enter the question count and marks per question for each subject.
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-800">
+                            Total: {totalQuestions} Q · {totalMarks} Marks
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200/80 overflow-hidden">
+                          <div className="hidden sm:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-700">
+                            <span className="col-span-5">Subject &amp; Chapters</span>
+                            <span className="col-span-3 text-center">Questions Count</span>
+                            <span className="col-span-2 text-center">Marks / Q</span>
+                            <span className="col-span-2 text-center">Total Marks</span>
+                          </div>
+                          <div className="divide-y divide-slate-100 bg-white">
+                            {selectedSubjects.map((sub) => {
+                              const subCfg = subjectDist[sub] || {
+                                questions: 0,
+                                marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
+                                marks: 0,
+                              }
+                              const counts = subjectChapterCounts[sub] || { selected: 0, total: 0 }
+                              const mpq =
+                                subCfg.marksPerQuestion > 0
+                                  ? subCfg.marksPerQuestion
+                                  : subCfg.questions > 0 && subCfg.marks > 0
+                                    ? Math.max(1, Math.round(subCfg.marks / subCfg.questions))
+                                    : currentExamMeta.defaultMarksPerQuestion || 4
+                              return (
+                                <div
+                                  key={sub}
+                                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 px-4 py-2.5 items-center"
+                                >
+                                  <div className="sm:col-span-5 flex flex-wrap items-center gap-2">
+                                    <span className="text-xs sm:text-sm font-bold text-slate-800">{sub}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveSubjectTab(sub)
+                                        setSelectedSubject(sub)
+                                      }}
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
+                                        counts.selected > 0
+                                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#26354B]"
+                                      }`}
+                                    >
+                                      {counts.selected > 0 ? `${counts.selected} chapter(s)` : "All chapters"}
+                                    </button>
+                                  </div>
+
+                                  <div className="sm:col-span-3 flex items-center justify-between sm:justify-center gap-2">
+                                    <span className="sm:hidden text-[11px] font-semibold text-slate-500">Questions:</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={200}
+                                      value={subCfg.questions}
+                                      onFocus={(e) => e.target.select()}
+                                      onChange={(e) => updateSubjectTotalQuestions(sub, e.target.value)}
+                                      aria-label={`${sub} questions count`}
+                                      className="w-24 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                                    />
+                                  </div>
+
+                                  <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-2">
+                                    <span className="sm:hidden text-[11px] font-semibold text-slate-500">Marks/Q:</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={100}
+                                      value={mpq}
+                                      onFocus={(e) => e.target.select()}
+                                      onChange={(e) => updateSubjectMarksPerQuestion(sub, e.target.value)}
+                                      aria-label={`${sub} marks per question`}
+                                      className="w-20 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                                    />
+                                  </div>
+
+                                  <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-2">
+                                    <span className="sm:hidden text-[11px] font-semibold text-slate-500">Total Marks:</span>
+                                    <span className="px-3 py-1 rounded-lg bg-slate-100 text-xs sm:text-sm font-bold text-slate-800">
+                                      {subCfg.marks}
+                                    </span>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Compact Difficulty, Negative Marking & Source Strip */}
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                { id: "all", label: "All (Hugging Face + Bank)" },
+                                { id: "pyq_only", label: "PYQs Only" },
+                                { id: "practice_only", label: "Practice Only" },
+                              ] as const
+                            ).map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setBankFilterMode(tab.id)}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  bankFilterMode === tab.id
+                                    ? "bg-[#26354B] text-white border-[#26354B]"
+                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-semibold text-slate-600">Difficulty:</span>
+                              <select
+                                value={difficulty}
+                                onChange={(e) => setDifficulty(e.target.value as any)}
+                                className="h-8 pl-2.5 pr-6 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 cursor-pointer"
+                              >
+                                <option value="balanced">Balanced</option>
+                                <option value="easy">Easy</option>
+                                <option value="medium">Medium</option>
+                                <option value="hard">Hard</option>
+                              </select>
+                            </div>
+
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={negativeMarkingEnabled}
+                                onChange={(e) => handleToggleNegativeMarking(e.target.checked)}
+                                className="w-3.5 h-3.5 rounded text-[#26354B] cursor-pointer"
+                              />
+                              <span>Negative</span>
+                            </label>
+                            {negativeMarkingEnabled && (
+                              <select
+                                value={[0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) ? negativeMarkPenalty : 1}
+                                onChange={(e) => handleNegativePenaltyChange(parseFloat(e.target.value))}
+                                className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 cursor-pointer"
+                              >
+                                <option value={0.25}>-0.25</option>
+                                <option value={0.33}>-0.33</option>
+                                <option value={0.5}>-0.50</option>
+                                <option value={1}>-1.00</option>
+                                <option value={2}>-2.00</option>
+                              </select>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* STEP 3: Fetch & Load Pure-Text Questions from Hugging Face */}
+                      <div className="rounded-xl border border-emerald-200/90 bg-white p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                              3
+                            </span>
+                            <div className="min-w-0">
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Fetch Questions Live from Hugging Face (Zero AI · Pure Text)
+                              </h4>
+                              <p className="text-[11px] text-slate-600 mt-0.5 truncate">
+                                {selectedSubjects
+                                  .filter((s) => (subjectDist[s]?.questions || 0) > 0)
+                                  .map((s) => {
+                                    const cnt = subjectChapterCounts[s]?.selected || 0
+                                    return `${s}: ${subjectDist[s]?.questions || 0} Q (${cnt > 0 ? `${cnt} ch` : "All ch"})`
+                                  })
+                                  .join(" • ") || "Enter question counts above"}
+                              </p>
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none mt-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={autoSyncHuggingFace}
+                                  onChange={(e) => setAutoSyncHuggingFace(e.target.checked)}
+                                  className="w-3.5 h-3.5 rounded text-[#26354B] cursor-pointer"
+                                />
+                                <span>Auto-fetch selected chapters from Hugging Face</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isGenerating || totalQuestions <= 0 || totalQuestions > 200}
+                            onClick={() => void handleLoadChapterWiseQuestions()}
+                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs font-semibold shadow-xs transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                          >
+                            {isGenerating ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
+                                <span>Fetching from Hugging Face...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Zap className="w-4 h-4 text-emerald-300" />
+                                <span>
+                                  {generatedQuestions.length > 0
+                                    ? `Reload Chapter Questions (${totalQuestions} Q)`
+                                    : `Load Chapter Questions (${totalQuestions} Q)`}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {isGenerating && (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
+                            <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                            <span>
+                              Pulling pure Text + LaTeX questions for your selected chapters directly from Question Bank &amp; Hugging Face (Zero AI)...
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {renderInlineLoadedPaperPreview(
+                        "Pure Text + LaTeX chapter questions loaded directly from Hugging Face & Bank (Zero AI, No Watermarks)."
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {generationMode === "auto" && (
                 <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
@@ -4026,8 +5506,10 @@ export function EntranceExamStudio({
                 </div>
               )}
 
-              {/* ─── CARD 1: SUBJECT-WISE CONFIGURATION + CLASS-WISE WEIGHTAGE ─── */}
-              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
+              {generationMode !== "bank" && (
+                <>
+                  {/* ─── CARD 1: SUBJECT-WISE CONFIGURATION + CLASS-WISE WEIGHTAGE ─── */}
+                  <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
                   <div className="flex items-start gap-3">
                     <span className="w-7 h-7 rounded-full bg-[#26354B] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
@@ -4573,7 +6055,7 @@ export function EntranceExamStudio({
                         {!focusPYQ
                           ? "PYQ Filter Off"
                           : selectedPyqYears.length === PYQ_YEAR_OPTIONS.length
-                            ? "All 10 Years (2016–2025)"
+                            ? "All 28 Years (1999–2026)"
                             : selectedPyqYears.length > 0
                               ? `${selectedPyqYears.length} Selected`
                               : "0 Selected"}
@@ -4589,7 +6071,17 @@ export function EntranceExamStudio({
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
                       >
-                        All 10 Yrs
+                        All (1999–2026)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFocusPYQ(true)
+                          setSelectedPyqYears([...PYQ_YEAR_OPTIONS.slice(0, 10)])
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
+                      >
+                        Last 10 Yrs
                       </button>
                       <button
                         type="button"
@@ -4621,7 +6113,7 @@ export function EntranceExamStudio({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="max-h-36 overflow-y-auto pr-1 flex flex-wrap gap-1.5">
                     {PYQ_YEAR_OPTIONS.map((yr) => {
                       const isSelected = focusPYQ && selectedPyqYears.includes(yr)
                       return (
@@ -4688,12 +6180,12 @@ export function EntranceExamStudio({
 
                   <span
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border ${
-                      selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText) || generationMode === "auto"
+                      selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText) || generationMode !== "manual"
                         ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
                         : "bg-amber-50 border-amber-200 text-amber-800"
                     }`}
                   >
-                    {(selectedChapters.length > 0 || generationMode === "auto") && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    {(selectedChapters.length > 0 || generationMode !== "manual") && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                     <span>
                       {selectedChapters.length > 0
                         ? `Selected: ${selectedChapters.length} ${selectedChapters.length === 1 ? "Chapter" : "Chapters"}`
@@ -5083,6 +6575,8 @@ export function EntranceExamStudio({
                     ))}
                   </div>
                 </div>
+              )}
+                </>
               )}
             </div>
           )}
@@ -6694,7 +8188,13 @@ export function EntranceExamStudio({
                   type="button"
                         onClick={() => {
                           if (window.confirm("Are you sure you want to re-create questions? This will replace your current questions.")) {
-                            handleGenerate()
+                            if (generationMode === "bank" && bankSubMode === "shift_paper") {
+                              void handleLoadShiftPaper()
+                            } else if (generationMode === "bank") {
+                              void handleLoadChapterWiseQuestions()
+                            } else {
+                              handleGenerate()
+                            }
                           }
                         }}
                         disabled={isGenerating || !isStep2Valid}
@@ -6710,17 +8210,32 @@ export function EntranceExamStudio({
                         if (generatedQuestions.length > 0) {
                           setCurrentStep(3)
                           window.scrollTo({ top: 0, behavior: "smooth" })
+                        } else if (generationMode === "bank" && bankSubMode === "shift_paper") {
+                          void handleLoadShiftPaper()
+                        } else if (generationMode === "bank") {
+                          void handleLoadChapterWiseQuestions()
                         } else if (generationMode === "auto") {
                           openAutoGenerateConfirm()
                         } else {
                           handleGenerate()
                         }
                       }}
-                      disabled={isGenerating || (generatedQuestions.length === 0 && !isStep2Valid)}
+                      disabled={
+                        isGenerating ||
+                        (generatedQuestions.length === 0 &&
+                          (generationMode === "bank" && bankSubMode === "shift_paper"
+                            ? !activeShiftOption
+                            : !isStep2Valid))
+                      }
                       title={
-                        generatedQuestions.length === 0 && !isStep2Valid
-                          ? validationErrors[0] || "Please resolve configuration alignment issues before proceeding"
-                          : "Proceed to next step"
+                        generatedQuestions.length === 0 &&
+                        generationMode === "bank" &&
+                        bankSubMode === "shift_paper" &&
+                        !activeShiftOption
+                          ? "Select an available Year & Shift/Paper above"
+                          : generatedQuestions.length === 0 && !isStep2Valid
+                            ? validationErrors[0] || "Please resolve configuration alignment issues before proceeding"
+                            : "Proceed to next step"
                       }
                       className="px-6 py-2.5 rounded-xl bg-[#324158] hover:bg-[#253244] text-white font-semibold text-xs sm:text-sm flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.99]"
                 >
@@ -6728,9 +8243,11 @@ export function EntranceExamStudio({
                     <>
                           <Loader2 className="w-4 h-4 animate-spin text-white" />
                       <span>
-                        {generationStep === 1
-                          ? "Analyzing PYQs..."
-                          : generationStep === 2
+                        {generationMode === "bank"
+                          ? "Loading Questions (Zero AI)..."
+                          : generationStep === 1
+                            ? "Analyzing PYQs..."
+                            : generationStep === 2
                               ? "Generating Questions..."
                               : "Validating Questions..."}
                       </span>
@@ -6745,6 +8262,10 @@ export function EntranceExamStudio({
                               ? `Next: View Questions (${generatedQuestions.length})`
                               : generationMode === "auto"
                               ? `Auto Generate Test (${totalQuestions} Q)`
+                              : generationMode === "bank" && bankSubMode === "shift_paper"
+                              ? "Load Shift Paper (No AI)"
+                              : generationMode === "bank"
+                              ? `Load Chapter Questions (${totalQuestions} Q)`
                               : "Next Step"}
                           </span>
                           <ArrowRight className="w-4 h-4" />

@@ -147,7 +147,7 @@ export interface GeminiCallPayload {
   systemInstruction?: { role?: string; parts: Array<{ text: string }> }
   contents: Array<{
     role?: string
-    parts: Array<{ text: string }>
+    parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>
   }>
   generationConfig?: {
     temperature?: number

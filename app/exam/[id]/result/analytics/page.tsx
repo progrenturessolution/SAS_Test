@@ -746,12 +746,16 @@ function AnalyticsResultInner({ params }: { params: Promise<{ id: string }> }) {
 
   const renderPrintableMath = (value: string) => {
     const normalized = normalizeMathContent(value)
-    return normalized.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g).map(part => {
+    return normalized.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$|!\[[^\]]*\]\([^)\s]+\))/g).map(part => {
       if (part.startsWith("$$") && part.endsWith("$$")) {
         return `<div class="formula display-formula">${katex.renderToString(part.slice(2, -2).trim(), { displayMode: true, throwOnError: false, strict: "ignore", trust: true })}</div>`
       }
       if (part.startsWith("$") && part.endsWith("$")) {
         return `<span class="formula">${katex.renderToString(part.slice(1, -1).trim(), { displayMode: false, throwOnError: false, strict: "ignore", trust: true })}</span>`
+      }
+      const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/)
+      if (imgMatch && (imgMatch[2].startsWith("/api/question-bank/hf-figure?") || imgMatch[2].startsWith("https://huggingface.co/") || imgMatch[2].startsWith("data:image/"))) {
+        return `<img class="question-image" style="max-height:140px;display:inline-block;margin:4px 6px;vertical-align:middle;" src="${escapeHtml(imgMatch[2])}" alt="${escapeHtml(imgMatch[1] || "Figure")}" />`
       }
       return `<span class="text-content">${escapeHtml(part)}</span>`
     }).join("")

@@ -110,6 +110,9 @@ export interface IExam extends Document {
       pattern: string
       focusPYQ: boolean
       pyqYears?: string[]
+      generationMode?: "manual" | "auto" | "bank" | string
+      bankFilterMode?: "all" | "pyq_only" | "practice_only"
+      subjectTypeDist?: Record<string, unknown[]>
       timingMode?: ExamTimingMode
       timingGroups?: TimingGroupConfig[]
       sectionDurations?: Record<string, number>

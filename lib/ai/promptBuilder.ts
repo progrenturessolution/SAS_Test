@@ -13,8 +13,10 @@ export interface PromptBuildInput {
   subject: string
   grade?: string
   chapters: string[]
+  focusSubtopics?: string[]
   topics?: string[]
   syllabusSummary?: string
+  batchFocusHint?: string
   format: CanonicalFormat
   fibMode?: "blanks" | "mcq"
   codeLanguage?: string
@@ -352,14 +354,24 @@ export function buildQuestionGenerationPrompt(input: PromptBuildInput): BuiltPro
       ? input.chapters.map((c, i) => `${i + 1}. ${c}`).join("\n")
       : `General curriculum for ${input.subject}`
 
+  const resolvedSubtopicList =
+    input.focusSubtopics && input.focusSubtopics.length > 0
+      ? input.focusSubtopics.join(", ")
+      : ""
   const topicsText =
-    input.topics && input.topics.length > 0 ? input.topics.join(", ") : "Cover diverse subtopics across the listed chapters"
+    input.topics && input.topics.length > 0
+      ? input.topics.join(", ")
+      : resolvedSubtopicList || "Cover diverse subtopics across the listed chapters"
+
+  const otherCoreSubjects = ["Physics", "Chemistry", "Mathematics", "Biology"]
+    .filter((s) => s.toLowerCase() !== input.subject.trim().toLowerCase())
+    .join(", ")
 
   const existingSection =
     input.existingQuestionStems && input.existingQuestionStems.length > 0
       ? `\nDO NOT DUPLICATE OR MERELY REWORD / SWAP NUMBERS OF THESE EXISTING QUESTIONS:\n${input.existingQuestionStems
         .slice(-30)
-        .map((s, i) => `${i + 1}. ${s.slice(0, 80)}`)
+        .map((s, i) => `${i + 1}. ${s.slice(0, 160)}`)
         .join("\n")}\n`
       : ""
 
@@ -391,6 +403,8 @@ Total MUST equal EXACTLY ${input.count} questions.`
     "STRICT SYLLABUS BOUNDARY — Generate ONLY from these authorized chapters/topics:",
     chaptersText,
     `Target subtopics: ${topicsText}`,
+    input.batchFocusHint ? `Batch Angle & Diversity Lens: ${input.batchFocusHint}` : "",
+    `FORBIDDEN BOUNDARY: Generate STRICTLY ${input.subject} questions ONLY from the listed chapter(s) above. Do NOT generate any question from ${otherCoreSubjects || "other subjects"} or from unselected chapters. Set "subject": "${input.subject}" and "chapter" to an exact chapter name from the list above on EVERY item.`,
     langFocusLine,
     syllabusSection,
     input.customInstructions ? `Additional Educator Instructions: ${input.customInstructions}` : "",

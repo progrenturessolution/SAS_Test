@@ -59,6 +59,7 @@ export interface CanonicalQuestion {
   marks: number
   negativeMark: number
   options?: string[]
+  optionImages?: string[]
   correctAnswer: string | string[]
   assertionText?: string
   reasonText?: string
@@ -446,6 +447,10 @@ export function normalizeStoredQuestion(raw: any, fallbackIndex = 0): CanonicalQ
     questionImage: typeof raw?.questionImage === "string" && raw.questionImage.trim()
       ? raw.questionImage.trim()
       : undefined,
+    optionImages:
+      Array.isArray(raw?.optionImages) && raw.optionImages.some((u: unknown) => typeof u === "string" && u.trim())
+        ? raw.optionImages.map((u: unknown) => (typeof u === "string" ? u.trim() : ""))
+        : undefined,
     learningObjective: raw?.learningObjective ? String(raw.learningObjective).trim() : undefined,
     pyqReference: raw?.pyqReference ? String(raw.pyqReference).trim() : undefined,
     conceptTags: Array.isArray(raw?.conceptTags) ? raw.conceptTags.map((t: unknown) => String(t)) : undefined,
@@ -613,6 +618,9 @@ export function toExamQuestionPayload(q: CanonicalQuestion): Record<string, unkn
   if (q.topic) payload.topic = q.topic
   if (q.classLevel) payload.classLevel = q.classLevel
   if (q.questionImage) payload.questionImage = q.questionImage
+  if (Array.isArray(q.optionImages) && q.optionImages.some(Boolean)) {
+    payload.optionImages = q.optionImages
+  }
   if (q.codeSnippet) payload.codeSnippet = q.codeSnippet
   if (q.codeLanguage) payload.codeLanguage = q.codeLanguage
   if (q.learningObjective) payload.learningObjective = q.learningObjective

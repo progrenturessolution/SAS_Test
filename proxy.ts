@@ -76,10 +76,12 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next({ request: { headers: requestHeaders } })
   }
 
-  // Differentiate super admin routes (/admin/institutes, /admin/overview)
+  // Differentiate super admin routes (/admin/institutes, /admin/overview, /admin/question-bank)
   // from regular organization dashboard routes (/admin, /admin/exams, /admin/students, etc.)
   const isSuperAdminPath =
-    pathname.startsWith("/admin/institutes") || pathname.startsWith("/admin/overview")
+    pathname.startsWith("/admin/institutes") ||
+    pathname.startsWith("/admin/overview") ||
+    pathname.startsWith("/admin/question-bank")
   const defaultLoginPath = isSuperAdminPath ? "/admin/login" : "/institute/login"
 
   const token = req.cookies.get(COOKIE_NAME)?.value

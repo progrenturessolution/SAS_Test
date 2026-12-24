@@ -24,6 +24,7 @@ export interface GeneratedCompetitiveQuestion {
   marks: number
   negativeMark: number
   options?: string[]
+  optionImages?: string[]
   correctAnswer: string | string[]
   blanks?: Array<{ id?: number; label?: string; answer: string; alsoAccept?: string[] }>
   modelAnswer?: string
@@ -809,8 +810,16 @@ export function PrintableExamPaper({
                               {isCorrect ? "✓" : letter}
                             </span>
 
-                            <div className="flex-1 leading-snug pt-0.5">
+                            <div className="flex-1 leading-snug pt-0.5 space-y-1">
                               <MathRenderer content={opt} />
+                              {q.optionImages?.[oi] && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={q.optionImages[oi]}
+                                  alt={`Option ${letter}`}
+                                  className="max-h-24 max-w-full rounded border border-slate-200 bg-white p-0.5 object-contain"
+                                />
+                              )}
                             </div>
 
                             {isCorrect && (

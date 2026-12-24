@@ -139,7 +139,14 @@ export function useAntiScreenshot({
     const handleFocusReturn = () => {
       if (focusReturnTimerRef.current) clearTimeout(focusReturnTimerRef.current)
       focusReturnTimerRef.current = setTimeout(() => {
-        if (!document.hidden && document.hasFocus() && shieldReasonRef.current === "focus-loss") {
+        const isCompact =
+          typeof window !== "undefined" &&
+          (window.innerWidth < 768 || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ""))
+        if (
+          !document.hidden &&
+          (document.hasFocus() || isCompact) &&
+          shieldReasonRef.current === "focus-loss"
+        ) {
           setShieldReason(null)
         }
       }, 250)

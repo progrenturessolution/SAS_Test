@@ -151,6 +151,56 @@ export const MathRenderer = memo(function MathRenderer({ content, className = ""
   )
 })
 
+function isAllowedInlineImageUrl(url: string): boolean {
+  const trimmed = url.trim()
+  if (trimmed.startsWith("/api/question-bank/hf-figure?")) return true
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) return true
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "huggingface.co" ||
+        parsed.hostname === "datasets-server.huggingface.co" ||
+        parsed.hostname.endsWith(".huggingface.co"))
+    )
+  } catch {
+    return false
+  }
+}
+
+function renderProseSegmentWithImages(prose: string, keyPrefix: string): React.ReactNode {
+  const imgRegex = /(!\[[^\]]*\]\([^)\s]+\))/g
+  if (!/!\[[^\]]*\]\([^)\s]+\)/.test(prose)) {
+    return (
+      <span key={keyPrefix} className="whitespace-pre-wrap">
+        {prose}
+      </span>
+    )
+  }
+
+  const segments = prose.split(imgRegex)
+  return (
+    <span key={keyPrefix} className="whitespace-pre-wrap">
+      {segments.map((seg, idx) => {
+        const m = seg.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/)
+        if (m && isAllowedInlineImageUrl(m[2])) {
+          return (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`${keyPrefix}-img-${idx}`}
+              src={m[2]}
+              alt={m[1] || "Diagram"}
+              loading="lazy"
+              className="my-2 inline-block max-h-56 max-w-full rounded-lg border border-slate-200/80 bg-white p-1.5 object-contain align-middle shadow-2xs"
+            />
+          )
+        }
+        return seg ? <React.Fragment key={`${keyPrefix}-seg-${idx}`}>{seg}</React.Fragment> : null
+      })}
+    </span>
+  )
+}
+
 function renderTextWithOptionalTable(text: string, keyPrefix: number): React.ReactNode {
   const lines = text.split("\n")
   const hasTable = lines.some(
@@ -162,11 +212,7 @@ function renderTextWithOptionalTable(text: string, keyPrefix: number): React.Rea
   )
 
   if (!hasTable) {
-    return (
-      <span key={keyPrefix} className="whitespace-pre-wrap">
-        {text}
-      </span>
-    )
+    return renderProseSegmentWithImages(text, `${keyPrefix}-plain`)
   }
 
   const blocks: React.ReactNode[] = []
@@ -234,9 +280,10 @@ function renderTextWithOptionalTable(text: string, keyPrefix: number): React.Rea
       }
       if (proseLines.length > 0) {
         blocks.push(
-          <span key={`${keyPrefix}-txt-${i}`} className="whitespace-pre-wrap">
-            {proseLines.join("\n") + (i < lines.length ? "\n" : "")}
-          </span>
+          renderProseSegmentWithImages(
+            proseLines.join("\n") + (i < lines.length ? "\n" : ""),
+            `${keyPrefix}-txt-${i}`
+          )
         )
       }
     }

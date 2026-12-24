@@ -8,6 +8,176 @@ export interface AcademicValidationIssue {
 
 const CORRUPT_CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/
 
+export type CoreScienceSubject = "Physics" | "Chemistry" | "Mathematics" | "Biology"
+
+export function normalizeScienceSubject(raw?: string): CoreScienceSubject | null {
+  const s = String(raw || "").trim().toLowerCase()
+  if (!s) return null
+  if (s === "physics" || s.includes("physics")) return "Physics"
+  if (s === "chemistry" || s.includes("chem")) return "Chemistry"
+  if (s === "mathematics" || s === "maths" || s === "math" || s.includes("mathematics")) return "Mathematics"
+  if (s === "biology" || s.includes("biology") || s.includes("botany") || s.includes("zoology")) return "Biology"
+  return null
+}
+
+// Strictly exclusive markers per subject (deliberately excludes shared cross-subject concepts
+// such as Thermodynamics, Bohr atom, Vectors, Calculus in Physics, or Biomolecules in Chemistry).
+const EXCLUSIVE_SUBJECT_PATTERNS: Record<CoreScienceSubject, RegExp[]> = {
+  Biology: [
+    /\bmitochondri(?:a|on)\b/i,
+    /\bchloroplast\b/i,
+    /\bphotosynthesis\b/i,
+    /\bchlorophyll\b/i,
+    /\bstomata\b/i,
+    /\btranspiration\b/i,
+    /\bxylem\b/i,
+    /\bphloem\b/i,
+    /\bbryophyte/i,
+    /\bpteridophyte/i,
+    /\bgymnosperm/i,
+    /\bangiosperm/i,
+    /\bbinomial nomenclature\b/i,
+    /\barthropoda\b/i,
+    /\bmollusca\b/i,
+    /\bchordata\b/i,
+    /\bechinodermata\b/i,
+    /\bnephron\b/i,
+    /\bglomerulus\b/i,
+    /\balveoli\b/i,
+    /\b(?:haemoglobin|hemoglobin)\b/i,
+    /\bsinoatrial\b/i,
+    /\bspermatogenesis\b/i,
+    /\boogenesis\b/i,
+    /\bovulation\b/i,
+    /\bmenstrual\b/i,
+    /\bplacenta\b/i,
+    /\btrophoblast\b/i,
+    /\b(?:meiosis|mitosis)\b/i,
+    /\b(?:prophase|metaphase|anaphase|telophase)\b/i,
+    /\b(?:mendel|monohybrid|dihybrid|pedigree)\b/i,
+    /\b(?:homozygous|heterozygous|allele)\b/i,
+    /\blac\s*operon\b/i,
+    /\b(?:mrna|trna|rrna|codon|anticodon)\b/i,
+    /\bdna\s+replication\b/i,
+    /\brestriction\s+endonuclease\b/i,
+    /\bpbr322\b/i,
+    /\becological\s+pyramid\b/i,
+    /\btrophic\s+level\b/i,
+    /\bbiodiversity\b/i,
+    /\b(?:insulin|glucagon|pituitary|thyroid)\b/i,
+    /\b(?:synapse|neurotransmitter|reflex\s+arc|cerebellum|medulla\s+oblongata)\b/i,
+    /\b(?:plasmodium|typhoid|amoebiasis|filariasis)\b/i,
+    /\b(?:mycorrhiza|viroid|archaebacteria)\b/i,
+  ],
+  Mathematics: [
+    /\bintegrating\s+factor\b/i,
+    /\bhomogeneous\s+differential\s+equation\b/i,
+    /\b(?:argand\s+plane|de\s+moivre|cube\s+root\s+of\s+unity)\b/i,
+    /\bbinomial\s+theorem\b/i,
+    /\barithmetic\s+progression\b/i,
+    /\bgeometric\s+progression\b/i,
+    /\bharmonic\s+progression\b/i,
+    /\b(?:cofactor|adjoint\s+of\s+(?:a\s+)?matrix|inverse\s+of\s+(?:a\s+)?matrix|cramer'?s\s+rule)\b/i,
+    /\bskew[\s-]symmetric\s+matrix\b/i,
+    /\bskew\s+lines\b/i,
+    /\bshortest\s+distance\s+between\s+(?:two\s+)?lines\b/i,
+    /\b(?:direction\s+cosines|direction\s+ratios)\b/i,
+    /\b(?:scalar\s+triple\s+product|vector\s+triple\s+product)\b/i,
+    /\b(?:directrix|latus\s+rectum|conic\s+section|chord\s+of\s+contact)\b/i,
+    /\b(?:rolle'?s\s+theorem|lagrange'?s\s+mean\s+value)\b/i,
+    /\b(?:indefinite\s+integral|definite\s+integral|area\s+bounded\s+by)\b/i,
+    /\bbayes'?\s+theorem\b/i,
+    /\bconditional\s+probability\b/i,
+    /\bbernoulli\s+trials\b/i,
+    /\b(?:injective|surjective|bijective|equivalence\s+relation)\b/i,
+    /\bprincipal\s+value\s+branch\b/i,
+    /\blinear\s+programming\b/i,
+  ],
+  Physics: [
+    /\b(?:kirchhoff'?s|wheatstone\s+bridge|meter\s+bridge|potentiometer)\b/i,
+    /\b(?:biot[\s-]savart|ampere'?s\s+circuital|lorentz\s+force)\b/i,
+    /\b(?:moving\s+coil\s+galvanometer|cyclotron|toroid)\b/i,
+    /\bfaraday'?s\s+law\s+of\s+electromagnetic\s+induction\b/i,
+    /\b(?:self[\s-]inductance|mutual\s+inductance|eddy\s+current|wattless\s+current)\b/i,
+    /\b(?:lcr\s+series\s+circuit|power\s+factor|displacement\s+current)\b/i,
+    /\b(?:snell'?s\s+law|total\s+internal\s+reflection|lens\s+maker'?s\s+formula)\b/i,
+    /\b(?:concave\s+mirror|convex\s+mirror|concave\s+lens|convex\s+lens)\b/i,
+    /\b(?:young'?s\s+double[\s-]slit|fringe\s+width|diffraction\s+grating|brewster'?s\s+law|malus'?\s+law)\b/i,
+    /\b(?:photoelectric\s+work\s+function|stopping\s+potential|davisson[\s-]germer)\b/i,
+    /\b(?:p[\s-]n\s+junction|depletion\s+layer|zener\s+diode|logic\s+gate|nand\s+gate|nor\s+gate)\b/i,
+    /\b(?:projectile\s+motion|coefficient\s+of\s+friction|banking\s+of\s+roads)\b/i,
+    /\b(?:moment\s+of\s+inertia|parallel\s+axes\s+theorem|radius\s+of\s+gyration)\b/i,
+    /\b(?:kepler'?s\s+law|geostationary\s+satellite|escape\s+velocity)\b/i,
+    /\b(?:young'?s\s+modulus|poisson'?s\s+ratio|bernoulli'?s\s+theorem|stokes'?\s+law)\b/i,
+    /\b(?:carnot\s+engine|doppler\s+effect|simple\s+harmonic\s+motion|vernier\s+calliper|screw\s+gauge)\b/i,
+  ],
+  Chemistry: [
+    /\biupac\s+name\b/i,
+    /\b(?:vsepr|molecular\s+orbital\s+theory|crystal\s+field\s+splitting|spectrochemical\s+series)\b/i,
+    /\b(?:hyperconjugation|electromeric\s+effect)\b/i,
+    /\b(?:sn1|sn2|e1|e2)\s+(?:reaction|mechanism|elimination|substitution)\b/i,
+    /\b(?:markovnikov|anti[\s-]markovnikov|aldol\s+condensation|cannizzaro|reimer[\s-]tiemann)\b/i,
+    /\b(?:kolbe'?s\s+reaction|williamson\s+synthesis|friedel[\s-]crafts|sandmeyer)\b/i,
+    /\b(?:hoffmann\s+bromamide|gabriel\s+phthalimide|carbylamine|wurtz\s+reaction|ozonolysis)\b/i,
+    /\b(?:lucas\s+reagent|tollens'?\s+reagent|fehling'?s\s+solution|iodoform\s+test|grignard\s+reagent)\b/i,
+    /\b(?:haloalkane|haloarene|diazonium\s+salt|saponification)\b/i,
+    /\b(?:raoult'?s\s+law|henry'?s\s+law|van'?t\s+hoff\s+factor|nernst\s+equation|kohlrausch'?s\s+law)\b/i,
+    /\b(?:hardy[\s-]schulze|freundlich\s+adsorption|lanthanoid\s+contraction)\b/i,
+  ],
+}
+
+export function detectExclusiveSubjectConflict(
+  text: string,
+  expectedSubject?: string
+): { conflictingSubject: CoreScienceSubject; matchedTerms: string[] } | null {
+  const normTarget = normalizeScienceSubject(expectedSubject)
+  if (!normTarget) return null
+  const inspect = String(text || "")
+  if (!inspect.trim()) return null
+
+  const scores: Record<CoreScienceSubject, string[]> = {
+    Physics: [],
+    Chemistry: [],
+    Mathematics: [],
+    Biology: [],
+  }
+
+  for (const sub of Object.keys(EXCLUSIVE_SUBJECT_PATTERNS) as CoreScienceSubject[]) {
+    for (const re of EXCLUSIVE_SUBJECT_PATTERNS[sub]) {
+      const m = inspect.match(re)
+      if (m) scores[sub].push(m[0])
+    }
+  }
+
+  const targetHits = scores[normTarget].length
+  if (targetHits > 0) return null
+
+  let bestSub: CoreScienceSubject | null = null
+  let bestMatches: string[] = []
+  for (const sub of Object.keys(scores) as CoreScienceSubject[]) {
+    if (sub === normTarget) continue
+    if (scores[sub].length > bestMatches.length) {
+      bestSub = sub
+      bestMatches = scores[sub]
+    }
+  }
+
+  if (!bestSub || bestMatches.length === 0) return null
+
+  const isHardDisjointBioConflict =
+    (normTarget === "Physics" || normTarget === "Mathematics") && bestSub === "Biology"
+  const isHardDisjointBioTarget =
+    normTarget === "Biology" && bestSub === "Physics"
+
+  if (bestMatches.length >= 2 || isHardDisjointBioConflict || isHardDisjointBioTarget) {
+    return {
+      conflictingSubject: bestSub,
+      matchedTerms: bestMatches.slice(0, 4),
+    }
+  }
+  return null
+}
+
 /**
  * Checks LaTeX, chemical notation (\ce), and control-character cleanliness.
  */
@@ -334,6 +504,19 @@ export function runDeterministicAcademicChecks(q: CanonicalQuestion): AcademicVa
 
   // 4. PYQ authenticity check
   issues.push(...checkPyqClaims(q))
+
+  // 5. Cross-subject content contamination check (e.g. Biology inside Physics, Physics inside Mathematics)
+  if (q.questionFormat !== "coding_mcq" && q.subject) {
+    const combinedText = `${q.questionText} ${(q.options || []).join(" ")} ${q.chapter || ""} ${q.topic || ""}`
+    const conflict = detectExclusiveSubjectConflict(combinedText, q.subject)
+    if (conflict) {
+      issues.push({
+        severity: "error",
+        code: "CROSS_SUBJECT_MISMATCH",
+        message: `Question content clearly belongs to ${conflict.conflictingSubject} (${conflict.matchedTerms.join(", ")}) instead of ${q.subject}`,
+      })
+    }
+  }
 
   return issues
 }

@@ -13,6 +13,13 @@ export interface ProctoringState {
   isFullscreen: boolean
 }
 
+export function isCompactMobileBrowser(): boolean {
+  if (typeof window === "undefined") return false
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : ""
+  const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches
+  return window.innerWidth < 768 || coarse || /Mobi|Android|iPhone|iPad|iPod/i.test(ua)
+}
+
 interface UseProctoringOptions {
   attemptId: string | null
   maxWarnings: number
@@ -20,7 +27,7 @@ interface UseProctoringOptions {
   enableTabSwitch: boolean
   enableFullscreen: boolean
   onAutoSubmit: () => void
-  onWarning: (type: string, count: number) => void
+  onWarning: (type: string, count: number, meta?: { nonPunitive?: boolean }) => void
   initialWarnings?: number
   isActive?: boolean
 }
@@ -58,11 +65,23 @@ export function useProctoring({
 
   // Log event to DB and update local state
   const logEvent = useCallback(
-    async (type: ProctoringEvent["type"], details?: string) => {
+    async (
+      type: ProctoringEvent["type"],
+      details?: string,
+      options?: { nonPunitive?: boolean }
+    ) => {
       if (autoSubmittedRef.current) return
 
       const now = Date.now()
-      // Ignore transient startup violations during the 15s settling period, except explicit screenshot attempts
+      const isMobile = isCompactMobileBrowser()
+      // On mobile phones, incoming calls, screen lock/sleep, OS banners, and brief post-unlock camera settle
+      // must NEVER increment auto-submit strike counts or force exam auto-submission.
+      const nonPunitive = Boolean(
+        options?.nonPunitive ||
+          (isMobile && (type === "tab-switch" || type === "fullscreen-exit" || type === "no-face"))
+      )
+
+      // Ignore transient startup / resume-from-lock violations during grace window, except explicit screenshot attempts
       if (type !== "screenshot-attempt" && now < gracePeriodEndRef.current) return
 
       // Enforce at least an 8-second cooldown between consecutive warnings to prevent instant multi-warning jumps
@@ -72,20 +91,20 @@ export function useProctoring({
       const event: ProctoringEvent = { type, timestamp: new Date(), details }
 
       setState((prev) => {
-        const newWarnings = prev.warnings + 1
+        const newWarnings = nonPunitive ? prev.warnings : prev.warnings + 1
         const newEvents = [...prev.events, event]
 
         if (attemptId) {
           fetch(`/api/attempts/${attemptId}/proctor`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ event, warnings: newWarnings }),
+            body: JSON.stringify({ event, warnings: newWarnings, incrementWarning: !nonPunitive }),
           }).catch(() => { })
         }
 
-        onWarning(type, newWarnings)
+        onWarning(type, newWarnings, { nonPunitive })
 
-        if (newWarnings >= maxWarnings && !autoSubmittedRef.current) {
+        if (!nonPunitive && newWarnings >= maxWarnings && !autoSubmittedRef.current) {
           autoSubmittedRef.current = true
           setTimeout(() => onAutoSubmit(), 1500)
           return { warnings: newWarnings, events: newEvents, autoSubmitted: true, isFullscreen: prev.isFullscreen }
@@ -97,20 +116,39 @@ export function useProctoring({
     [attemptId, maxWarnings, onAutoSubmit, onWarning]
   )
 
-  // Tab switch / visibility change & Window Blur
+  // Tab switch / visibility change & Desktop Window Blur
   useEffect(() => {
     if (!enableTabSwitch || !isActive) return
 
+    const isMobile = isCompactMobileBrowser()
+    let blurTimer: ReturnType<typeof setTimeout> | null = null
+
     const handleVisibility = () => {
       if (document.hidden) {
-        logEvent("tab-switch", "Window hidden (switched tab or minimized)")
+        if (isCompactMobileBrowser()) {
+          logEvent(
+            "tab-switch",
+            "Mobile call, notification, or screen lock paused exam view",
+            { nonPunitive: true }
+          )
+        } else {
+          logEvent("tab-switch", "Window hidden (switched tab or minimized)")
+        }
+      } else {
+        // Grant a clean recovery grace window when returning from a phone call or unlocking the screen
+        gracePeriodEndRef.current = Math.max(
+          gracePeriodEndRef.current,
+          Date.now() + (isCompactMobileBrowser() ? 10000 : 3000)
+        )
       }
     }
 
     const handleBlur = () => {
-      // Small delay to check if it's actually hidden or just clicking a UI element/os dialog
-      // This reduces false positives from some browser extensions or system popups
-      setTimeout(() => {
+      // On mobile phones, incoming call banners, notification shades, permission dialogs,
+      // and lock previews constantly fire blur without changing tabs — never penalize blur on mobile.
+      if (isCompactMobileBrowser()) return
+      if (blurTimer) clearTimeout(blurTimer)
+      blurTimer = setTimeout(() => {
         if (!document.hidden && !document.hasFocus()) {
           logEvent("tab-switch", "Window lost focus (clicked outside or Alt+Tab)")
         }
@@ -118,11 +156,16 @@ export function useProctoring({
     }
 
     document.addEventListener("visibilitychange", handleVisibility)
-    window.addEventListener("blur", handleBlur)
+    if (!isMobile) {
+      window.addEventListener("blur", handleBlur)
+    }
 
     return () => {
+      if (blurTimer) clearTimeout(blurTimer)
       document.removeEventListener("visibilitychange", handleVisibility)
-      window.removeEventListener("blur", handleBlur)
+      if (!isMobile) {
+        window.removeEventListener("blur", handleBlur)
+      }
     }
   }, [enableTabSwitch, logEvent, isActive])
 

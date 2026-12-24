@@ -1,6 +1,6 @@
 import { partitionDifficultyAcrossBatches } from "./examBlueprint"
 import { computeDifficultyCounts, type DifficultyMixCounts } from "./promptBuilder"
-import { getChapters, type ExamTarget, type GradeLevel, type CompetitiveSubject } from "../curriculumData"
+import { CHAPTERS_DATABASE, getChapters, type ExamTarget, type GradeLevel, type CompetitiveSubject } from "../curriculumData"
 
 export interface SubjectConfig {
   questions: number
@@ -20,6 +20,8 @@ export interface PlannedGenerationBatch {
   subject: string
   grade: string
   chapters: string[]
+  focusSubtopics?: string[]
+  batchIndex?: number
   formatId: string
   formatLabel: string
   count: number
@@ -278,6 +280,7 @@ export function buildEntranceGenerationBatches(params: {
         let rem = count
         const chunkSize = row.formatId === "diagram" ? 3 : 12
         const pool = targetChapters.length > 0 ? targetChapters : usableChapters
+        const plannedChunks: number[] = []
         while (rem > 0) {
           let take = Math.min(rem, chunkSize)
           if (row.formatId === "diagram") {
@@ -286,20 +289,44 @@ export function buildEntranceGenerationBatches(params: {
             // Absorb tiny 1-2 question tails directly into the chunk to prevent orphan tail calls
             take = rem
           }
-          const batchChapters = sliceChaptersForBatch(pool, subBatchCursor++)
+          plannedChunks.push(take)
+          rem -= take
+        }
+
+        const totalSubChunks = plannedChunks.length
+        plannedChunks.forEach((take, chunkIdx) => {
+          const cursor = subBatchCursor++
+          const batchChapters = sliceChaptersForBatch(pool, cursor)
+          const resolvedChapters = batchChapters.length > 0 ? batchChapters : pool
+          const resolvedSet = new Set(resolvedChapters.map((c) => c.toLowerCase()))
+          const subtopicPool = Array.from(
+            new Set(
+              CHAPTERS_DATABASE.filter(
+                (c) =>
+                  c.subject === sub &&
+                  resolvedSet.has(c.name.toLowerCase())
+              ).flatMap((c) => c.subtopics || [])
+            )
+          )
+          const focusSubtopics =
+            totalSubChunks > 1 && subtopicPool.length > 0
+              ? subtopicPool.filter((_, idx) => idx % totalSubChunks === chunkIdx)
+              : subtopicPool
+
           rawBatches.push({
             id: `${sub}_${gradeLabel}_${row.formatId}_${rawBatches.length}_${Math.random().toString(36).slice(2, 6)}`,
             subject: sub,
             grade: gradeLabel,
-            chapters: batchChapters.length > 0 ? batchChapters : pool,
+            chapters: resolvedChapters,
+            ...(focusSubtopics.length > 0 ? { focusSubtopics } : {}),
+            batchIndex: cursor,
             formatId: row.formatId,
             formatLabel: QUESTION_FORMAT_LABELS_MAP[row.formatId] || row.formatId,
             count: take,
             marks: row.marks,
             negativeMark: row.formatId === "descriptive" ? 0 : negativeMarkingEnabled ? negativeMarkPenalty : 0,
           })
-          rem -= take
-        }
+        })
       }
 
       if (classDist.class11Count > 0 || classDist.class12Count > 0) {

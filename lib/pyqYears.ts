@@ -1,15 +1,6 @@
-export const PYQ_YEAR_OPTIONS = [
-  "2025",
-  "2024",
-  "2023",
-  "2022",
-  "2021",
-  "2020",
-  "2019",
-  "2018",
-  "2017",
-  "2016",
-] as const
+export const PYQ_YEAR_OPTIONS = Array.from({ length: 2026 - 1999 + 1 }, (_, idx) =>
+  String(2026 - idx)
+)
 
 export function normalizePyqYears(input: unknown): string[] {
   if (!Array.isArray(input)) return []

@@ -2516,3 +2516,91 @@ test("executeCodingTests uses the selected Judge0 language and omits hidden case
     globalThis.fetch = originalFetch
   }
 })
+
+test("cross-subject guard, strict chapter boundaries, and subtopic sharding prevent repeats and leaks", () => {
+  // 1. Biology question inside Physics batch -> REJECTED
+  const bioInPhysics = validateAndCanonicalizeQuestion(
+    {
+      questionText: "In the nephron, which segment reabsorbs the majority of electrolytes and glucose?",
+      options: ["Proximal convoluted tubule", "Henle's loop", "Distal tubule", "Collecting duct"],
+      correctAnswer: "Proximal convoluted tubule",
+      chapter: "Units and Measurements",
+      explanation: "Active reabsorption occurs predominantly in the PCT.",
+    },
+    { expectedFormat: "mcq_single", subject: "Physics", defaultMarks: 4 }
+  )
+  assert.equal(bioInPhysics.valid, false)
+
+  // 2. Explicit wrong subject on raw question -> REJECTED
+  const wrongExplicitSubj = validateAndCanonicalizeQuestion(
+    {
+      subject: "Physics",
+      questionText: "Find the derivative of $\\sin(2x)$ with respect to $x$.",
+      options: ["$2\\cos(2x)$", "$\\cos(2x)$", "$-2\\cos(2x)$", "$\\sin(2x)$"],
+      correctAnswer: "$2\\cos(2x)$",
+      chapter: "Differentiation",
+      explanation: "Chain rule gives $2\\cos(2x)$.",
+    },
+    { expectedFormat: "mcq_single", subject: "Mathematics", defaultMarks: 4 }
+  )
+  assert.equal(wrongExplicitSubj.valid, false)
+
+  // 3. Generic-word chapter bleed ("Wave Optics" when only "Ray Optics" selected) -> REJECTED
+  const genericBleed = validateAndCanonicalizeQuestion(
+    {
+      questionText: "Find angular fringe width in a diffraction setup with wavelength 600 nm.",
+      options: ["0.1 deg", "0.2 deg", "0.3 deg", "0.4 deg"],
+      correctAnswer: "0.1 deg",
+      chapter: "Wave Optics",
+      explanation: "Using diffraction width relation.",
+    },
+    {
+      expectedFormat: "mcq_single",
+      subject: "Physics",
+      allowedChapters: ["Optics"],
+      strictSyllabusCheck: true,
+    }
+  )
+  assert.equal(genericBleed.valid, false)
+
+  // 4. Genuine Electrostatics question passes strict syllabus + subject check cleanly
+  const cleanPhysics = validateAndCanonicalizeQuestion(
+    {
+      subject: "Physics",
+      questionText: "Two point charges $+2\\,\\mu\\text{C}$ and $-2\\,\\mu\\text{C}$ are separated by $4\\text{ cm}$. Find electric dipole moment.",
+      options: ["$8 \\times 10^{-8}\\text{ C m}$", "$4 \\times 10^{-8}\\text{ C m}$", "$2 \\times 10^{-8}\\text{ C m}$", "$16 \\times 10^{-8}\\text{ C m}$"],
+      correctAnswer: "$8 \\times 10^{-8}\\text{ C m}$",
+      chapter: "Electrostatics",
+      explanation: "Electric dipole moment $p = q \\cdot d = 2 \\times 10^{-6} \\times 0.04 = 8 \\times 10^{-8}\\text{ C m}$.",
+    },
+    {
+      expectedFormat: "mcq_single",
+      subject: "Physics",
+      allowedChapters: ["Electrostatics"],
+      strictSyllabusCheck: true,
+    }
+  )
+  assert.equal(cleanPhysics.valid, true)
+
+  // 5. Multiple parallel chunks for one chapter receive sharded focusSubtopics & distinct batchIndex
+  const batches = buildEntranceGenerationBatches({
+    exam: "NEET",
+    grade: "12",
+    subjects: ["Physics"],
+    subjectDist: { Physics: { questions: 30, marksPerQuestion: 4, marks: 120 } },
+    subjectTypeDist: { Physics: [{ rowId: "p1", formatId: "mcq", count: 30, marks: 4 }] },
+    generationMode: "manual",
+    selectedChapters: ["Electrostatics"],
+    hasTopicsOrPdf: false,
+    class11Weightage: 0,
+    negativeMarkingEnabled: true,
+    negativeMarkPenalty: 1,
+    difficulty: "mixed",
+    defaultMarksPerQuestion: 4,
+    resolveClassDistributionFn: () => ({ class11Count: 0, class12Count: 30 }),
+  })
+  assert.equal(batches.length, 3)
+  assert.notDeepEqual(batches[0].focusSubtopics, batches[1].focusSubtopics)
+  assert.equal(batches[0].batchIndex, 0)
+  assert.equal(batches[1].batchIndex, 1)
+})

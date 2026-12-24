@@ -17,9 +17,14 @@ import {
   type CanonicalQuestion,
 } from "./canonicalSchema"
 import { validateAndSanitizeSvg } from "./diagramValidator"
-import { runDeterministicAcademicChecks, type AcademicValidationIssue } from "./mathAndScienceValidator"
+import {
+  normalizeScienceSubject,
+  runDeterministicAcademicChecks,
+  type AcademicValidationIssue,
+} from "./mathAndScienceValidator"
 import { buildAcademicVerificationPrompt } from "./promptBuilder"
 import { callGeminiJson, type GeminiTransportFn } from "./geminiClient"
+import { CHAPTERS_DATABASE } from "../curriculumData"
 
 export interface ValidationContext {
   expectedFormat?: CanonicalFormat
@@ -46,31 +51,103 @@ const REFERENCE_TO_MISSING_DIAGRAM_RE =
 
 const PLACEHOLDER_ANSWER_RE = /^(?:answer|blank|tbd|todo|none|n\/a|xxx+|\?+)$/i
 
+const GENERIC_CHAPTER_WORDS = new Set([
+  "motion", "optics", "wave", "waves", "law", "laws", "property", "properties",
+  "principle", "principles", "system", "systems", "unit", "units", "method", "methods",
+  "part", "basic", "basics", "introduction", "concept", "concepts", "application",
+  "applications", "class", "nature", "matter", "effect", "effects", "theory",
+  "analysis", "structure", "structures", "compound", "compounds", "element", "elements",
+  "reaction", "reactions", "chemistry", "physics", "biology", "mathematics", "maths",
+  "organic", "inorganic", "physical", "human", "plant", "cell", "cellular", "animal",
+  "living", "world", "electric", "magnetic", "thermal", "mechanical", "chemical",
+  "current", "field", "fields", "fluid", "fluids", "solid", "solids", "state", "states",
+])
+
+const stripGradeTag = (s: string) =>
+  s.replace(/\(\s*class\s*(?:11|12|xi|xii)\s*\)/gi, "").replace(/\s+/g, " ").trim()
+
 function isChapterWithinAllowed(
   candidate: string | undefined,
   allowedChapters: string[],
   allowedSubtopics: string[] = []
 ): boolean {
   if (!candidate || allowedChapters.length === 0) return true
-  const normCand = normalizeCompareText(candidate).replace(/[^a-z0-9 ]/g, "")
+  const normCand = stripGradeTag(normalizeCompareText(candidate).replace(/[^a-z0-9() ]/g, "")).replace(/[^a-z0-9 ]/g, "").trim()
   if (!normCand) return true
 
-  const combinedAllowed = [...allowedChapters, ...allowedSubtopics]
-  for (const allowed of combinedAllowed) {
-    const normAllowed = normalizeCompareText(allowed).replace(/[^a-z0-9 ]/g, "")
-    if (!normAllowed) continue
-    if (normAllowed === normCand || normAllowed.includes(normCand) || normCand.includes(normAllowed)) {
+  const normAllowedChapters = allowedChapters
+    .map((c) => stripGradeTag(normalizeCompareText(c).replace(/[^a-z0-9() ]/g, "")).replace(/[^a-z0-9 ]/g, "").trim())
+    .filter(Boolean)
+  const normAllowedAll = [...allowedChapters, ...allowedSubtopics]
+    .map((c) => stripGradeTag(normalizeCompareText(c).replace(/[^a-z0-9() ]/g, "")).replace(/[^a-z0-9 ]/g, "").trim())
+    .filter(Boolean)
+
+  // 1. Exact match against authorized chapters or subtopics
+  if (normAllowedAll.includes(normCand)) {
+    return true
+  }
+
+  // 2. If candidate names a distinct known curriculum chapter that is NOT in allowedChapters, reject
+  const allowedChapterSet = new Set(normAllowedChapters)
+  for (const dbCh of CHAPTERS_DATABASE) {
+    const normDbCh = stripGradeTag(normalizeCompareText(dbCh.name).replace(/[^a-z0-9() ]/g, "")).replace(/[^a-z0-9 ]/g, "").trim()
+    if (normDbCh === normCand && !allowedChapterSet.has(normDbCh)) {
+      return false
+    }
+  }
+
+  // 3. Substring & non-generic token overlap against allowed chapters and subtopics
+  for (const normAllowed of normAllowedAll) {
+    if (normAllowed.includes(normCand) || normCand.includes(normAllowed)) {
       return true
     }
-    const candTokens = new Set(normCand.split(/\s+/).filter((t) => t.length > 2))
-    const allowedTokens = new Set(normAllowed.split(/\s+/).filter((t) => t.length > 2))
+    const candTokens = new Set(
+      normCand.split(/\s+/).filter((t) => t.length > 2 && !GENERIC_CHAPTER_WORDS.has(t))
+    )
+    const allowedTokens = new Set(
+      normAllowed.split(/\s+/).filter((t) => t.length > 2 && !GENERIC_CHAPTER_WORDS.has(t))
+    )
+    if (candTokens.size === 0 || allowedTokens.size === 0) continue
     let overlap = 0
     for (const t of candTokens) {
       if (allowedTokens.has(t)) overlap++
     }
-    if (candTokens.size > 0 && overlap / candTokens.size >= 0.5) return true
+    if (
+      overlap >= 2 ||
+      (overlap === 1 && candTokens.size === 1 && allowedTokens.size <= 2)
+    ) {
+      return true
+    }
   }
   return false
+}
+
+function findUnselectedChapterMismatch(
+  _questionText: string,
+  topicStr: string | undefined,
+  subject: string | undefined,
+  allowedChapters: string[],
+  allowedSubtopics: string[]
+): string | null {
+  const normSub = normalizeScienceSubject(subject)
+  if (!normSub || allowedChapters.length === 0) return null
+
+  // If topic explicitly matches a different chapter in the same subject while failing allowedChapters
+  if (topicStr && topicStr.trim().length >= 4) {
+    if (!isChapterWithinAllowed(topicStr, allowedChapters, allowedSubtopics)) {
+      const normTop = stripGradeTag(normalizeCompareText(topicStr).replace(/[^a-z0-9 ]/g, "")).trim()
+      for (const ch of CHAPTERS_DATABASE) {
+        if (ch.subject !== normSub) continue
+        if (isChapterWithinAllowed(ch.name, allowedChapters, allowedSubtopics)) continue
+        const normCh = stripGradeTag(normalizeCompareText(ch.name).replace(/[^a-z0-9 ]/g, "")).trim()
+        if (normTop && normCh && normCh === normTop) {
+          return ch.name
+        }
+      }
+    }
+  }
+
+  return null
 }
 
 function validateRubricAgainstMarks(rubric: string[], marks: number): string[] {
@@ -118,6 +195,17 @@ export function validateAndCanonicalizeQuestion(
 
   const format: CanonicalFormat = context.expectedFormat || normalizeFormatInput(raw.questionFormat || raw.type, raw)
   const dbType = formatToDbType(format)
+
+  if (context.subject && raw.subject && String(raw.subject).trim()) {
+    const rawSci = normalizeScienceSubject(String(raw.subject))
+    const ctxSci = normalizeScienceSubject(context.subject)
+    if (
+      (rawSci && ctxSci && rawSci !== ctxSci) ||
+      (!rawSci && !ctxSci && normalizeCompareText(String(raw.subject)) !== normalizeCompareText(context.subject))
+    ) {
+      errors.push(`Question subject "${String(raw.subject).trim()}" does not match requested subject "${context.subject}"`)
+    }
+  }
 
   let questionText = String(raw.questionText || "").trim()
   const explanation = String(raw.explanation || "").trim()
@@ -389,10 +477,31 @@ export function validateAndCanonicalizeQuestion(
   }
 
   // Syllabus/chapter adherence check
-  const chapterStr = raw.chapter ? String(raw.chapter).trim() : undefined
-  if (context.strictSyllabusCheck && context.allowedChapters && context.allowedChapters.length > 0 && chapterStr) {
-    if (!isChapterWithinAllowed(chapterStr, context.allowedChapters, context.allowedSubtopics)) {
+  let chapterStr = raw.chapter ? String(raw.chapter).trim() : undefined
+  const topicStr = raw.topic ? String(raw.topic).trim() : undefined
+  if (context.strictSyllabusCheck && context.allowedChapters && context.allowedChapters.length > 0) {
+    if (!chapterStr) {
+      if (topicStr && isChapterWithinAllowed(topicStr, context.allowedChapters, context.allowedSubtopics)) {
+        chapterStr = context.allowedChapters[0]
+      } else if (context.allowedChapters.length === 1) {
+        chapterStr = context.allowedChapters[0]
+      } else {
+        errors.push("Question is missing chapter metadata required for strict chapter filtering")
+      }
+    }
+    if (chapterStr && !isChapterWithinAllowed(chapterStr, context.allowedChapters, context.allowedSubtopics)) {
       errors.push(`Question chapter "${chapterStr}" lies outside authorized syllabus chapters`)
+    } else {
+      const driftedChapter = findUnselectedChapterMismatch(
+        questionText,
+        topicStr,
+        String(raw.subject || context.subject || ""),
+        context.allowedChapters,
+        context.allowedSubtopics || []
+      )
+      if (driftedChapter) {
+        errors.push(`Question content belongs to unselected chapter "${driftedChapter}" outside authorized chapters`)
+      }
     }
   }
 

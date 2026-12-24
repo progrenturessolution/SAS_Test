@@ -571,7 +571,11 @@ export function ProctoringCamera({
 
         const handleVisibilityChange = () => {
           if (!document.hidden && !cancelled) {
-            scheduleNextCheck(300)
+            // Grant a clean face-realignment grace window & resume mobile video after phone calls or screen locks
+            consecutiveNoFaceRef.current = 0
+            cameraReadyTimeRef.current = Date.now()
+            video.play().catch(() => {})
+            scheduleNextCheck(800)
           }
         }
         document.addEventListener("visibilitychange", handleVisibilityChange)

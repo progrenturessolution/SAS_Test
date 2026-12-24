@@ -43,6 +43,8 @@ import { ScientificCalculator } from "@/components/exam/ScientificCalculator"
 import { CodingProblemView } from "@/components/exam/CodingProblemView"
 import { getTemplateForLanguage, NEUTRAL_DRIVER_TEMPLATES, normalizeCodingLangKey } from "@/lib/codingProblem"
 import { ProctoringWarning } from "@/components/exam/ProctoringWarning"
+import { isCompactMobileBrowser } from "@/hooks/use-proctoring"
+import { detectExclusiveSubjectConflict, normalizeScienceSubject } from "@/lib/ai/mathAndScienceValidator"
 import { ExamPrivacyShield } from "@/components/exam/ExamPrivacyShield"
 import { useProctoring } from "@/hooks/use-proctoring"
 import { useAntiScreenshot } from "@/hooks/use-anti-screenshot"
@@ -471,6 +473,8 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const [scheduleStartReached, setScheduleStartReached] = useState(true) // Default to true so button is enabled if no scheduled start
   const [isExamEnded, setIsExamEnded] = useState(false)
   const [isStarted, setIsStarted] = useState(false)
+  const isStartedRef = useRef(false)
+  const [mobileFullscreenDismissed, setMobileFullscreenDismissed] = useState(false)
   const [camStatus, setCamStatus] = useState<"loading" | "active" | "denied" | "error">("loading")
   const [cameraRetryKey, setCameraRetryKey] = useState(0)
   const [cameraLongWait, setCameraLongWait] = useState(false)
@@ -530,6 +534,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     const examState = {
       attemptId,
       examId: id,
+      isStarted: isStartedRef.current,
       activeSectionId,
       currentSection,
       sectionPosMap,
@@ -553,16 +558,19 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     if (!attemptId || submittingRef.current) return
     const currentAnswers = answersRef.current
     try {
+      const payloadStr = JSON.stringify({
+        answers: currentAnswers,
+        timeLeft: timeLeftRef.current,
+        sectionTimeLeft: sectionTimeLeftRef.current,
+        activeSectionId: activeSectionIdRef.current || undefined,
+      })
+      // Chromium drops fetch requests with keepalive:true above 64 KB
+      const canUseKeepalive = keepalive && payloadStr.length < 56000
       await fetch(`/api/attempts/${attemptId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          answers: currentAnswers,
-          timeLeft: timeLeftRef.current,
-          sectionTimeLeft: sectionTimeLeftRef.current,
-          activeSectionId: activeSectionIdRef.current || undefined,
-        }),
-        keepalive,
+        body: payloadStr,
+        keepalive: canUseKeepalive,
       })
     } catch {
       // Background sync failure is safe; periodic autosave & final submit retry with localStorage backup
@@ -678,8 +686,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             const replayRes = await fetch(`/api/attempts/${attemptId}`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(pendingPayload),
-              keepalive: true,
+              body: JSON.stringify({ ...pendingPayload, examId: id, lightResponse: true }),
             })
             if (replayRes.ok) {
               const replayData = await replayRes.json().catch(() => ({}))
@@ -843,6 +850,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
               if (localState.visitedQuestionIds) setVisitedQuestionIds(localState.visitedQuestionIds)
               setCurrentQ(localState.currentQ ?? 0)
               setCodeLanguage(localState.codeLanguage || {})
+              if (localState.isStarted) {
+                isStartedRef.current = true
+                setShowStartModal(false)
+                setIsStarted(true)
+              }
             } else {
               setCurrentSection(initialSection)
             }
@@ -864,6 +876,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             if (localState.visitedQuestionIds) setVisitedQuestionIds(localState.visitedQuestionIds)
             setCurrentQ(localState.currentQ ?? 0)
             setCodeLanguage(localState.codeLanguage || {})
+            if (localState.isStarted) {
+              isStartedRef.current = true
+              setShowStartModal(false)
+              setIsStarted(true)
+            }
             if (mergedAnswers.length > 0) {
               addToast("Your previous progress has been restored", "info")
             }
@@ -921,13 +938,18 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     }
   }, [id, attemptId, router, addToast, hasPublicParam, loadRetryTick])
 
-  // Resilient submit with micro-jitter (to prevent 100+ students hitting server at the exact same millisecond)
-  // and 3x auto-retry with exponential backoff so zero student answers are ever lost.
+  // Resilient submit without Chromium 64 KB keepalive ceiling, with fast per-attempt timeout
+  // and 3x auto-retry so submissions complete in 1–3s even on mobile networks.
   const submitAttemptWithRetry = async (payload: { answers: Answer[]; autoSubmit: boolean; timeLeft: number }) => {
-    // If auto-submit, add a micro-jitter (0 to 1500ms) to spread simultaneous submissions across students
     if (payload.autoSubmit) {
-      const jitterMs = Math.floor(Math.random() * 1500)
+      const jitterMs = Math.floor(Math.random() * 1000)
       if (jitterMs > 0) await new Promise((res) => setTimeout(res, jitterMs))
+    }
+
+    const requestBody = {
+      ...payload,
+      examId: id,
+      lightResponse: true,
     }
 
     // Always backup answers in localStorage before sending
@@ -937,13 +959,16 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
     let lastError: any = null
     for (let attempt = 1; attempt <= 3; attempt++) {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 12000)
       try {
         const res = await fetch(`/api/attempts/${attemptId}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          keepalive: true,
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
         })
+        window.clearTimeout(timer)
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}))
@@ -951,7 +976,6 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         }
 
         const data = await res.json()
-        // Successfully submitted - clean up local backup
         try {
           localStorage.removeItem(`exam-state-${id}`)
           localStorage.removeItem(`exam-pending-submit-${attemptId}`)
@@ -959,10 +983,10 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
         return data
       } catch (err: any) {
+        window.clearTimeout(timer)
         lastError = err
         if (attempt < 3) {
-          // Exponential backoff with random jitter: ~800ms, ~1800ms
-          const backoff = (attempt * 800) + Math.floor(Math.random() * 400)
+          const backoff = attempt * 600 + Math.floor(Math.random() * 300)
           await new Promise((res) => setTimeout(res, backoff))
         }
       }
@@ -1009,7 +1033,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const fullscreenEnabled = !!((exam?.settings?.proctoring as any)?.fullscreen ?? exam?.settings?.proctoring?.fullscreenExit ?? exam?.proctoring?.fullscreenExit ?? false)
   const anyProctoringEnabled = faceDetectionEnabled || tabSwitchEnabled || fullscreenEnabled
 
-  const handleWarning = useCallback((type: string) => {
+  const handleWarning = useCallback((type: string, _count?: number, meta?: { nonPunitive?: boolean }) => {
+    if (meta?.nonPunitive) {
+      addToast("Screen paused for call/lock — your exam & answers stayed safe.", "info")
+      return
+    }
     if (type !== "screenshot-attempt") {
       setActiveWarning(type)
     }
@@ -1275,20 +1303,75 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     return () => clearInterval(interval)
   }, [exam, isStarted, scheduleStartReached])
 
-  // Fullscreen lock — re-request fullscreen if user exits via keyboard (ESC blocked via fullscreenchange)
+  useEffect(() => {
+    isStartedRef.current = isStarted
+    if (isStarted) {
+      saveExamState()
+    }
+  }, [isStarted, saveExamState])
+
+  // Prevent accidental mobile pull-to-refresh, unintentional reload/back prompts, and idle screen sleep
+  useEffect(() => {
+    if (!isStarted || examSubmitted) return
+
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehaviorY
+    const prevBodyOverscroll = document.body.style.overscrollBehaviorY
+    document.documentElement.style.overscrollBehaviorY = "contain"
+    document.body.style.overscrollBehaviorY = "contain"
+
+    let wakeLockSentinel: any = null
+    const requestWakeLock = async () => {
+      try {
+        const wl = (navigator as any)?.wakeLock
+        if (wl && typeof wl.request === "function" && !document.hidden) {
+          wakeLockSentinel = await wl.request("screen")
+        }
+      } catch {
+        // WakeLock optional — ignore unsupported mobile browsers silently
+      }
+    }
+    void requestWakeLock()
+
+    const handleResumeWakeLock = () => {
+      if (!document.hidden) {
+        void requestWakeLock()
+      }
+    }
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (submittingRef.current) return
+      e.preventDefault()
+      e.returnValue = ""
+    }
+
+    document.addEventListener("visibilitychange", handleResumeWakeLock)
+    window.addEventListener("beforeunload", handleBeforeUnload)
+
+    return () => {
+      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscroll
+      document.body.style.overscrollBehaviorY = prevBodyOverscroll
+      document.removeEventListener("visibilitychange", handleResumeWakeLock)
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+      try {
+        wakeLockSentinel?.release?.()
+      } catch {}
+    }
+  }, [isStarted, examSubmitted])
+
+  // Fullscreen lock — re-request fullscreen on desktop if user exits; don't trap mobile after call/lock
   useEffect(() => {
     const handleFullscreenChange = () => {
       const isFullscreenRequired = exam?.settings?.proctoring?.fullscreenExit ?? exam?.proctoring?.fullscreenExit;
       if (!document.fullscreenElement && isFullscreenRequired) {
+        if (isCompactMobileBrowser() && mobileFullscreenDismissed) return
         addToast("Fullscreen exited — re-entering fullscreen", "warn")
         setTimeout(() => {
-          document.documentElement.requestFullscreen().catch(() => {})
+          document.documentElement.requestFullscreen?.().catch(() => {})
         }, 500)
       }
     }
     document.addEventListener("fullscreenchange", handleFullscreenChange)
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange)
-  }, [exam, addToast])
+  }, [exam, addToast, mobileFullscreenDismissed])
 
   // ── Answer helpers ──────────────────────────────────────────────
   const getAnswer = (qId: string) => answersRef.current.find((a) => a.questionId === qId) || answers.find((a) => a.questionId === qId)
@@ -1405,7 +1488,6 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       syncTimerRef.current = null
     }
     setSubmitting(true)
-    setShowSubmitConfirm(false)
     try {
       const data = await submitAttemptWithRetry({
         answers: answersRef.current,
@@ -1414,6 +1496,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       })
 
       // Stop camera and exit fullscreen
+      setShowSubmitConfirm(false)
       setExamSubmitted(true)
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
       const canShowResults = data?.showResults !== false
@@ -1421,6 +1504,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       const suffix = isPub ? "&access=public" : ""
       router.push(canShowResults ? `/exam/${id}/result/analytics?attemptId=${attemptId}${suffix}` : `/exam/${id}/submitted?attemptId=${attemptId}${suffix}`)
     } catch {
+      setShowSubmitConfirm(false)
       addToast("Submission failed. Your answers are saved locally. Please click Submit again.", "danger")
       submittingRef.current = false
       setSubmitting(false)
@@ -1543,8 +1627,37 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     ]
 
     if (hasMultipleNamedSections) {
+      const canonicalSectionSubjects = new Set(
+        exam.sections
+          .map((sec) => normalizeScienceSubject(sec.subject || sec.name))
+          .filter((s): s is NonNullable<typeof s> => Boolean(s))
+      )
+      const resolveItemSubjectTabIndex = (item: (typeof flat)[number]): number => {
+        if (canonicalSectionSubjects.size < 2) return item.sectionIndex
+        const secSci = normalizeScienceSubject(
+          exam.sections[item.sectionIndex]?.subject || exam.sections[item.sectionIndex]?.name
+        )
+        if (!secSci) return item.sectionIndex
+        const explicitQSub = normalizeScienceSubject(item.question.subject)
+        if (explicitQSub && explicitQSub !== secSci && canonicalSectionSubjects.has(explicitQSub)) {
+          const targetIdx = exam.sections.findIndex(
+            (s) => normalizeScienceSubject(s.subject || s.name) === explicitQSub
+          )
+          if (targetIdx !== -1) return targetIdx
+        }
+        const combinedText = `${item.question.questionText || ""} ${(item.question.options || []).join(" ")} ${(item.question as any).chapter || ""}`
+        const conflict = detectExclusiveSubjectConflict(combinedText, secSci)
+        if (conflict && canonicalSectionSubjects.has(conflict.conflictingSubject)) {
+          const targetIdx = exam.sections.findIndex(
+            (s) => normalizeScienceSubject(s.subject || s.name) === conflict.conflictingSubject
+          )
+          if (targetIdx !== -1) return targetIdx
+        }
+        return item.sectionIndex
+      }
+
       tabs = exam.sections.map((sec, sIdx) => {
-        const matching = flat.filter(f => f.sectionIndex === sIdx)
+        const matching = flat.filter((f) => resolveItemSubjectTabIndex(f) === sIdx)
         const secCat = sec.type || (matching[0] ? matching[0].category : "mcq")
         const meta = getCategoryMeta(secCat)
         const displayName = sec.subject || sec.name || `Section ${sIdx + 1}`
@@ -2343,6 +2456,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
               <p className="text-slate-400 text-sm font-medium mb-8">The examination is scheduled to begin now. Click below to enter the room.</p>
               <button
                 onClick={() => {
+                  isStartedRef.current = true
                   setShowStartModal(false)
                   setIsStarted(true)
                 }}
@@ -2385,7 +2499,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       onDragStart={(e) => e.preventDefault()}
       className="exam-no-print-capture flex flex-col h-[100dvh] bg-gray-50 overflow-hidden select-none"
     >
-      {!procState.isFullscreen && isFullscreenRequired && (
+      {!procState.isFullscreen && isFullscreenRequired && !mobileFullscreenDismissed && (
         <div className="fixed inset-0 z-100 flex flex-col items-center justify-center bg-black/95 backdrop-blur-sm text-white p-6 sm:p-8">
           <AlertCircle size={48} className="text-red-500 mb-4 sm:mb-6 animate-pulse sm:w-16 sm:h-16" />
           <h1 className="text-2xl sm:text-4xl font-black mb-3 sm:mb-4 text-center tracking-tight">Fullscreen Required</h1>
@@ -2402,10 +2516,10 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             </button>
             <button
               onClick={() => {
-                setStateRestored(true)
+                setMobileFullscreenDismissed(true)
                 addToast("Continuing in mobile view", "info")
               }}
-              className="sm:hidden px-4 py-2.5 bg-white/10 text-gray-300 rounded-xl font-semibold text-xs text-center hover:bg-white/20 transition-all cursor-pointer"
+              className="sm:hidden px-4 py-2.5 bg-white/10 text-gray-300 rounded-xl font-semibold text-xs text-center hover:bg-white/20 transition-all cursor-pointer touch-manipulation"
             >
               Continue on Mobile
             </button>
@@ -2546,6 +2660,18 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             )
           })}
         </div>
+
+        {/* Mobile Submit Pill (placed in top bar far from bottom Save & Next to prevent accidental taps) */}
+        <button
+          type="button"
+          onClick={handleSubmitExam}
+          disabled={submitting}
+          className="sm:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-[11px] font-bold shrink-0 shadow-2xs transition-colors cursor-pointer touch-manipulation disabled:opacity-60"
+          title="Submit Examination"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>Submit</span>
+        </button>
 
         {/* Overall progress on desktop */}
         <div className="hidden sm:flex ml-auto items-center gap-3 shrink-0">
@@ -3184,10 +3310,11 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             </div>
           </div>
 
-          {/* Mobile Bottom Navigation Bar */}
+          {/* Mobile Bottom Navigation Bar (Navigation only — Submit kept in top bar & palette to prevent accidental taps) */}
           <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-3 py-2.5 flex items-center justify-between gap-2 z-40 sm:hidden shadow-[0_-4px_16px_rgba(0,0,0,0.08)] pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             {/* Prev Button */}
             <button
+              type="button"
               onClick={goPrev}
               disabled={isFirstQuestionOverall || (currentQ === 0 && !prevSectionTab)}
               className="flex-1 flex items-center justify-center gap-1 py-2.5 px-2 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl active:bg-gray-100 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer touch-manipulation"
@@ -3198,6 +3325,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
             {/* Skip Button */}
             <button
+              type="button"
               onClick={handleSkip}
               className="flex-1 flex items-center justify-center gap-1 py-2.5 px-2 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl active:bg-gray-100 transition-colors cursor-pointer touch-manipulation"
             >
@@ -3206,28 +3334,19 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
             {/* Next / Save & Next Button */}
             <button
+              type="button"
               onClick={handleSaveAndNext}
-              className="flex-1 flex items-center justify-center gap-1 py-2.5 px-2 text-white text-xs font-bold rounded-xl shadow-xs transition-colors truncate cursor-pointer active:opacity-80 touch-manipulation"
+              className="flex-[1.6] flex items-center justify-center gap-1.5 py-2.5 px-3 text-white text-xs font-bold rounded-xl shadow-xs transition-colors truncate cursor-pointer active:opacity-80 touch-manipulation"
               style={{ backgroundColor: instituteThemeColor || "#324158" }}
             >
               <span className="truncate">
                 {isLastQuestionOverall
-                  ? "Next"
+                  ? "Save & Finish"
                   : isLastQuestionInSection && nextSectionTab
-                    ? "Next Sec"
+                    ? `Next: ${nextSectionTab.shortTitle}`
                     : "Save & Next"}
               </span>
               <ChevronRight className="w-4 h-4 shrink-0" />
-            </button>
-
-            {/* Submit Button */}
-            <button
-              onClick={handleSubmitExam}
-              className="flex-1 flex items-center justify-center gap-1 py-2.5 px-2 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer bg-[#324158] hover:bg-[#253245] active:bg-[#1a2432] touch-manipulation"
-              title="Submit Examination"
-            >
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Submit</span>
             </button>
           </div>
         </main>

@@ -14,6 +14,7 @@ import {
 import {
   LayoutDashboard,
   FileText,
+  BookOpen,
   Users,
   UserPlus,
   BarChart2,

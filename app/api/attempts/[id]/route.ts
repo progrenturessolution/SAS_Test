@@ -75,7 +75,7 @@ Return ONLY a valid JSON object matching this schema:
           responseMimeType: "application/json",
         },
       },
-      timeoutMs: 20000,
+      timeoutMs: 8000,
     })
 
     const parsed = JSON.parse(result.text.trim())
@@ -301,7 +301,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const { id } = await params
     const body = await req.json()
 
-    const existing = await Attempt.findById(id).select("answers status")
+    const existing = await Attempt.findById(id).select("answers status").lean()
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
     if (existing.status !== "in-progress") {
       return NextResponse.json({ attempt: existing, alreadySubmitted: true })
@@ -323,7 +323,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     update.lastSavedAt = new Date()
 
-    const attempt = await Attempt.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after" })
+    const attempt = await Attempt.findByIdAndUpdate(
+      id,
+      { $set: update },
+      { returnDocument: "after", lean: true }
+    )
     if (!attempt) return NextResponse.json({ error: "Not found" }, { status: 404 })
     return NextResponse.json({ attempt })
   } catch (error) {
@@ -333,51 +337,94 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 }
 
 // POST /api/attempts/[id]/submit - submit and calculate score
+const SUBMIT_EXAM_PROJECTION =
+  "duration passMarks settings sections.name sections.type sections.negativeMarking sections.sectionNegativeMark sections.questions._id sections.questions.type sections.questions.questionFormat sections.questions.questionText sections.questions.options sections.questions.correctAnswer sections.questions.modelAnswer sections.questions.rubric sections.questions.explanation sections.questions.caseInsensitive sections.questions.marks sections.questions.negativeMark sections.questions.blanks sections.questions.testCases sections.questions.scoringMode sections.questions.driverCode sections.questions.languages sections.questions.codeLanguage sections.questions.timeLimit sections.questions.memoryLimit"
+
+function sanitizeAttemptPayload(
+  attemptDoc: any,
+  showResults: boolean,
+  lightResponse = false
+) {
+  if (lightResponse) {
+    return {
+      _id: attemptDoc._id,
+      status: attemptDoc.status,
+      candidateType: attemptDoc.candidateType,
+      submittedAt: attemptDoc.submittedAt,
+      timeSpent: attemptDoc.timeSpent,
+      ...(showResults
+        ? {
+            score: attemptDoc.score,
+            maxScore: attemptDoc.maxScore,
+            percentage: attemptDoc.percentage,
+            passed: attemptDoc.passed,
+          }
+        : {}),
+    }
+  }
+  const sanitizedAttempt = { ...attemptDoc }
+  if (!showResults) {
+    delete sanitizedAttempt.score
+    delete sanitizedAttempt.percentage
+    delete sanitizedAttempt.passed
+    delete sanitizedAttempt.manualScore
+    delete sanitizedAttempt.sectionResults
+    if (Array.isArray(sanitizedAttempt.answers)) {
+      sanitizedAttempt.answers = sanitizedAttempt.answers.map((ans: any) => {
+        const { correct, marks, manualScore, ...rest } = ans
+        return rest
+      })
+    }
+  }
+  return sanitizedAttempt
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     await connectDB()
     const { id } = await params
     const body = await req.json()
+    const hintedExamId = typeof body.examId === "string" && /^[0-9a-fA-F]{24}$/.test(body.examId) ? body.examId : null
+    const lightResponse = Boolean(body.lightResponse)
 
-    const attempt = await Attempt.findById(id)
+    // Parallel MongoDB reads when client supplies examId (cuts cold Atlas roundtrip latency in half)
+    const [attempt, hintedExam] = await Promise.all([
+      Attempt.findById(id)
+        .select("answers status examId proctoring candidateType studentName studentEmail rollNumber startedAt submittedAt score maxScore percentage passed timeSpent")
+        .lean() as Promise<any>,
+      hintedExamId ? (Exam.findById(hintedExamId).select(SUBMIT_EXAM_PROJECTION).lean() as Promise<any>) : Promise.resolve(null),
+    ])
+
     if (!attempt) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+    const exam =
+      hintedExam && String(hintedExam._id) === String(attempt.examId)
+        ? hintedExam
+        : ((await Exam.findById(attempt.examId).select(SUBMIT_EXAM_PROJECTION).lean()) as any)
+
+    const showResults = exam?.settings?.showResults !== false || exam?.settings?.resultsPublished === true
 
     // Idempotency check: If already submitted/graded (e.g. double-click or fast retry),
     // return existing calculated result immediately without re-grading or extra DB writes.
     if (attempt.status === "graded" || (attempt.status === "submitted" && attempt.submittedAt)) {
-      const existingExam = (await Exam.findById(attempt.examId).select("settings").lean()) as any
-      const showResults = existingExam?.settings?.showResults !== false || existingExam?.settings?.resultsPublished === true
-      const sanitizedAttempt = { ...attempt.toObject() }
-      if (!showResults) {
-        delete (sanitizedAttempt as any).score
-        delete (sanitizedAttempt as any).percentage
-        delete (sanitizedAttempt as any).passed
-        delete (sanitizedAttempt as any).manualScore
-        delete (sanitizedAttempt as any).sectionResults
-        if (sanitizedAttempt.answers) {
-          sanitizedAttempt.answers = sanitizedAttempt.answers.map((ans: any) => {
-            const { correct, marks, manualScore, ...rest } = ans
-            return rest
-          })
-        }
-      }
-      return NextResponse.json({ attempt: sanitizedAttempt, showResults, alreadySubmitted: true })
+      return NextResponse.json({
+        attempt: sanitizeAttemptPayload(attempt, showResults, lightResponse),
+        showResults,
+        alreadySubmitted: true,
+      })
     }
 
-    if (Array.isArray(body.answers) && body.answers.length > 0) {
-      attempt.answers = mergeAttemptAnswers(attempt.answers as any, body.answers, {
-        preserveNonEmptyOnEmptyIncoming: Boolean(body.autoSubmit),
-      }) as any
-    }
-    if (body.proctoring) attempt.proctoring = body.proctoring
-    if (body.autoSubmit) attempt.proctoring.autoSubmitted = true
+    const workingAnswers =
+      Array.isArray(body.answers) && body.answers.length > 0
+        ? (mergeAttemptAnswers(attempt.answers as any, body.answers, {
+            preserveNonEmptyOnEmptyIncoming: Boolean(body.autoSubmit),
+          }) as any[])
+        : [...(attempt.answers || [])]
 
-    // Calculate score - select ONLY fields needed for grading (skip multi-MB base64 questionImage/optionImages!)
-    const exam = (await Exam.findById(attempt.examId)
-      .select(
-        "duration passMarks settings sections.name sections.type sections.negativeMarking sections.sectionNegativeMark sections.questions._id sections.questions.type sections.questions.questionFormat sections.questions.questionText sections.questions.options sections.questions.correctAnswer sections.questions.modelAnswer sections.questions.rubric sections.questions.explanation sections.questions.caseInsensitive sections.questions.marks sections.questions.negativeMark sections.questions.blanks sections.questions.testCases sections.questions.scoringMode sections.questions.driverCode sections.questions.languages sections.questions.codeLanguage sections.questions.timeLimit sections.questions.memoryLimit"
-      )
-      .lean()) as any
+    const nextProctoring = body.proctoring
+      ? { ...body.proctoring, autoSubmitted: Boolean(body.autoSubmit || body.proctoring.autoSubmitted) }
+      : { ...(attempt.proctoring || {}), ...(body.autoSubmit ? { autoSubmitted: true } : {}) }
+
     const descriptiveAiResults = new Map<
       string,
       Awaited<ReturnType<typeof evaluateDescriptiveAnswerWithAI>>
@@ -387,7 +434,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const codingQuestions = (exam.sections || []).flatMap((section: any) =>
         (section.questions || [])
           .filter((question: any) => question.type === "coding" && Array.isArray(question.testCases) && question.testCases.length > 0)
-          .map((question: any) => ({ question, answer: findAnswerForQuestion(attempt.answers as any[], question) }))
+          .map((question: any) => ({ question, answer: findAnswerForQuestion(workingAnswers, question) }))
           .filter(({ answer }: { answer: any }) => typeof answer?.answer === "string" && answer.answer.trim())
       )
 
@@ -395,7 +442,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         (section.questions || [])
           .filter((question: any) => question.type === "descriptive")
           .map((question: any) => {
-            const studentAnswer = findAnswerForQuestion(attempt.answers as any[], question)
+            const studentAnswer = findAnswerForQuestion(workingAnswers, question)
             const ansText =
               typeof studentAnswer?.answer === "string"
                 ? studentAnswer.answer.trim()
@@ -484,7 +531,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         for (const q of section.questions as IQuestion[]) {
           secMaxScore += q.marks
           maxScore += q.marks
-          const studentAnswer = findAnswerForQuestion(attempt.answers as any[], q as any)
+          const studentAnswer = findAnswerForQuestion(workingAnswers, q as any)
           
           if (!studentAnswer || !studentAnswer.answer || (Array.isArray(studentAnswer.answer) && !studentAnswer.answer.some(Boolean))) continue
 
@@ -568,47 +615,51 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
     }
 
-    // AI verification grades descriptive questions automatically upon submit
-    attempt.isGraded = true
-    attempt.status = "graded"
-    attempt.submittedAt = new Date()
-    
-    // Correctly calculate time taken: total exam duration minus time left
-    if (exam && body.timeLeft !== undefined) {
-      attempt.timeSpent = (exam.duration * 60) - body.timeLeft
-    } else {
-      attempt.timeSpent = body.timeSpent || 0
-    }
+    const finalScore = Math.round(score * 100) / 100
+    const nextTimeSpent =
+      exam && body.timeLeft !== undefined
+        ? Math.max(0, exam.duration * 60 - Number(body.timeLeft || 0))
+        : Number(body.timeSpent || 0)
+    const nextPercentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0
+    const nextPassed = exam ? finalScore >= exam.passMarks : false
 
-    attempt.score = Math.round(score * 100) / 100
-    attempt.maxScore = maxScore
-    attempt.percentage = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0
-    attempt.set("sectionResults", sectionResults)
-    attempt.markModified("sectionResults")
-    attempt.markModified("answers")
-    // passed = scored at least passMarks (absolute, not relative)
-    attempt.passed = exam ? attempt.score >= exam.passMarks : false
+    // Atomic conditional write eliminates Mongoose __v VersionError retries vs background autosaves
+    const updatedAttempt = (await Attempt.findOneAndUpdate(
+      { _id: id, status: "in-progress" },
+      {
+        $set: {
+          answers: workingAnswers,
+          proctoring: nextProctoring,
+          isGraded: true,
+          status: "graded",
+          submittedAt: new Date(),
+          timeSpent: nextTimeSpent,
+          score: finalScore,
+          maxScore,
+          percentage: nextPercentage,
+          sectionResults,
+          passed: nextPassed,
+        },
+      },
+      { returnDocument: "after", lean: true }
+    )) as any
 
-    await attempt.save()
-    const showResults = exam?.settings?.showResults !== false || exam?.settings?.resultsPublished === true
-    
-    // Sanitize attempt data if results are hidden
-    const sanitizedAttempt = { ...attempt.toObject() }
-    if (!showResults) {
-      delete (sanitizedAttempt as any).score
-      delete (sanitizedAttempt as any).percentage
-      delete (sanitizedAttempt as any).passed
-      delete (sanitizedAttempt as any).manualScore
-      delete (sanitizedAttempt as any).sectionResults
-      if (sanitizedAttempt.answers) {
-        sanitizedAttempt.answers = sanitizedAttempt.answers.map((ans: any) => {
-          const { correct, marks, manualScore, ...rest } = ans
-          return rest
+    if (!updatedAttempt) {
+      const concurrentAttempt = (await Attempt.findById(id).lean()) as any
+      if (concurrentAttempt) {
+        return NextResponse.json({
+          attempt: sanitizeAttemptPayload(concurrentAttempt, showResults, lightResponse),
+          showResults,
+          alreadySubmitted: true,
         })
       }
+      return NextResponse.json({ error: "Not found" }, { status: 404 })
     }
 
-    return NextResponse.json({ attempt: sanitizedAttempt, showResults })
+    return NextResponse.json({
+      attempt: sanitizeAttemptPayload(updatedAttempt, showResults, lightResponse),
+      showResults,
+    })
   } catch (error) {
     console.error("[v0] Submit attempt error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

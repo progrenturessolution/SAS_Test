@@ -233,7 +233,7 @@ export class QuestionDeduplicator {
       }
 
       // 2. Normalized alphanumeric match
-      if (fp.alphaNorm.length >= 16 && fp.alphaNorm === existing.alphaNorm) {
+      if (fp.alphaNorm.length >= 12 && fp.alphaNorm === existing.alphaNorm) {
         return {
           isDuplicate: true,
           reason: "normalized_text",
@@ -259,7 +259,7 @@ export class QuestionDeduplicator {
       }
 
       // 4. Same numerical template with changed numerical constants
-      if (fp.numericSkeleton.length >= 25 && existing.numericSkeleton.length >= 25) {
+      if (fp.numericSkeleton.length >= 18 && existing.numericSkeleton.length >= 18) {
         const skelSim = diceWordsSimilarity(fp.numericSkeleton, existing.numericSkeleton)
         if (skelSim >= this.numericCloneThreshold) {
           const isNumericTemplate =
