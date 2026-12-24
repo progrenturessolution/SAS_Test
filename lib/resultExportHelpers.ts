@@ -140,3 +140,75 @@ export function buildResultPdfDocumentTitle(organizationName: string, examTitle?
   return `${org} - ${exam} - Results`
 }
 
+export interface ResultsPaginationParams {
+  fetchAll: boolean
+  page: number
+  limit: number
+  skip: number
+}
+
+/**
+ * Resolves pagination options for GET /api/admin/results.
+ * Returns all records unless `page` or a numeric `limit` is explicitly requested without `all=1`.
+ */
+export function resolveResultsPagination(searchParams: URLSearchParams): ResultsPaginationParams {
+  const allParam = searchParams.get("all")
+  const limitParam = searchParams.get("limit")
+  const pageParam = searchParams.get("page")
+
+  const hasExplicitPagination =
+    pageParam !== null || (limitParam !== null && limitParam !== "all")
+  const fetchAll = allParam === "1" || limitParam === "all" || !hasExplicitPagination
+
+  const page = Math.max(1, parseInt(pageParam || "1", 10) || 1)
+  const rawLimit = parseInt(limitParam || "50", 10)
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50
+  const skip = (page - 1) * limit
+
+  return { fetchAll, page, limit, skip }
+}
+
+export interface PaginatedSliceResult<T> {
+  items: T[]
+  currentPage: number
+  totalPages: number
+  startIndex: number
+  endIndex: number
+}
+
+/**
+ * Slices filtered results for optional UI pagination while preserving a full-list mode ("all").
+ */
+export function paginateResultsSlice<T>(
+  rows: T[],
+  page: number,
+  rowsPerPage: "all" | number
+): PaginatedSliceResult<T> {
+  const total = rows.length
+  if (total === 0) {
+    return { items: [], currentPage: 1, totalPages: 1, startIndex: 0, endIndex: 0 }
+  }
+  if (rowsPerPage === "all" || rowsPerPage <= 0) {
+    return {
+      items: rows,
+      currentPage: 1,
+      totalPages: 1,
+      startIndex: 1,
+      endIndex: total,
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage))
+  const currentPage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages)
+  const offset = (currentPage - 1) * rowsPerPage
+  const items = rows.slice(offset, offset + rowsPerPage)
+
+  return {
+    items,
+    currentPage,
+    totalPages,
+    startIndex: offset + 1,
+    endIndex: offset + items.length,
+  }
+}
+

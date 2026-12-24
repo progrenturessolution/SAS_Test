@@ -3,12 +3,12 @@
 import { useEffect, useState, useMemo, Suspense } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, Clock, ShieldAlert, ExternalLink, User, FileDown, Loader2, Lock, ArrowLeft, ChevronDown } from "lucide-react"
+import { Filter, Share2, Check, Globe, Users, Search, X, Mail, Phone, Hash, Award, Calendar, Clock, ShieldAlert, ExternalLink, User, FileDown, Loader2, Lock, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { Toaster } from "@/components/ui/toaster"
 import { ResultActionMenu } from "@/components/ResultActionMenu"
 import { PrintableResultsReport } from "@/components/admin/PrintableResultsReport"
-import { filterResultsByQuery } from "@/lib/resultExportHelpers"
+import { filterResultsByQuery, paginateResultsSlice } from "@/lib/resultExportHelpers"
 import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import { toast } from "sonner"
 
@@ -89,6 +89,8 @@ function ResultsPageInner() {
   const [pdfModalOpen, setPdfModalOpen] = useState(false)
   const [exportResults, setExportResults] = useState<Result[]>([])
   const [hasResultsAccess, setHasResultsAccess] = useState<boolean | null>(null)
+  const [rowsPerPage, setRowsPerPage] = useState<"all" | 50 | 100>("all")
+  const [currentPage, setCurrentPage] = useState(1)
 
   useEffect(() => {
     setDepartmentFilter(departmentIdParam)
@@ -140,21 +142,33 @@ function ResultsPageInner() {
   }, [departmentFilter])
 
   useEffect(() => {
+    const controller = new AbortController()
     const params = new URLSearchParams()
     if (examId) params.append("examId", examId)
     if (departmentFilter) params.append("departmentId", departmentFilter)
     if (candidateTypeFilter !== "all") params.append("candidateType", candidateTypeFilter)
-    const qs = params.toString()
-    const url = qs ? `/api/admin/results?${qs}` : "/api/admin/results"
+    params.append("all", "1")
+    const url = `/api/admin/results?${params.toString()}`
     setLoading(true)
-    fetch(url)
-      .then((r) => r.json())
+    fetch(url, { credentials: "include", signal: controller.signal })
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(d.error || "Failed to load results")
+        return d
+      })
       .then((d) => {
-        const list = d.results || []
+        const list = Array.isArray(d.results) ? d.results : []
         setResults(list)
         setTotalResultsCount(Number(d.pagination?.total ?? list.length))
+        setCurrentPage(1)
         setLoading(false)
       })
+      .catch((err) => {
+        if (err?.name === "AbortError") return
+        toast.error(err instanceof Error ? err.message : "Failed to load results")
+        setLoading(false)
+      })
+    return () => controller.abort()
   }, [examId, departmentFilter, candidateTypeFilter])
 
   const buildResultsUrl = (nextExamId: string | null, nextDeptId: string) => {
@@ -179,11 +193,21 @@ function ResultsPageInner() {
     [results, search]
   )
 
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [search, rowsPerPage])
+
+  const paginatedView = useMemo(
+    () => paginateResultsSlice(filteredResults, currentPage, rowsPerPage),
+    [filteredResults, currentPage, rowsPerPage]
+  )
+  const visibleResults = paginatedView.items
+
   const handleOpenExtractPdf = async () => {
     setExtractingPdf(true)
     try {
       let sourceRows = results
-      if (totalResultsCount > results.length || results.length >= 50) {
+      if (totalResultsCount > results.length) {
         const params = new URLSearchParams()
         if (examId) params.append("examId", examId)
         if (departmentFilter) params.append("departmentId", departmentFilter)
@@ -468,29 +492,86 @@ function ResultsPageInner() {
           </div>
         </div>
 
-        {/* Bottom Status & Reset Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-          <p className="text-xs font-medium text-slate-500">
-            Showing <span className="font-bold text-[#324158]">{filteredResults.length}</span> of{" "}
-            <span className="font-semibold text-slate-700">{results.length}</span> attempts
-          </p>
+        {/* Bottom Status, Display Mode & Reset Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs font-medium text-slate-500">
+              Showing{" "}
+              <span className="font-bold text-[#324158]">
+                {paginatedView.totalPages > 1
+                  ? `${paginatedView.startIndex}–${paginatedView.endIndex}`
+                  : filteredResults.length}
+              </span>{" "}
+              of <span className="font-semibold text-slate-700">{filteredResults.length}</span>{" "}
+              {search.trim() && results.length !== filteredResults.length
+                ? `matched (total ${Math.max(results.length, totalResultsCount)})`
+                : "attempts"}
+            </p>
 
-          {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch("")
-                setCandidateTypeFilter("all")
-                setDepartmentFilter("")
-                if (examId || departmentFilter) router.push("/admin/results")
-              }}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
-              title="Reset all filters and search"
-            >
-              <X size={12} />
-              <span>Reset Filters</span>
-            </button>
-          )}
+            {filteredResults.length > 50 && (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-0.5 text-[11px] font-semibold text-slate-600">
+                <span className="px-1.5 text-slate-400 font-medium">Rows:</span>
+                {(["all", 50, 100] as const).map((option) => (
+                  <button
+                    key={String(option)}
+                    type="button"
+                    onClick={() => setRowsPerPage(option)}
+                    className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                      rowsPerPage === option
+                        ? "bg-[#324158] text-white shadow-2xs"
+                        : "text-slate-600 hover:bg-white hover:text-slate-900"
+                    }`}
+                  >
+                    {option === "all" ? "All" : option}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {paginatedView.totalPages > 1 && (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={paginatedView.currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft size={12} /> Prev
+                </button>
+                <span className="px-2 text-[11px] font-semibold text-slate-600">
+                  Page {paginatedView.currentPage} / {paginatedView.totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={paginatedView.currentPage >= paginatedView.totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(paginatedView.totalPages, p + 1))}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Next <ChevronRight size={12} />
+                </button>
+              </div>
+            )}
+
+            {(search || examId || departmentFilter || candidateTypeFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("")
+                  setCandidateTypeFilter("all")
+                  setDepartmentFilter("")
+                  setCurrentPage(1)
+                  if (examId || departmentFilter) router.push("/admin/results")
+                }}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                title="Reset all filters and search"
+              >
+                <X size={12} />
+                <span>Reset Filters</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -506,9 +587,9 @@ function ResultsPageInner() {
         </div>
       )}
 
-      {!loading && filteredResults.length > 0 && (
+      {!loading && visibleResults.length > 0 && (
         <div className="space-y-3 lg:hidden">
-          {filteredResults.map((r) => {
+          {visibleResults.map((r) => {
             const warningCount = r.proctoring?.warnings || 0
             return (
               <article key={r._id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
@@ -655,7 +736,7 @@ function ResultsPageInner() {
                   </td>
                 </tr>
               )}
-              {filteredResults.map((r) => {
+              {visibleResults.map((r) => {
                 const warningCount = r.proctoring?.warnings || 0
                 return (
                 <tr key={r._id} className="border-b border-gray-50 hover:bg-gray-50 last:border-0">

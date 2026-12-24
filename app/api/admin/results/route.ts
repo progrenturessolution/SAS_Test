@@ -7,6 +7,10 @@ import Department from "@/models/Department"
 import User from "@/models/User"
 import { assertTeamFeaturePermission } from "@/lib/teamAuth"
 import { buildScopedExamQuery, isSuperAdminSession } from "@/lib/tenantScope"
+import { resolveResultsPagination } from "@/lib/resultExportHelpers"
+
+const ATTEMPT_LIST_PROJECTION =
+  "_id examId studentName studentEmail studentPhone rollNumber candidateType score maxScore percentage passed status startedAt submittedAt timeSpent proctoring.warnings proctoring.autoSubmitted isGraded"
 
 // GET /api/admin/results
 export async function GET(req: Request) {
@@ -28,11 +32,7 @@ export async function GET(req: Request) {
     const examId = searchParams.get("examId")
     const departmentId = searchParams.get("departmentId")
     const candidateType = searchParams.get("candidateType")
-    const fetchAll = searchParams.get("all") === "1" || searchParams.get("limit") === "all"
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1)
-    const rawLimit = parseInt(searchParams.get("limit") || "50", 10)
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50
-    const skip = (page - 1) * limit
+    const { fetchAll, page, limit, skip } = resolveResultsPagination(searchParams)
 
     let query: any = { status: { $ne: "in-progress" } }
     if (candidateType === "public") {
@@ -67,7 +67,9 @@ export async function GET(req: Request) {
       query.examId = { $in: deptExams.map((e) => e._id) }
     }
 
-    const attemptCursor = Attempt.find(query).sort({ submittedAt: -1 })
+    const attemptCursor = Attempt.find(query)
+      .select(ATTEMPT_LIST_PROJECTION)
+      .sort({ submittedAt: -1, createdAt: -1 })
     if (!fetchAll) {
       attemptCursor.skip(skip).limit(limit)
     }
