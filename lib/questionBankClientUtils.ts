@@ -397,6 +397,11 @@ export function parseAnswerKeyDetailsFromText(text: string): {
   const fallbackSubjectByQuestion: Record<string, string> = {}
   const chunks = String(text || "").split(/\f|\n-{3,}\n/)
 
+  let inOfficialAnswerKeySection = false
+  let activeHeaderSubject: string | null = null
+  let inFallbackKeySection = false
+  let activeFallbackSubject: string | null = null
+
   for (const chunk of chunks) {
     const lines = chunk.split("\n").map((l) => l.trim()).filter(Boolean)
     const isMcqQuestionChunk =
@@ -405,7 +410,13 @@ export function parseAnswerKeyDetailsFromText(text: string): {
       (chunk.match(/^\s*Q\d{1,3}\./gm) || []).length >= 2
 
     // Never parse question-body pages (even if they contain "choose the correct answer") as Answer Keys
-    if (isMcqQuestionChunk) continue
+    if (isMcqQuestionChunk) {
+      inOfficialAnswerKeySection = false
+      activeHeaderSubject = null
+      inFallbackKeySection = false
+      activeFallbackSubject = null
+      continue
+    }
 
     const headerIndex = lines.findIndex(
       (l) =>
@@ -414,8 +425,14 @@ export function parseAnswerKeyDetailsFromText(text: string): {
         /\b(?:answer\s*key|correct\s*answers?)\b/i.test(l)
     )
     const hasAnswerKeyHeader = headerIndex >= 0
+    const isOfficialContinuation = !hasAnswerKeyHeader && inOfficialAnswerKeySection
+    const isFallbackContinuation = !hasAnswerKeyHeader && !inOfficialAnswerKeySection && inFallbackKeySection
 
-    let currentSubject: string | null = null
+    let currentSubject: string | null = isOfficialContinuation
+      ? activeHeaderSubject
+      : isFallbackContinuation
+        ? activeFallbackSubject
+        : null
     let collecting = hasAnswerKeyHeader ? false : true
     const candidatePairs: Array<{ qNum: string; ans: string; subject: string | null }> = []
     let validKeyLines = 0
@@ -436,10 +453,12 @@ export function parseAnswerKeyDetailsFromText(text: string): {
 
       if (
         collecting &&
-        hasAnswerKeyHeader &&
+        (hasAnswerKeyHeader || isOfficialContinuation) &&
         /keep\s*practising|for\s+numerical\s+answers\s+given\s+as\s+a\s+range/i.test(line)
       ) {
-        break
+        // Stop at footer promo/note once pairs on this page have been read (ignore if promo text appeared at top)
+        if (candidatePairs.length > 0) break
+        continue
       }
 
       const subHeading = detectSubjectHeadingFromLine(line)
@@ -448,7 +467,7 @@ export function parseAnswerKeyDetailsFromText(text: string): {
         continue
       }
 
-      if (line.length > 150 && !hasAnswerKeyHeader) continue
+      if (line.length > 150 && !hasAnswerKeyHeader && !isOfficialContinuation) continue
 
       const pairRegex =
         /\b(\d{1,3})\s*(?:[.):|\-]\s*|\s+(?=[(\[]?[A-Ea-e][)\]]?(?:\s|$|,|;|\|)))[(\[]?([A-Ea-e]|-?\d+(?:\.\d+)?)[)\]]?(?=\s|$|,|;|\|)/g
@@ -483,20 +502,44 @@ export function parseAnswerKeyDetailsFromText(text: string): {
       }
     }
 
-    if (hasAnswerKeyHeader && candidatePairs.length >= 2) {
-      for (const p of candidatePairs) {
-        headerAnswerKeyMap[p.qNum] = p.ans
-        if (p.subject) headerSubjectByQuestion[p.qNum] = p.subject
+    if (hasAnswerKeyHeader) {
+      if (candidatePairs.length >= 2) {
+        inOfficialAnswerKeySection = true
+        activeHeaderSubject = currentSubject
+        for (const p of candidatePairs) {
+          headerAnswerKeyMap[p.qNum] = p.ans
+          if (p.subject) headerSubjectByQuestion[p.qNum] = p.subject
+        }
+      } else {
+        // Answer Key heading might appear just before key rows wrap or on an image-only header
+        inOfficialAnswerKeySection = true
+        activeHeaderSubject = currentSubject
       }
-    } else if (!hasAnswerKeyHeader && validKeyLines >= 2 && candidatePairs.length >= 6) {
+    } else if (isOfficialContinuation) {
+      if (candidatePairs.length >= 1) {
+        activeHeaderSubject = currentSubject
+        for (const p of candidatePairs) {
+          headerAnswerKeyMap[p.qNum] = p.ans
+          if (p.subject) headerSubjectByQuestion[p.qNum] = p.subject
+        }
+      } else {
+        inOfficialAnswerKeySection = false
+        activeHeaderSubject = null
+      }
+    } else if ((isFallbackContinuation && candidatePairs.length >= 1) || (validKeyLines >= 2 && candidatePairs.length >= 6)) {
+      inFallbackKeySection = true
+      activeFallbackSubject = currentSubject
       for (const p of candidatePairs) {
         fallbackAnswerKeyMap[p.qNum] = p.ans
         if (p.subject) fallbackSubjectByQuestion[p.qNum] = p.subject
       }
+    } else if (isFallbackContinuation) {
+      inFallbackKeySection = false
+      activeFallbackSubject = null
     }
   }
 
-  // Official Answer Key header matches always take precedence over headerless fallback matches
+  // Official Answer Key section (including continuation pages past Q135) takes precedence over stray matches
   if (Object.keys(headerAnswerKeyMap).length >= 2) {
     return {
       answerKeyMap: headerAnswerKeyMap,

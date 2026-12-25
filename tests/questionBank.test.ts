@@ -835,3 +835,64 @@ test("normalizeImportedBankItem enforces lockChapter and non-PYQ chapter practic
   assert.equal(lockedPractice.pyqYear, null)
   assert.equal(lockedPractice.correctAnswer, "49 N")
 })
+
+test("parseAnswerKeyDetailsFromText extracts continuation pages past Q135 with subject carry-over", () => {
+  const letters = ["A", "B", "C", "D"]
+  const buildRangeRows = (start: number, end: number) => {
+    const rows: string[] = []
+    for (let q = start; q <= end; q += 5) {
+      const cells: string[] = []
+      for (let k = q; k < Math.min(end + 1, q + 5); k++) {
+        cells.push(`${k}. ${letters[(k - 1) % 4]}`)
+      }
+      rows.push(cells.join(" "))
+    }
+    return rows.join("\n")
+  }
+
+  const page28 = [
+    "Answer Key",
+    "Chemistry",
+    buildRangeRows(1, 50),
+    "Mathematics",
+    buildRangeRows(51, 100),
+    "Physics",
+    buildRangeRows(101, 135),
+    "Keep practising on the ExamGOAL app",
+  ].join("\n")
+
+  // Continuation page has NO repeated "Answer Key" or "Physics" heading
+  const page29 = [
+    "136. D 137. C 138. B 139. D 140. B",
+    "141. A 142. D 143. D 144. A 145. C",
+    "146. D 147. A 148. A 149. A 150. C",
+    "For numerical answers given as a range, any value within the range is correct.",
+    "Keep practising on the ExamGOAL app",
+  ].join("\n")
+
+  const page30Promo = "From first chapter to exam day.\nKeep practising on the ExamGOAL app"
+
+  const details = parseAnswerKeyDetailsFromText([page28, page29, page30Promo].join("\f"))
+
+  assert.equal(Object.keys(details.answerKeyMap).length, 150)
+  assert.equal(details.answerKeyMap["135"], "C")
+  assert.equal(details.answerKeyMap["136"], "D")
+  assert.equal(details.answerKeyMap["145"], "C")
+  assert.equal(details.answerKeyMap["150"], "C")
+  assert.equal(details.subjectByQuestion["1"], "Chemistry")
+  assert.equal(details.subjectByQuestion["51"], "Mathematics")
+  assert.equal(details.subjectByQuestion["101"], "Physics")
+  assert.equal(details.subjectByQuestion["136"], "Physics")
+  assert.equal(details.subjectByQuestion["150"], "Physics")
+
+  // Also verify tiny continuation tail (only 2 answers on overflow page) is captured cleanly
+  const tinyTailDetails = parseAnswerKeyDetailsFromText(
+    [
+      "Answer Key\nChemistry\n1. A 2. B 3. C\nKeep practising on the ExamGOAL app",
+      "136. D 137. B",
+    ].join("\f")
+  )
+  assert.equal(tinyTailDetails.answerKeyMap["136"], "D")
+  assert.equal(tinyTailDetails.answerKeyMap["137"], "B")
+  assert.equal(tinyTailDetails.subjectByQuestion["137"], "Chemistry")
+})

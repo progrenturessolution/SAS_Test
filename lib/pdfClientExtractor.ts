@@ -134,6 +134,14 @@ function isLikelyAnswerKeyPage(text: string): boolean {
   return /\banswer\s*key\b/i.test(trimmed) && !hasOptions
 }
 
+function isLikelyContinuationAnswerKeyPage(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  if (/(?:^|\s)\([A-Da-d]\)\s+\S/m.test(trimmed)) return false
+  const { answerKeyMap } = parseAnswerKeyDetailsFromText(`Answer Key\n${trimmed}`)
+  return Object.keys(answerKeyMap).length >= 1
+}
+
 function mulPdfMatrix(m1: number[], m2: number[]): number[] {
   return [
     m1[0] * m2[0] + m1[2] * m2[1],
@@ -474,16 +482,27 @@ export async function extractQuestionsFromPdfInBrowser(
 
   // 2. If scanned PDF had no selectable text Answer Key, check candidate key pages visually
   if (Object.keys(answerKeyMap).length === 0) {
-    const candidateKeyPages: number[] = []
+    const candidateSet = new Set<number>()
     for (let p = 1; p <= numPages; p++) {
       if (/\banswer\s*key\b/i.test(pageTexts[p - 1] || "")) {
-        candidateKeyPages.push(p)
+        candidateSet.add(p)
+        // Include immediate non-MCQ continuation page(s) in case the scanned Answer Key wraps past Q135
+        for (let nextP = p + 1; nextP <= Math.min(numPages, p + 2); nextP++) {
+          const nextTxt = pageTexts[nextP - 1] || ""
+          const hasMcqOptions = /(?:^|\s)\([A-Da-d]\)\s+\S/m.test(nextTxt)
+          if (!hasMcqOptions && !isLikelyPromoOrCoverPage(nextP, numPages, nextTxt)) {
+            candidateSet.add(nextP)
+          } else {
+            break
+          }
+        }
       }
     }
+    const candidateKeyPages = Array.from(candidateSet).sort((a, b) => a - b)
     if (candidateKeyPages.length === 0 && numPages >= 4) {
       const totalChars = pageTexts.reduce((s, t) => s + t.trim().length, 0)
       if (totalChars < 500) {
-        candidateKeyPages.push(numPages - 1, numPages)
+        candidateKeyPages.push(numPages - 2, numPages - 1, numPages)
       }
     }
 
@@ -494,7 +513,9 @@ export async function extractQuestionsFromPdfInBrowser(
         total: candidateKeyPages.length,
         message: "Reading Answer Key pages visually...",
       })
-      const keyPagesRendered = await Promise.all(candidateKeyPages.slice(0, 3).map(renderPageToCanvasAndJpeg))
+      const keyPagesRendered = await Promise.all(
+        candidateKeyPages.filter((p) => p >= 1 && p <= numPages).slice(0, 4).map(renderPageToCanvasAndJpeg)
+      )
       try {
         const res = await fetch("/api/admin/question-bank/parse", {
           method: "POST",
@@ -528,6 +549,7 @@ export async function extractQuestionsFromPdfInBrowser(
   const pageSubjectHints: Record<number, string> = {}
   let runningSubject: string | null = opts.uploadScope === "full_set" ? null : opts.subject
   const questionPageNums: number[] = []
+  let inAnswerKeyPages = false
 
   for (let p = 1; p <= numPages; p++) {
     const t = pageTexts[p - 1] || ""
@@ -557,7 +579,15 @@ export async function extractQuestionsFromPdfInBrowser(
       pageSubjectHints[p] = runningSubject
     }
 
-    if (!isLikelyAnswerKeyPage(t) && !isLikelyPromoOrCoverPage(p, numPages, t)) {
+    if (isLikelyAnswerKeyPage(t)) {
+      inAnswerKeyPages = true
+      continue
+    }
+    if (inAnswerKeyPages && isLikelyContinuationAnswerKeyPage(t)) {
+      continue
+    }
+    inAnswerKeyPages = false
+    if (!isLikelyPromoOrCoverPage(p, numPages, t)) {
       questionPageNums.push(p)
     }
   }

@@ -453,7 +453,7 @@ export async function extractTextFromPdfBuffer(buffer: Buffer): Promise<string> 
   try {
     const { extractText } = await import("unpdf")
     const { text } = await extractText(new Uint8Array(buffer))
-    const fullText = Array.isArray(text) ? text.join("\n") : (text || "")
+    const fullText = Array.isArray(text) ? text.join("\f") : (text || "")
     if (fullText && fullText.trim().length > 0) {
       return fullText.trim()
     }
