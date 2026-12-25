@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  buildSmartPdfExtractionWindows,
   cleanDiagramPixelsAndGetTrim,
   isBoilerplateOrProseLine,
   refineDiagramBox,
@@ -412,11 +413,17 @@ export async function extractQuestionsFromPdfInBrowser(
   const pdfDoc = await loadingTask.promise
   const numPages = pdfDoc.numPages
 
-  const pageTexts: string[] = []
-  for (let p = 1; p <= numPages; p++) {
-    const page = await pdfDoc.getPage(p)
-    const text = await extractPageTextGroupedByLines(page)
-    pageTexts.push(text)
+  // Read page text in parallel chunks of 10 pages so PDF header/key detection finishes in milliseconds
+  const pageTexts: string[] = new Array(numPages).fill("")
+  for (let start = 1; start <= numPages; start += 10) {
+    const end = Math.min(numPages, start + 9)
+    const chunkIndices = Array.from({ length: end - start + 1 }, (_, idx) => start + idx)
+    await Promise.all(
+      chunkIndices.map(async (p) => {
+        const page = await pdfDoc.getPage(p)
+        pageTexts[p - 1] = await extractPageTextGroupedByLines(page)
+      })
+    )
   }
 
   const detectedMeta = extractPaperMetaFromText(
@@ -437,13 +444,12 @@ export async function extractQuestionsFromPdfInBrowser(
     imageBase64: string
     mimeType: string
     pageTextHint: string
-    textLines: PdfTextLineBox[]
-    embeddedImages: PdfEmbeddedImageBox[]
+    ensureGeometry: () => Promise<{ textLines: PdfTextLineBox[]; embeddedImages: PdfEmbeddedImageBox[] }>
   }> => {
     const page = await pdfDoc.getPage(pageNum)
     const baseViewport = page.getViewport({ scale: 1 })
-    const targetWidth = 1400
-    const scale = Math.min(2.4, Math.max(1.25, targetWidth / Math.max(200, baseViewport.width)))
+    const targetCropWidth = 1280
+    const scale = Math.min(2.2, Math.max(1.2, targetCropWidth / Math.max(200, baseViewport.width)))
     const viewport = page.getViewport({ scale })
 
     const canvas = document.createElement("canvas")
@@ -458,25 +464,53 @@ export async function extractQuestionsFromPdfInBrowser(
 
     await page.render({ canvas, viewport }).promise
 
-    let textLines: PdfTextLineBox[] = []
-    let embeddedImages: PdfEmbeddedImageBox[] = []
-    try {
-      const [tc, ops] = await Promise.all([page.getTextContent(), page.getOperatorList()])
-      textLines = extractTextLineBoxesFromItems(tc?.items || [], viewport)
-      embeddedImages = extractEmbeddedImageBoxes(ops, viewport, pdfjs.OPS)
-    } catch {
-      // Non-fatal fallback: cropping proceeds with pixel-level edge guard and watermark cleanup
+    // Downscale slightly for Gemini Vision transport so uploads & vision latency stay fast while preserving crisp equations
+    const maxAiW = 1024
+    let dataUrl = ""
+    if (canvas.width > maxAiW) {
+      const aiCanvas = document.createElement("canvas")
+      aiCanvas.width = maxAiW
+      aiCanvas.height = Math.max(1, Math.round((canvas.height * maxAiW) / canvas.width))
+      const aiCtx = aiCanvas.getContext("2d")
+      if (aiCtx) {
+        aiCtx.fillStyle = "#ffffff"
+        aiCtx.fillRect(0, 0, aiCanvas.width, aiCanvas.height)
+        aiCtx.drawImage(canvas, 0, 0, aiCanvas.width, aiCanvas.height)
+        dataUrl = aiCanvas.toDataURL("image/jpeg", 0.78)
+        aiCanvas.width = 0
+        aiCanvas.height = 0
+      }
+    }
+    if (!dataUrl) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.78)
     }
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.88)
+    // Extract PDF text/image geometry lazily only if Gemini detects a diagram on this page
+    let cachedGeom: Promise<{ textLines: PdfTextLineBox[]; embeddedImages: PdfEmbeddedImageBox[] }> | null = null
+    const ensureGeometry = () => {
+      if (!cachedGeom) {
+        cachedGeom = (async () => {
+          try {
+            const [tc, ops] = await Promise.all([page.getTextContent(), page.getOperatorList()])
+            return {
+              textLines: extractTextLineBoxesFromItems(tc?.items || [], viewport),
+              embeddedImages: extractEmbeddedImageBoxes(ops, viewport, pdfjs.OPS),
+            }
+          } catch {
+            return { textLines: [], embeddedImages: [] }
+          }
+        })()
+      }
+      return cachedGeom
+    }
+
     return {
       pageNumber: pageNum,
       canvas,
       imageBase64: dataUrl.split(",")[1] || "",
       mimeType: "image/jpeg",
       pageTextHint: pageTexts[pageNum - 1] || "",
-      textLines,
-      embeddedImages,
+      ensureGeometry,
     }
   }
 
@@ -597,17 +631,8 @@ export async function extractQuestionsFromPdfInBrowser(
       ? questionPageNums
       : Array.from({ length: numPages }, (_, i) => i + 1)
 
-  // 4. Build sliding 3-page windows (step 2) so split cross-page questions are complete in at least one window
-  const windows: number[][] = []
-  if (targetPages.length <= 3) {
-    windows.push([...targetPages])
-  } else {
-    for (let i = 0; i < targetPages.length; i += 2) {
-      const win = targetPages.slice(i, i + 3)
-      windows.push(win)
-      if (i + 3 >= targetPages.length) break
-    }
-  }
+  // 4. Build non-overlapping 2-page batches with automatic bridge overlap only where questions cross pages
+  const windows = buildSmartPdfExtractionWindows(targetPages, pageTexts)
 
   // Track reference counts per page so rendered canvases can be freed immediately after their last window completes
   const remainingPageUses = new Map<number, number>()
@@ -625,8 +650,7 @@ export async function extractQuestionsFromPdfInBrowser(
       imageBase64: string
       mimeType: string
       pageTextHint: string
-      textLines: PdfTextLineBox[]
-      embeddedImages: PdfEmbeddedImageBox[]
+      ensureGeometry: () => Promise<{ textLines: PdfTextLineBox[]; embeddedImages: PdfEmbeddedImageBox[] }>
     }>
   >()
 
@@ -657,8 +681,8 @@ export async function extractQuestionsFromPdfInBrowser(
     }
   }
 
-  // 5. Execute window visual extractions in parallel batches (concurrency = 4)
-  const CONCURRENCY = 4
+  // 5. Execute window visual extractions in parallel batches (concurrency = 6)
+  const CONCURRENCY = 6
   const totalWindows = windows.length
   let completedWindows = 0
   let failedWindows = 0
@@ -669,8 +693,128 @@ export async function extractQuestionsFromPdfInBrowser(
     phase: "extracting",
     completed: 0,
     total: totalWindows,
-    message: `Visually extracting pages (0/${totalWindows} batches)...`,
+    message: `Fast extracting pages (0/${totalWindows} batches)...`,
   })
+
+  const parsePagesSlice = async (
+    renderedSlice: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>>[],
+    slicePageNums: number[]
+  ): Promise<{ questions: ExtractedPreviewQuestion[] | null; errMsg: string }> => {
+    const sectionHints = Array.from(
+      new Set(
+        slicePageNums
+          .map((p) => pageSubjectHints[p])
+          .filter(Boolean)
+          .flatMap((s) => s.split(",").map((x) => x.trim()))
+      )
+    )
+    const sectionSubjectHint =
+      opts.uploadScope === "full_set"
+        ? sectionHints.join(", ") || undefined
+        : opts.subject
+
+    const requestBody = {
+      uploadScope: opts.uploadScope,
+      examTargets: opts.examTargets,
+      subject: opts.uploadScope === "full_set" ? "AUTO" : opts.subject,
+      classLevel: opts.uploadScope === "subject_wise" ? opts.classLevel : undefined,
+      chapter: opts.uploadScope === "subject_wise" ? opts.chapter : undefined,
+      lockChapter: opts.uploadScope === "subject_wise" ? Boolean(opts.lockChapter || opts.chapter) : false,
+      isPYQ: opts.isPYQ,
+      pyqYear: effectivePyqYear,
+      pyqReference: opts.pyqReference?.trim() || undefined,
+      difficulty: opts.difficulty,
+      sourceFile: opts.file.name,
+      answerKeyMap,
+      sectionSubjectHint,
+      pageImages: renderedSlice.map((rp) => ({
+        pageNumber: rp.pageNumber,
+        imageBase64: rp.imageBase64,
+        mimeType: rp.mimeType,
+        pageTextHint: rp.pageTextHint,
+      })),
+    }
+
+    let attemptErr = ""
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetch("/api/admin/question-bank/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(requestBody),
+      })
+      const parsedJson = await res.json().catch(() => ({}))
+      if (res.ok) {
+        return {
+          questions: Array.isArray(parsedJson.questions) ? parsedJson.questions : [],
+          errMsg: "",
+        }
+      }
+      attemptErr = parsedJson?.error || `HTTP ${res.status}`
+      if (res.status >= 400 && res.status < 429 && res.status !== 408) break
+      await sleep(700 * (attempt + 1))
+    }
+
+    return { questions: null, errMsg: attemptErr || "Visual page extraction failed" }
+  }
+
+  const cropQuestionsForSlice = async (
+    batchQuestions: ExtractedPreviewQuestion[],
+    renderedSlice: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>>[]
+  ) => {
+    for (const q of batchQuestions) {
+      if (Array.isArray(q.diagramBox) && q.diagramBox.length === 4 && !q.questionImage) {
+        const pageIdx =
+          typeof q.diagramPageIndex === "number" &&
+          q.diagramPageIndex >= 0 &&
+          q.diagramPageIndex < renderedSlice.length
+            ? q.diagramPageIndex
+            : 0
+        const targetPage = renderedSlice[pageIdx]
+        if (targetPage?.canvas) {
+          const pageMeta = await targetPage.ensureGeometry()
+          const cropped = cropDiagramFromCanvas(targetPage.canvas, q.diagramBox, pageMeta)
+          if (cropped) {
+            q.questionImage = cropped
+          }
+        }
+      }
+
+      if (Array.isArray(q.optionDiagramBoxes) && q.optionDiagramBoxes.length > 0) {
+        const optPageIdx =
+          typeof q.optionDiagramPageIndex === "number" &&
+          q.optionDiagramPageIndex >= 0 &&
+          q.optionDiagramPageIndex < renderedSlice.length
+            ? q.optionDiagramPageIndex
+            : typeof q.diagramPageIndex === "number" &&
+                q.diagramPageIndex >= 0 &&
+                q.diagramPageIndex < renderedSlice.length
+              ? q.diagramPageIndex
+              : 0
+        const optPage = renderedSlice[optPageIdx]
+        if (optPage?.canvas) {
+          const pageMeta = await optPage.ensureGeometry()
+          const nextOptImgs = Array.isArray(q.optionImages) ? [...q.optionImages] : []
+          for (let bi = 0; bi < Math.min(4, q.optionDiagramBoxes.length); bi++) {
+            const box = q.optionDiagramBoxes[bi]
+            if (!box || box.length !== 4 || nextOptImgs[bi]) continue
+            const croppedOpt = cropDiagramFromCanvas(optPage.canvas, box, pageMeta)
+            if (croppedOpt) nextOptImgs[bi] = croppedOpt
+          }
+          if (nextOptImgs.some(Boolean)) {
+            q.optionImages = nextOptImgs
+            const paddedOpts = Array.isArray(q.options) ? [...q.options] : []
+            while (paddedOpts.length < Math.min(4, nextOptImgs.length)) {
+              paddedOpts.push(`Option ${["A", "B", "C", "D"][paddedOpts.length] || paddedOpts.length + 1}`)
+            }
+            q.options = paddedOpts
+          }
+        }
+      }
+
+      allExtracted.push(q)
+    }
+  }
 
   let cursor = 0
   const runWorker = async () => {
@@ -680,125 +824,31 @@ export async function extractQuestionsFromPdfInBrowser(
 
       try {
         const renderedPages = await Promise.all(winPages.map(acquireRenderedPage))
-
-        const sectionHints = Array.from(
-          new Set(
-            winPages
-              .map((p) => pageSubjectHints[p])
-              .filter(Boolean)
-              .flatMap((s) => s.split(",").map((x) => x.trim()))
-          )
+        const firstTry = await parsePagesSlice(renderedPages, winPages)
+        const hasNumberedText = winPages.some((p) =>
+          /(?:^|\n)\s*(?:Q(?:uestion)?\.?\s*)?\d{1,3}\s*[.)]/m.test(pageTexts[p - 1] || "")
         )
-        const sectionSubjectHint =
-          opts.uploadScope === "full_set"
-            ? sectionHints.join(", ") || undefined
-            : opts.subject
 
-        const requestBody = {
-          uploadScope: opts.uploadScope,
-          examTargets: opts.examTargets,
-          subject: opts.uploadScope === "full_set" ? "AUTO" : opts.subject,
-          classLevel: opts.uploadScope === "subject_wise" ? opts.classLevel : undefined,
-          chapter: opts.uploadScope === "subject_wise" ? opts.chapter : undefined,
-          lockChapter: opts.uploadScope === "subject_wise" ? Boolean(opts.lockChapter || opts.chapter) : false,
-          isPYQ: opts.isPYQ,
-          pyqYear: effectivePyqYear,
-          pyqReference: opts.pyqReference?.trim() || undefined,
-          difficulty: opts.difficulty,
-          sourceFile: opts.file.name,
-          answerKeyMap,
-          sectionSubjectHint,
-          pageImages: renderedPages.map((rp) => ({
-            pageNumber: rp.pageNumber,
-            imageBase64: rp.imageBase64,
-            mimeType: rp.mimeType,
-            pageTextHint: rp.pageTextHint,
-          })),
-        }
-
-        let resData: any = null
-        let attemptErr = ""
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await fetch("/api/admin/question-bank/parse", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify(requestBody),
-          })
-          const parsedJson = await res.json().catch(() => ({}))
-          if (res.ok) {
-            resData = parsedJson
-            break
+        if (firstTry.questions && (firstTry.questions.length > 0 || !hasNumberedText)) {
+          await cropQuestionsForSlice(firstTry.questions, renderedPages)
+        } else if (winPages.length > 1) {
+          // Single-page recovery fallback if a 2-page batch failed or came back unexpectedly empty
+          let anySingleOk = false
+          for (let pi = 0; pi < winPages.length; pi++) {
+            const singleRes = await parsePagesSlice([renderedPages[pi]], [winPages[pi]])
+            if (singleRes.questions) {
+              anySingleOk = true
+              await cropQuestionsForSlice(singleRes.questions, [renderedPages[pi]])
+            } else {
+              lastErrorMsg = singleRes.errMsg
+            }
           }
-          attemptErr = parsedJson?.error || `HTTP ${res.status}`
-          if (res.status >= 400 && res.status < 429 && res.status !== 408) break
-          await sleep(1200)
-        }
-
-        if (!resData) {
-          failedWindows += 1
-          lastErrorMsg = attemptErr || "Visual page extraction failed"
+          if (!anySingleOk) {
+            failedWindows += 1
+          }
         } else {
-          const batchQuestions: ExtractedPreviewQuestion[] = Array.isArray(resData.questions)
-            ? resData.questions
-            : []
-
-          for (const q of batchQuestions) {
-            if (Array.isArray(q.diagramBox) && q.diagramBox.length === 4 && !q.questionImage) {
-              const pageIdx =
-                typeof q.diagramPageIndex === "number" &&
-                q.diagramPageIndex >= 0 &&
-                q.diagramPageIndex < renderedPages.length
-                  ? q.diagramPageIndex
-                  : 0
-              const targetPage = renderedPages[pageIdx]
-              if (targetPage?.canvas) {
-                const cropped = cropDiagramFromCanvas(targetPage.canvas, q.diagramBox, {
-                  textLines: targetPage.textLines,
-                  embeddedImages: targetPage.embeddedImages,
-                })
-                if (cropped) {
-                  q.questionImage = cropped
-                }
-              }
-            }
-
-            if (Array.isArray(q.optionDiagramBoxes) && q.optionDiagramBoxes.length > 0) {
-              const optPageIdx =
-                typeof q.optionDiagramPageIndex === "number" &&
-                q.optionDiagramPageIndex >= 0 &&
-                q.optionDiagramPageIndex < renderedPages.length
-                  ? q.optionDiagramPageIndex
-                  : typeof q.diagramPageIndex === "number" &&
-                      q.diagramPageIndex >= 0 &&
-                      q.diagramPageIndex < renderedPages.length
-                    ? q.diagramPageIndex
-                    : 0
-              const optPage = renderedPages[optPageIdx]
-              if (optPage?.canvas) {
-                const nextOptImgs = Array.isArray(q.optionImages) ? [...q.optionImages] : []
-                for (let bi = 0; bi < Math.min(4, q.optionDiagramBoxes.length); bi++) {
-                  const box = q.optionDiagramBoxes[bi]
-                  if (!box || box.length !== 4 || nextOptImgs[bi]) continue
-                  const croppedOpt = cropDiagramFromCanvas(optPage.canvas, box, {
-                    textLines: optPage.textLines,
-                    embeddedImages: optPage.embeddedImages,
-                  })
-                  if (croppedOpt) nextOptImgs[bi] = croppedOpt
-                }
-                if (nextOptImgs.some(Boolean)) {
-                  q.optionImages = nextOptImgs
-                  const paddedOpts = Array.isArray(q.options) ? [...q.options] : []
-                  while (paddedOpts.length < Math.min(4, nextOptImgs.length)) {
-                    paddedOpts.push(`Option ${["A", "B", "C", "D"][paddedOpts.length] || paddedOpts.length + 1}`)
-                  }
-                  q.options = paddedOpts
-                }
-              }
-            }
-
-            allExtracted.push(q)
-          }
+          failedWindows += 1
+          lastErrorMsg = firstTry.errMsg
         }
       } catch (err: any) {
         failedWindows += 1
@@ -810,7 +860,7 @@ export async function extractQuestionsFromPdfInBrowser(
           phase: "extracting",
           completed: completedWindows,
           total: totalWindows,
-          message: `Visually extracting pages (${completedWindows}/${totalWindows} batches, ${allExtracted.length} found)...`,
+          message: `Fast extracting pages (${completedWindows}/${totalWindows} batches, ${allExtracted.length} found)...`,
         })
       }
     }

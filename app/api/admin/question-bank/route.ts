@@ -44,7 +44,9 @@ export async function GET(req: Request) {
     const difficulty = searchParams.get("difficulty") || ""
     const search = (searchParams.get("search") || "").trim()
     const page = Math.max(1, Number(searchParams.get("page")) || 1)
-    const limit = Math.min(100, Math.max(10, Number(searchParams.get("limit")) || 25))
+    const maxLimit = pyqReference ? 300 : 100
+    const defaultLimit = pyqReference ? 300 : 25
+    const limit = Math.min(maxLimit, Math.max(10, Number(searchParams.get("limit")) || defaultLimit))
 
     const nonHfGuard: Record<string, unknown> = {
       uploadedBy: { $not: /^huggingface/i },

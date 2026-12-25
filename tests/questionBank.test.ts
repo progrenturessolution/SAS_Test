@@ -3,7 +3,9 @@ import assert from "node:assert/strict"
 import zlib from "node:zlib"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "../lib/pyqYears"
 import {
+  buildSmartPdfExtractionWindows,
   cleanDiagramPixelsAndGetTrim,
+  doesPageBoundarySplitQuestion,
   isBoilerplateOrProseLine,
   refineDiagramBox,
 } from "../lib/pdfDiagramUtils"
@@ -895,4 +897,30 @@ test("parseAnswerKeyDetailsFromText extracts continuation pages past Q135 with s
   assert.equal(tinyTailDetails.answerKeyMap["136"], "D")
   assert.equal(tinyTailDetails.answerKeyMap["137"], "B")
   assert.equal(tinyTailDetails.subjectByQuestion["137"], "Chemistry")
+})
+
+test("buildSmartPdfExtractionWindows avoids redundant overlaps on clean pages and bridges split questions", () => {
+  const cleanPage2 = "ExamGOAL\nQ1. First question?\n(A) 1 (B) 2 (C) 3 (D) 4\nOpen solution"
+  const cleanPage3 = "ExamGOAL\nQ2. Second question?\n(A) 1 (B) 2 (C) 3 (D) 4\nOpen solution"
+  const splitStartPage4 = "ExamGOAL\nQ3. Partial stem only?\n(A) First option\nOpen solution"
+  const splitContPage5 = "ExamGOAL\n(B) Second option\n(C) Third option\n(D) Fourth option\nQ4. Next question?"
+  const cleanPage6 = "ExamGOAL\nPhysics 50 questions\nQ5. Start physics?\n(A) 1 (B) 2 (C) 3 (D) 4"
+
+  assert.equal(doesPageBoundarySplitQuestion(cleanPage2, cleanPage3), false)
+  assert.equal(doesPageBoundarySplitQuestion(splitStartPage4, splitContPage5), true)
+
+  // Clean pages 2,3,4,5 (say pages 1..4) -> 2 compact batches [[1,2],[3,4]] instead of 3+ overlapping batches
+  const cleanTexts = [cleanPage2, cleanPage3, cleanPage2, cleanPage3]
+  assert.deepEqual(buildSmartPdfExtractionWindows([1, 2, 3, 4], cleanTexts), [
+    [1, 2],
+    [3, 4],
+  ])
+
+  // When page 2 splits into page 3 (across batch boundary), a [2,3] bridge window is automatically inserted
+  const splitTexts = [cleanPage2, splitStartPage4, splitContPage5, cleanPage6]
+  assert.deepEqual(buildSmartPdfExtractionWindows([1, 2, 3, 4], splitTexts), [
+    [1, 2],
+    [2, 3],
+    [3, 4],
+  ])
 })

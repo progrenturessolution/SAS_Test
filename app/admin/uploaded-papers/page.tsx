@@ -10,17 +10,29 @@ import {
   Calendar,
   Trash2,
   Edit3,
-  ExternalLink,
   Loader2,
   X,
   ChevronDown,
   Layers,
   BookOpen,
+  ArrowLeft,
+  Download,
+  Printer,
+  FileDown,
+  Check,
+  Hash,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/toaster"
 import { EXAM_TARGETS } from "@/lib/curriculumData"
 import { PYQ_YEAR_OPTIONS } from "@/lib/pyqYears"
+import { isBankOptionMarkedCorrect } from "@/lib/questionBankClientUtils"
+import { MathRenderer } from "@/components/exam/MathRenderer"
+import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
+import {
+  PrintableExamPaper,
+  type GeneratedCompetitiveQuestion,
+} from "@/components/admin/PrintableExamPaper"
 
 interface UploadedPaperSummary {
   pyqReference: string
@@ -34,8 +46,47 @@ interface UploadedPaperSummary {
   updatedAt?: string | null
 }
 
+interface PaperQuestionItem {
+  _id: string
+  questionNumber?: number
+  examTargets: string[]
+  subject: string
+  classLevel: string
+  chapter: string
+  topic?: string
+  isPYQ: boolean
+  pyqYear: number | null
+  pyqReference: string
+  questionFormat: string
+  type: string
+  difficulty: "easy" | "medium" | "hard"
+  questionText: string
+  questionImage?: string
+  options: string[]
+  optionImages?: string[]
+  correctAnswer: string | string[]
+  blanks?: Array<{
+    id?: number
+    label?: string
+    answer: string
+    alsoAccept?: string[]
+  }>
+  explanation: string
+  marks: number
+  negativeMark: number
+}
+
 function getExamTitle(examId: string): string {
   return EXAM_TARGETS.find((e) => e.id === examId)?.title || examId.replace(/_/g, " ")
+}
+
+function sortPaperQuestions(list: PaperQuestionItem[]): PaperQuestionItem[] {
+  return [...list].sort((a, b) => {
+    const na = typeof a.questionNumber === "number" && a.questionNumber > 0 ? a.questionNumber : 999999
+    const nb = typeof b.questionNumber === "number" && b.questionNumber > 0 ? b.questionNumber : 999999
+    if (na !== nb) return na - nb
+    return String(a._id || "").localeCompare(String(b._id || ""))
+  })
 }
 
 export default function UploadedPapersPage() {
@@ -51,6 +102,21 @@ export default function UploadedPapersPage() {
   const [yearFilter, setYearFilter] = useState("")
   const [groupMode, setGroupMode] = useState<"year" | "list">("year")
 
+  // In-page Paper Question Viewer + Download State
+  const [activePaper, setActivePaper] = useState<UploadedPaperSummary | null>(null)
+  const [paperQuestions, setPaperQuestions] = useState<PaperQuestionItem[]>([])
+  const [loadingPaperQuestions, setLoadingPaperQuestions] = useState(false)
+  const [paperSubjectFilter, setPaperSubjectFilter] = useState<string>("all")
+  const [paperSearch, setPaperSearch] = useState("")
+  const [showNumberJump, setShowNumberJump] = useState(false)
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false)
+  const [printableMode, setPrintableMode] = useState<"student" | "teacher" | null>(null)
+  const [printableData, setPrintableData] = useState<{
+    paper: UploadedPaperSummary
+    questions: GeneratedCompetitiveQuestion[]
+  } | null>(null)
+  const [downloadingPaperKey, setDownloadingPaperKey] = useState<string | null>(null)
+
   // Rename / Edit Paper Metadata Modal
   const [editingPaper, setEditingPaper] = useState<{
     oldReference: string
@@ -60,6 +126,172 @@ export default function UploadedPapersPage() {
     examTargets: string[]
   } | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
+
+  const fetchPaperQuestionsList = useCallback(async (paper: UploadedPaperSummary) => {
+    const params = new URLSearchParams()
+    params.set("page", "1")
+    params.set("limit", "300")
+    params.set("pyqReference", paper.pyqReference)
+    if (paper.pyqYear) params.set("pyqYear", String(paper.pyqYear))
+
+    const res = await fetch(`/api/admin/question-bank?${params.toString()}`, {
+      credentials: "include",
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || "Failed to load paper questions")
+    return sortPaperQuestions(Array.isArray(data.items) ? data.items : [])
+  }, [])
+
+  const openPaperQuestions = useCallback(
+    async (paper: UploadedPaperSummary) => {
+      setActivePaper(paper)
+      setPaperSubjectFilter("all")
+      setPaperSearch("")
+      setShowNumberJump(false)
+      setDownloadMenuOpen(false)
+      setLoadingPaperQuestions(true)
+      try {
+        const list = await fetchPaperQuestionsList(paper)
+        setPaperQuestions(list)
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to load questions for this paper")
+        setPaperQuestions([])
+      } finally {
+        setLoadingPaperQuestions(false)
+      }
+    },
+    [fetchPaperQuestionsList]
+  )
+
+  const toPrintableQuestions = useCallback(
+    (list: PaperQuestionItem[]): GeneratedCompetitiveQuestion[] =>
+      list.map((q, idx) => ({
+        id: String(q._id || idx + 1),
+        type: (q.type || "mcq") as GeneratedCompetitiveQuestion["type"],
+        questionFormat: q.questionFormat,
+        questionText: q.questionText,
+        ...(q.questionImage ? { questionImage: q.questionImage } : {}),
+        difficulty: q.difficulty || "medium",
+        marks: q.marks || 4,
+        negativeMark: q.negativeMark ?? 0,
+        options: Array.isArray(q.options) ? q.options : [],
+        ...(Array.isArray(q.optionImages) && q.optionImages.some(Boolean)
+          ? { optionImages: q.optionImages }
+          : {}),
+        correctAnswer: q.correctAnswer,
+        ...(Array.isArray(q.blanks) && q.blanks.length > 0 ? { blanks: q.blanks } : {}),
+        explanation: q.explanation || "",
+        chapter: q.chapter || q.subject || "General",
+        pyqReference: q.pyqReference,
+      })),
+    []
+  )
+
+  const triggerDownloadPdf = async (
+    paper: UploadedPaperSummary,
+    mode: "student" | "teacher",
+    preloadedQuestions?: PaperQuestionItem[]
+  ) => {
+    const key = `${paper.pyqReference}::${paper.pyqYear ?? "na"}`
+    setDownloadMenuOpen(false)
+    try {
+      let list = preloadedQuestions
+      if (!list) {
+        setDownloadingPaperKey(key)
+        list = await fetchPaperQuestionsList(paper)
+      }
+      if (list.length === 0) {
+        toast.error("No questions found in this paper to download.")
+        return
+      }
+      setPrintableData({
+        paper,
+        questions: toPrintableQuestions(list),
+      })
+      setPrintableMode(mode)
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to prepare PDF download")
+    } finally {
+      setDownloadingPaperKey(null)
+    }
+  }
+
+  const triggerDownloadJson = async (
+    paper: UploadedPaperSummary,
+    preloadedQuestions?: PaperQuestionItem[]
+  ) => {
+    const key = `${paper.pyqReference}::${paper.pyqYear ?? "na"}`
+    setDownloadMenuOpen(false)
+    try {
+      let list = preloadedQuestions
+      if (!list) {
+        setDownloadingPaperKey(key)
+        list = await fetchPaperQuestionsList(paper)
+      }
+      if (list.length === 0) {
+        toast.error("No questions found to export.")
+        return
+      }
+      const payload = {
+        paper: paper.pyqReference,
+        pyqYear: paper.pyqYear,
+        examTargets: paper.examTargets,
+        totalQuestions: list.length,
+        exportedAt: new Date().toISOString(),
+        questions: list.map((q, idx) => ({
+          questionNumber: q.questionNumber ?? idx + 1,
+          subject: q.subject,
+          classLevel: q.classLevel,
+          chapter: q.chapter,
+          questionFormat: q.questionFormat,
+          difficulty: q.difficulty,
+          questionText: q.questionText,
+          ...(q.questionImage ? { questionImage: q.questionImage } : {}),
+          options: q.options,
+          ...(q.optionImages?.some(Boolean) ? { optionImages: q.optionImages } : {}),
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          marks: q.marks,
+          negativeMark: q.negativeMark,
+        })),
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      const slug = paper.pyqReference
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+      a.href = url
+      a.download = `${slug || "pyq-paper"}.json`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      toast.success(`Downloaded ${list.length} questions as JSON`)
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export paper")
+    } finally {
+      setDownloadingPaperKey(null)
+    }
+  }
+
+  const handleDeleteSingleQuestion = async (qId: string) => {
+    if (!window.confirm("Delete this question from this uploaded paper?")) return
+    try {
+      const res = await fetch(`/api/admin/question-bank?id=${encodeURIComponent(qId)}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to delete question")
+      setPaperQuestions((prev) => prev.filter((item) => item._id !== qId))
+      toast.success("Question deleted from paper")
+      void loadUploadedPapers()
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete question")
+    }
+  }
 
   const loadUploadedPapers = useCallback(async () => {
     setLoading(true)
@@ -123,6 +355,32 @@ export default function UploadedPapersPage() {
     [filteredPapers]
   )
 
+  const paperSubjectsSummary = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const q of paperQuestions) {
+      const sub = q.subject || "Physics"
+      counts[sub] = (counts[sub] || 0) + 1
+    }
+    const order = ["Physics", "Chemistry", "Mathematics", "Biology"]
+    return Object.entries(counts).sort(
+      (a, b) => (order.indexOf(a[0]) === -1 ? 99 : order.indexOf(a[0])) - (order.indexOf(b[0]) === -1 ? 99 : order.indexOf(b[0]))
+    )
+  }, [paperQuestions])
+
+  const filteredPaperQuestions = useMemo(() => {
+    const term = paperSearch.trim().toLowerCase()
+    const numTerm = term.replace(/^q/i, "").trim()
+    const isNumQuery = /^\d{1,3}$/.test(numTerm)
+    return paperQuestions.filter((q, idx) => {
+      if (paperSubjectFilter !== "all" && q.subject !== paperSubjectFilter) return false
+      if (!term) return true
+      const displayNum = String(q.questionNumber ?? idx + 1)
+      if (isNumQuery && displayNum === numTerm) return true
+      const hay = `${displayNum} ${q.questionText} ${q.chapter} ${q.subject}`.toLowerCase()
+      return hay.includes(term)
+    })
+  }, [paperQuestions, paperSubjectFilter, paperSearch])
+
   const handleDeletePaper = async (paper: UploadedPaperSummary) => {
     if (
       !window.confirm(
@@ -142,6 +400,14 @@ export default function UploadedPapersPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to delete uploaded paper")
       toast.success(`Deleted "${paper.pyqReference}" (${data.deletedCount || 0} questions)`)
+      if (
+        activePaper &&
+        activePaper.pyqReference === paper.pyqReference &&
+        activePaper.pyqYear === paper.pyqYear
+      ) {
+        setActivePaper(null)
+        setPaperQuestions([])
+      }
       void loadUploadedPapers()
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete paper")
@@ -280,13 +546,27 @@ export default function UploadedPapersPage() {
           </span>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <Link
-              href={`/admin/question-bank?${viewParams.toString()}`}
-              className="px-2.5 py-1.5 rounded-lg bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+            <button
+              type="button"
+              onClick={() => void openPaperQuestions(paper)}
+              className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
             >
+              <BookOpen size={11} />
               <span>Questions</span>
-              <ExternalLink size={11} />
-            </Link>
+            </button>
+            <button
+              type="button"
+              disabled={downloadingPaperKey === `${paper.pyqReference}::${paper.pyqYear ?? "na"}`}
+              onClick={() => void triggerDownloadPdf(paper, "teacher")}
+              title="Download Paper PDF (With Answer Key)"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-[#2D3A4A] hover:bg-slate-100 cursor-pointer transition-colors disabled:opacity-50"
+            >
+              {downloadingPaperKey === `${paper.pyqReference}::${paper.pyqYear ?? "na"}` ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -321,34 +601,358 @@ export default function UploadedPapersPage() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       <Toaster />
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-            Uploaded Papers
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Track every PYQ PDF &amp; paper set you have uploaded year-wise and exam-wise. All papers listed here automatically appear in Organization PYQ Section.
-          </p>
-        </div>
+      {activePaper ? (
+        <div className="space-y-5">
+          {/* Opened Paper Header */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePaper(null)
+                    setPaperQuestions([])
+                    setDownloadMenuOpen(false)
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#324158] hover:text-slate-900 cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Back to Uploaded Papers</span>
+                </button>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <Link
-            href="/admin/question-bank"
-            className="rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all inline-flex items-center gap-1.5"
-          >
-            <BookOpen size={14} />
-            <span>Browse All Questions</span>
-          </Link>
-          <Link
-            href="/admin/question-bank?upload=1"
-            className="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all inline-flex items-center gap-2"
-          >
-            <Upload size={15} />
-            <span>Upload New Paper</span>
-          </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg sm:text-xl font-bold text-slate-900 break-words">
+                    {activePaper.pyqReference}
+                  </h1>
+                  {activePaper.pyqYear && (
+                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                      {activePaper.pyqYear}
+                    </span>
+                  )}
+                  {activePaper.examTargets.map((ex) => (
+                    <span
+                      key={ex}
+                      className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] text-[10px] font-bold"
+                    >
+                      {getExamTitle(ex)}
+                    </span>
+                  ))}
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-[#324158] text-[11px] font-extrabold">
+                    {loadingPaperQuestions ? "..." : `${paperQuestions.length} Questions`}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-nowrap items-center gap-1.5 shrink-0 relative">
+                <button
+                  type="button"
+                  disabled={loadingPaperQuestions || paperQuestions.length === 0}
+                  onClick={() => setShowNumberJump((p) => !p)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                    showNumberJump
+                      ? "bg-[#eaf0f8] border-[#324158] text-[#2D3A4A]"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <Hash size={12} /> Jump to Q#
+                </button>
+
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    disabled={loadingPaperQuestions || paperQuestions.length === 0}
+                    onClick={() => setDownloadMenuOpen((p) => !p)}
+                    className="px-3 py-1.5 rounded-lg bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    <Download size={12} />
+                    <span>Download Paper</span>
+                    <ChevronDown size={12} />
+                  </button>
+
+                  {downloadMenuOpen && (
+                    <div className="absolute right-0 mt-1.5 w-64 rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5 z-30 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => void triggerDownloadPdf(activePaper, "student", paperQuestions)}
+                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Printer size={14} className="text-[#324158]" />
+                        <div>
+                          <p>Download PDF (Question Paper)</p>
+                          <p className="text-[10px] font-normal text-slate-500">Clean exam booklet without ticks</p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void triggerDownloadPdf(activePaper, "teacher", paperQuestions)}
+                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Printer size={14} className="text-emerald-600" />
+                        <div>
+                          <p>Download PDF (With Answer Key)</p>
+                          <p className="text-[10px] font-normal text-slate-500">Includes answers, grid &amp; solutions</p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void triggerDownloadJson(activePaper, paperQuestions)}
+                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-800 flex items-center gap-2 cursor-pointer"
+                      >
+                        <FileDown size={14} className="text-blue-600" />
+                        <div>
+                          <p>Download JSON</p>
+                          <p className="text-[10px] font-normal text-slate-500">Structured Q1–Q{paperQuestions.length} export</p>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDeletePaper(activePaper)}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 size={12} /> Delete Paper
+                </button>
+              </div>
+            </div>
+
+            {/* Subject Filter Pills + Search */}
+            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPaperSubjectFilter("all")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+                    paperSubjectFilter === "all"
+                      ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  All ({paperQuestions.length})
+                </button>
+                {paperSubjectsSummary.map(([sub, cnt]) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => setPaperSubjectFilter(sub)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+                      paperSubjectFilter === sub
+                        ? "bg-[#eaf0f8] text-[#2D3A4A] border-[#324158]"
+                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {sub} ({cnt})
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative min-w-[220px] sm:w-72">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={paperSearch}
+                  onChange={(e) => setPaperSearch(e.target.value)}
+                  placeholder="Filter by Q no (e.g. 136), text, chapter..."
+                  className="w-full h-9 pl-8 pr-8 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D3A4A]/20"
+                />
+                {paperSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPaperSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Question Number Navigator Strip */}
+            {showNumberJump && filteredPaperQuestions.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Click any question number to jump directly:
+                </p>
+                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-1">
+                  {filteredPaperQuestions.map((q, idx) => {
+                    const num = q.questionNumber ?? idx + 1
+                    return (
+                      <button
+                        key={q._id || num}
+                        type="button"
+                        onClick={() => {
+                          const el = document.getElementById(`paper-q-${q._id || idx}`)
+                          el?.scrollIntoView({ behavior: "smooth", block: "center" })
+                        }}
+                        className="min-w-[34px] h-7 px-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-[#2D3A4A] hover:text-white hover:border-[#2D3A4A] text-[11px] font-bold text-[#324158] cursor-pointer transition-colors"
+                      >
+                        Q{num}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Paper Questions List */}
+          {loadingPaperQuestions ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 flex items-center justify-center gap-2 text-xs font-medium text-slate-500">
+              <Loader2 size={16} className="animate-spin" /> Loading paper questions...
+            </div>
+          ) : filteredPaperQuestions.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+              No questions matched your filter inside this paper.
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {filteredPaperQuestions.map((q, idx) => {
+                const displayNum = q.questionNumber ?? idx + 1
+                const viewEditParams = new URLSearchParams()
+                if (activePaper.examTargets[0]) viewEditParams.set("exam", activePaper.examTargets[0])
+                if (activePaper.pyqYear) viewEditParams.set("pyqYear", String(activePaper.pyqYear))
+                viewEditParams.set("pyqReference", activePaper.pyqReference)
+
+                return (
+                  <div
+                    id={`paper-q-${q._id || idx}`}
+                    key={q._id || idx}
+                    className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#2D3A4A] text-white text-xs font-extrabold">
+                          Q{displayNum}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] text-[11px] font-bold">
+                          {q.subject} · Class {q.classLevel}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                          {q.chapter}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 text-[10px] font-semibold uppercase">
+                          {q.difficulty}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={`/admin/question-bank?${viewEditParams.toString()}`}
+                          title="Edit in Question Bank"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#324158] hover:bg-slate-100"
+                        >
+                          <Edit3 size={14} />
+                        </Link>
+                        {q._id && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSingleQuestion(q._id)}
+                            title="Delete Question"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-xs sm:text-sm text-slate-800">
+                      <MathRenderer content={q.questionText} />
+                    </div>
+
+                    {q.questionImage && (
+                      <div className="max-w-md">
+                        <QuestionDiagram src={q.questionImage} alt={`Question ${displayNum} diagram`} />
+                      </div>
+                    )}
+
+                    {q.options && q.options.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {q.options.map((opt, oi) => {
+                          const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
+                          const optImg = q.optionImages?.[oi]
+                          const isCorrect = isBankOptionMarkedCorrect(q, opt, oi)
+                          const showOptText = !optImg || !/^Option\s+[A-D]$/i.test(opt.trim())
+                          return (
+                            <div
+                              key={oi}
+                              className={`px-3 py-2 rounded-xl border text-xs flex items-start gap-2 ${
+                                isCorrect
+                                  ? "bg-emerald-50/75 border-emerald-400 text-emerald-950 font-medium"
+                                  : "bg-slate-50/60 border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              <span
+                                className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                                  isCorrect
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-white border border-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {isCorrect ? <Check size={12} /> : label}
+                              </span>
+                              <div className="flex-1 min-w-0 space-y-1.5">
+                                {optImg && (
+                                  <img
+                                    src={optImg}
+                                    alt={`Option ${label}`}
+                                    className="max-h-24 rounded-lg border border-slate-200 bg-white object-contain"
+                                  />
+                                )}
+                                {showOptText && <MathRenderer content={opt} />}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 font-semibold">
+                          Numerical / Integer
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold">
+                          Answer: {Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : q.correctAnswer}
+                        </span>
+                      </div>
+                    )}
+
+                    {q.explanation && (
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-700 block mb-0.5">Answer / Note:</span>
+                        <MathRenderer content={q.explanation} />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
+                Uploaded Papers
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Track every PYQ PDF &amp; paper set year-wise and exam-wise. Click Questions to view Q1–Qn or download cleanly.
+              </p>
+            </div>
+
+            <div className="flex flex-nowrap items-center gap-2 shrink-0">
+              <Link
+                href="/admin/question-bank?upload=1"
+                className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Upload size={13} />
+                <span>Upload PYQ PDF</span>
+              </Link>
+            </div>
+          </div>
 
       {legacyHfCount > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -659,6 +1263,26 @@ export default function UploadedPapersPage() {
             </div>
           </form>
         </div>
+      )}
+        </>
+      )}
+
+      {printableMode && printableData && (
+        <PrintableExamPaper
+          isOpen={true}
+          onClose={() => {
+            setPrintableMode(null)
+            setPrintableData(null)
+          }}
+          questions={printableData.questions}
+          examTitle={printableData.paper.pyqReference}
+          subject={printableData.paper.subjects.join(", ") || "All Subjects"}
+          examTarget={printableData.paper.examTargets[0] || "MHT_CET"}
+          grade="11 & 12"
+          durationMinutes={printableData.questions.length >= 140 ? 180 : 90}
+          defaultMode={printableMode}
+          instituteName="PYQ Question Bank"
+        />
       )}
     </div>
   )

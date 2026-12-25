@@ -25,6 +25,7 @@ import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
 import { CodingStudioModal, DEFAULT_TEMPLATES, DEFAULT_DRIVERS } from "@/components/exam/CodingStudioModal"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
+import { FlowStepper } from "@/components/ui/FlowStepper"
 import { STUDIO_LANGUAGES, CODING_OUTPUT_LANGUAGES, getCodingOutputLanguageLabel, normalizeCodingOutputLanguage, normalizeTemplateMap } from "@/lib/codingProblem"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import { toast } from "sonner"
@@ -217,103 +218,17 @@ const TYPE_META: Record<QuestionType, { label: string; color: string; icon: Reac
 
 function Stepper({ step, onStepClick }: { step: number; onStepClick?: (step: number) => void }) {
   const steps = [
-    { n: 1, label: "Questions" },
-    { n: 2, label: "Exam Details" },
-    { n: 3, label: "Settings" },
+    { step: 1, label: "Questions" },
+    { step: 2, label: "Exam Details" },
+    { step: 3, label: "Settings" },
   ]
 
   return (
-    <>
-      {/* Mobile Dedicated Stepper (sm:hidden) */}
-      <div className="sm:hidden mb-5 bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="w-6 h-6 rounded-lg bg-primary text-white text-xs font-semibold flex items-center justify-center shadow-2xs">
-              {step}
-            </span>
-            <div>
-              <p className="text-xs font-semibold text-slate-900 leading-none">
-                {steps[step - 1]?.label}
-              </p>
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                Step {step} of {steps.length}
-              </p>
-            </div>
-          </div>
-          <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-            {Math.round((step / steps.length) * 100)}% Done
-          </span>
-        </div>
-
-        {/* 3-Step Quick Action Touch Buttons */}
-        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-          {steps.map((s) => {
-            const isCurrent = s.n === step
-            const isComplete = s.n < step
-            return (
-              <button
-                key={s.n}
-                type="button"
-                onClick={() => onStepClick?.(s.n)}
-                className={`h-9 rounded-xl flex items-center justify-center text-xs font-medium transition-all cursor-pointer ${
-                  isCurrent
-                    ? "bg-primary text-white shadow-xs font-semibold ring-2 ring-primary/25"
-                    : isComplete
-                    ? "bg-primary/15 text-primary border border-primary/30 font-semibold"
-                    : "bg-slate-50 text-slate-400 border border-slate-200/60"
-                }`}
-                title={s.label}
-              >
-                {isComplete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : `${s.n}. ${s.label.split(" ")[0]}`}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Desktop Stepper (hidden sm:block) */}
-      <div className="hidden sm:block mb-6 bg-white rounded-2xl border border-slate-200/80 px-4 py-5 sm:px-8 shadow-xs">
-        <div className="flex items-center justify-between max-w-2xl mx-auto">
-          {steps.map((s, index) => {
-            const isCurrent = s.n === step
-            const isComplete = s.n < step
-            return (
-              <div key={s.n} className="flex-1 flex items-center">
-                <div className="flex flex-col items-center flex-1">
-                  <button
-                    type="button"
-                    onClick={() => onStepClick?.(s.n)}
-                    className={`flex items-center justify-center w-8 h-8 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                      isCurrent
-                        ? "bg-primary text-white shadow-sm ring-2 ring-primary/25 ring-offset-2"
-                        : isComplete
-                        ? "bg-primary text-white shadow-sm"
-                        : "bg-white text-slate-400 border border-slate-300 hover:border-slate-400"
-                    }`}
-                  >
-                    {isComplete ? <Check className="w-4 h-4 stroke-[2.5]" /> : s.n}
-                  </button>
-                  <span
-                    className={`mt-2 text-xs font-medium transition-colors text-center ${
-                      isCurrent ? "text-slate-900 font-semibold" : isComplete ? "text-primary font-medium" : "text-slate-400"
-                    }`}
-                  >
-                    {s.label}
-                  </span>
-                </div>
-                {index < steps.length - 1 && (
-                  <div
-                    className={`h-[1.5px] w-full max-w-[120px] -mt-5 transition-colors ${
-                      s.n < step ? "bg-primary" : "bg-slate-200"
-                    }`}
-                  />
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </>
+    <FlowStepper
+      steps={steps}
+      currentStep={step}
+      onStepClick={onStepClick}
+    />
   )
 }
 

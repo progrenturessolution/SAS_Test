@@ -11,6 +11,7 @@ import {
   Loader2,
   Search,
   Upload,
+  X,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/toaster"
@@ -238,26 +239,31 @@ export default function SuperAdminChapterWisePage() {
                 </div>
 
                 <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      openChapterUpload(ch)
-                    }}
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Upload size={12} /> Upload Questions
-                  </button>
+                  <span className="text-[11px] text-slate-400">
+                    {total > 0 ? `${total} Q ready` : "No Qs uploaded"}
+                  </span>
 
-                  {total > 0 && (
-                    <Link
-                      href={`/admin/question-bank?${viewParams.toString()}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {total > 0 && (
+                      <Link
+                        href={`/admin/question-bank?${viewParams.toString()}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Eye size={11} /> View
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openChapterUpload(ch)
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Eye size={12} /> View
-                    </Link>
-                  )}
+                      <Upload size={11} /> Upload
+                    </button>
+                  </div>
                 </div>
               </div>
             )
@@ -272,22 +278,25 @@ export default function SuperAdminChapterWisePage() {
       <Toaster />
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             Chapter-Wise Question Bank
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Exact Class 11 &amp; 12 chapters shown to Organizations — click any chapter to upload PDF, Word, Excel, or manual questions.
+            Exact Class 11 &amp; 12 chapters shown to Organizations — click any chapter card to upload or browse its questions.
           </p>
         </div>
 
-        <Link
-          href="/admin/question-bank"
-          className="self-start sm:self-auto rounded-xl px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs inline-flex items-center gap-1.5"
-        >
-          <BookOpen size={14} className="text-[#324158]" /> View All Questions
-        </Link>
+        <div className="flex flex-nowrap items-center gap-2 shrink-0">
+          <Link
+            href="/admin/question-bank?scope=subject_wise&isPYQ=0&upload=1"
+            className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Upload size={13} />
+            <span>Upload Chapter PDF</span>
+          </Link>
+        </div>
       </div>
 
       {/* 3 Clean Summary Cards */}
@@ -358,14 +367,14 @@ export default function SuperAdminChapterWisePage() {
           ))}
         </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0">
             {availableSubjects.map((sub) => (
               <button
                 key={sub}
                 type="button"
                 onClick={() => setSelectedSubject(sub)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   selectedSubject === sub
                     ? "bg-[#eaf0f8] text-[#2D3A4A] border-[#324158]"
                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
@@ -376,22 +385,31 @@ export default function SuperAdminChapterWisePage() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <div className="relative min-w-[210px] flex-1 sm:w-56">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search chapter name..."
-                className="w-full h-9 pl-8 pr-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D3A4A]/20"
+                className="w-full h-9 pl-8 pr-8 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D3A4A]/20"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
             <select
               value={selectedClass}
               onChange={(e) => setSelectedClass(e.target.value as "" | "11" | "12")}
-              className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700"
+              className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 shrink-0"
             >
               <option value="">All Classes</option>
               <option value="11">Class 11</option>
@@ -401,7 +419,7 @@ export default function SuperAdminChapterWisePage() {
             <select
               value={coverageFilter}
               onChange={(e) => setCoverageFilter(e.target.value as "all" | "with_qs" | "empty")}
-              className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700"
+              className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 shrink-0"
             >
               <option value="all">All Chapters</option>
               <option value="with_qs">Has Questions</option>

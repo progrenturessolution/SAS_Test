@@ -67,6 +67,7 @@ import { MathRenderer } from "@/components/exam/MathRenderer"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
+import { FlowStepper } from "@/components/ui/FlowStepper"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "@/lib/pyqYears"
 import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
@@ -588,6 +589,7 @@ export function EntranceExamStudio({
   const [selectedBankShiftYear, setSelectedBankShiftYear] = useState<string>("")
   const [selectedBankShiftId, setSelectedBankShiftId] = useState<string>("")
   const [loadedShiftId, setLoadedShiftId] = useState<string>("")
+  const [subjectMarksDraft, setSubjectMarksDraft] = useState<Record<string, string>>({})
   const [bankAvailability, setBankAvailability] = useState<{
     totalAvailable: number
     bySubject: Record<string, number>
@@ -1739,6 +1741,7 @@ export function EntranceExamStudio({
     setSelectedBankShiftYear("")
     setSelectedBankShiftId("")
     setLoadedShiftId("")
+    setSubjectMarksDraft({})
     setBankAvailability((prev) => ({
       ...prev,
       shiftOptions: [],
@@ -2795,34 +2798,57 @@ export function EntranceExamStudio({
         setActiveSubjectTab(effectiveSubs[0] || "Physics")
       }
 
+      const syncedDefaults = getSynchronizedConfigs(selectedExam, effectiveSubs).dist
+      const defaultExamMpq = currentExamMeta.defaultMarksPerQuestion || 4
+      const perSubMpq: Record<string, number> = {}
+      const allPaperSubs = Array.from(
+        new Set([...effectiveSubs, ...Array.from(loadedSubjectSet)])
+      )
+      for (const sub of allPaperSubs) {
+        const existingMpq = Number(subjectDist[sub]?.marksPerQuestion || 0)
+        const syncedMpq = Number(syncedDefaults[sub]?.marksPerQuestion || 0)
+        perSubMpq[sub] = existingMpq > 0 ? existingMpq : syncedMpq > 0 ? syncedMpq : defaultExamMpq
+      }
+
+      const loadedWithMarks: GeneratedCompetitiveQuestion[] = loaded.map((q) => {
+        const subName = String(q.subject || "").trim() || effectiveSubs[0] || "Physics"
+        const subMpq = perSubMpq[subName] ?? defaultExamMpq
+        return {
+          ...q,
+          marks: subMpq,
+        }
+      })
+
       const nextDist: Record<string, SubjectConfig> = { ...subjectDist }
       for (const sub of effectiveSubs) {
-        const subQs = loaded.filter((q) => q.subject === sub)
-        const marksSum = subQs.reduce((s, q) => s + (Number(q.marks) || 4), 0)
+        const subQs = loadedWithMarks.filter((q) => q.subject === sub)
+        const mpq = perSubMpq[sub] ?? defaultExamMpq
+        const marksSum = Math.round(subQs.reduce((s, q) => s + (Number(q.marks) || mpq), 0) * 100) / 100
         nextDist[sub] = {
           questions: subQs.length,
-          marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
+          marksPerQuestion: mpq,
           marks: marksSum,
         }
       }
       setSubjectDist(nextDist)
-      setGeneratedQuestions(loaded)
-      setSelectedQuestionIds(new Set(loaded.map((q) => q.id)))
+      setSubjectMarksDraft({})
+      setGeneratedQuestions(loadedWithMarks)
+      setSelectedQuestionIds(new Set(loadedWithMarks.map((q) => q.id)))
       setLoadedShiftId(targetShift.id)
       setExamTitle(targetShift.label)
-      const totalM = loaded.reduce((s, q) => s + (Number(q.marks) || 4), 0)
+      const totalM = Math.round(loadedWithMarks.reduce((s, q) => s + (Number(q.marks) || defaultExamMpq), 0) * 100) / 100
       setExamTotalMarks(totalM)
       setPassMarks(Math.round(totalM * 0.4))
       const dur =
         selectedExam === "NEET"
-          ? Math.max(180, loaded.length)
+          ? Math.max(180, loadedWithMarks.length)
           : selectedExam === "JEE_MAIN"
             ? 180
-            : Math.max(30, Math.round(loaded.length * 1.5))
+            : Math.max(30, Math.round(loadedWithMarks.length * 1.5))
       setDuration(dur)
 
       toast.success(
-        `Loaded exact paper: ${loaded.length} real questions from "${targetShift.label}" (Question Bank — Zero AI)!`
+        `Loaded exact paper: ${loadedWithMarks.length} real questions (${totalM} Marks) from "${targetShift.label}"!`
       )
       setTimeout(() => {
         document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -2926,6 +2952,7 @@ export function EntranceExamStudio({
 
       if (editingExamId) setHasRegeneratedQuestions(true)
 
+      setSubjectMarksDraft({})
       setGeneratedQuestions(loaded)
       setSelectedQuestionIds(new Set(loaded.map((q) => q.id)))
       const examLabel = EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam
@@ -4106,8 +4133,69 @@ export function EntranceExamStudio({
     )
   }
 
+  const handleLoadedPaperSubjectMarksChange = (subjectName: string, rawVal: string) => {
+    setSubjectMarksDraft((prev) => ({ ...prev, [subjectName]: rawVal }))
+    if (!rawVal.trim()) return
+
+    const parsed = Number(rawVal)
+    if (!Number.isFinite(parsed) || parsed <= 0) return
+
+    const nextMpq = Math.min(100, Math.round(parsed * 100) / 100)
+    const nextQuestions = generatedQuestions.map((q) => {
+      const qSub = String(q.subject || "").trim() || "Other"
+      return qSub === subjectName ? { ...q, marks: nextMpq } : q
+    })
+    const subCount = nextQuestions.filter(
+      (q) => (String(q.subject || "").trim() || "Other") === subjectName
+    ).length
+    const nextSubTotal = Math.round(subCount * nextMpq * 100) / 100
+
+    setGeneratedQuestions(nextQuestions)
+    setSubjectDist((prev) => ({
+      ...prev,
+      [subjectName]: {
+        questions: subCount,
+        marksPerQuestion: nextMpq,
+        marks: nextSubTotal,
+      },
+    }))
+
+    const activeTotal =
+      selectedQuestionIds.size > 0
+        ? nextQuestions
+            .filter((q) => selectedQuestionIds.has(q.id))
+            .reduce((sum, q) => sum + (Number(q.marks) || 0), 0)
+        : nextQuestions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0)
+    const roundedTotal = Math.round(activeTotal * 100) / 100
+    setExamTotalMarks(roundedTotal)
+    setPassMarks(Math.round(roundedTotal * 0.4))
+  }
+
+  const handleLoadedPaperSubjectMarksBlur = (subjectName: string) => {
+    setSubjectMarksDraft((prev) => {
+      if (!(subjectName in prev)) return prev
+      const next = { ...prev }
+      delete next[subjectName]
+      return next
+    })
+  }
+
   const renderInlineLoadedPaperPreview = (subtitle: string) => {
     if (isGenerating || generatedQuestions.length === 0) return null
+    const SUBJECT_PRIORITY = ["Physics", "Chemistry", "Mathematics", "Biology"]
+    const loadedSubjectsPresent = Array.from(
+      new Set(generatedQuestions.map((q) => String(q.subject || "").trim() || "Other"))
+    ).sort((a, b) => {
+      const ia = SUBJECT_PRIORITY.indexOf(a)
+      const ib = SUBJECT_PRIORITY.indexOf(b)
+      if (ia !== -1 && ib !== -1) return ia - ib
+      if (ia !== -1) return -1
+      if (ib !== -1) return 1
+      return a.localeCompare(b)
+    })
+    const totalLoadedMarks =
+      Math.round(generatedQuestions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100
+
     return (
       <div
         id="inline-loaded-paper"
@@ -4116,7 +4204,7 @@ export function EntranceExamStudio({
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <h4 className="text-xs sm:text-sm font-bold text-[#324158]">
-              Question Paper Ready: {examTitle || activeShiftOption?.label} ({generatedQuestions.length} Questions)
+              Question Paper Ready: {examTitle || activeShiftOption?.label} ({generatedQuestions.length} Questions · {totalLoadedMarks} Marks)
             </h4>
             <p className="text-[11px] text-slate-500">{subtitle}</p>
           </div>
@@ -4132,6 +4220,75 @@ export function EntranceExamStudio({
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        {/* Subject-Wise Marks per Question Configuration */}
+        {loadedSubjectsPresent.length > 0 && (
+          <div className="px-4 py-3 bg-white border-b border-slate-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold text-slate-800">
+                  Marks per Question by Subject
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Set per-question marks for Physics, Chemistry, Mathematics, or Biology — total exam marks update automatically.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-bold text-[#26354B] tabular-nums">
+                Total: {totalLoadedMarks} Marks
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {loadedSubjectsPresent.map((sub) => {
+                const subQs = generatedQuestions.filter(
+                  (q) => (String(q.subject || "").trim() || "Other") === sub
+                )
+                const subCount = subQs.length
+                const currentSubMpq =
+                  Number(subQs[0]?.marks) ||
+                  subjectDist[sub]?.marksPerQuestion ||
+                  currentExamMeta.defaultMarksPerQuestion ||
+                  4
+                const inputVal =
+                  subjectMarksDraft[sub] !== undefined
+                    ? subjectMarksDraft[sub]
+                    : String(currentSubMpq)
+                const subTotalMarks =
+                  Math.round(subQs.reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100
+
+                return (
+                  <div
+                    key={sub}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">{sub}</p>
+                      <p className="text-[10px] text-slate-500 tabular-nums">
+                        {subCount} Q ·{" "}
+                        <span className="font-semibold text-[#26354B]">{subTotalMarks} Marks</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        step="any"
+                        aria-label={`${sub} marks per question`}
+                        value={inputVal}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => handleLoadedPaperSubjectMarksChange(sub, e.target.value)}
+                        onBlur={() => handleLoadedPaperSubjectMarksBlur(sub)}
+                        className="w-12 h-7 px-1 text-center rounded-lg border border-slate-300 bg-white text-xs font-bold text-[#26354B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
+                      />
+                      <span className="text-[10px] font-semibold text-slate-500">/ Q</span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="p-4 space-y-3 max-h-[480px] overflow-y-auto">
           {generatedQuestions.map((q, qIdx) => (
@@ -4179,7 +4336,7 @@ export function EntranceExamStudio({
                         key={oi}
                         className={`px-2.5 py-1.5 rounded-lg border space-y-1.5 ${
                           isAns
-                            ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold"
+                            ? "bg-[#eaf0f8] border-[#26354B]/40 text-[#26354B] font-semibold"
                             : "bg-white border-slate-200 text-slate-700"
                         }`}
                       >
@@ -4198,7 +4355,7 @@ export function EntranceExamStudio({
                   })}
                 </div>
               ) : (
-                <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 inline-block">
+                <div className="text-[11px] font-bold text-[#26354B] bg-[#eaf0f8] border border-slate-300 rounded-lg px-2.5 py-1 inline-block">
                   Numerical Answer:{" "}
                   {Array.isArray(q.correctAnswer) ? q.correctAnswer.join(", ") : q.correctAnswer}
                 </div>
@@ -4305,111 +4462,18 @@ export function EntranceExamStudio({
           </div>
         )}
 
-        {/* ─── Mobile Dedicated Stepper (sm:hidden) ─── */}
-        <div className="sm:hidden mb-5 bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-3">
-          {/* Step Info Row */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-lg bg-primary text-white text-xs font-semibold flex items-center justify-center shadow-2xs">
-                {currentStep}
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-slate-900 leading-none">
-                  {STEPS.find((s) => s.step === currentStep)?.label}
-                </p>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Step {currentStep} of {STEPS.length}
-                </p>
-              </div>
-            </div>
-
-            <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-              {Math.round((currentStep / STEPS.length) * 100)}% Done
-            </span>
-          </div>
-
-          {/* 6-Step Quick Action Touch Buttons */}
-          <div className="grid grid-cols-6 gap-1.5 pt-0.5">
-            {STEPS.map((s) => {
-              const isCurrent = s.step === currentStep
-              const isComplete = s.step < currentStep
-              const isClickable = !isGenerating && (s.step <= currentStep || (generatedQuestions.length > 0 && s.step <= 6))
-
-              return (
-                <button
-                  key={s.step}
-                  type="button"
-                  disabled={!isClickable}
-                  onClick={() => {
-                    if (isClickable) {
-                      setCurrentStep(s.step)
-                      window.scrollTo({ top: 0, behavior: "smooth" })
-                    }
-                  }}
-                  className={`h-9 rounded-xl flex items-center justify-center text-xs font-medium transition-all cursor-pointer ${
-                    isCurrent
-                      ? "bg-primary text-white shadow-xs font-semibold ring-2 ring-primary/25"
-                      : isComplete
-                      ? "bg-primary/15 text-primary border border-primary/30 font-semibold"
-                      : "bg-slate-50 text-slate-400 border border-slate-200/60 disabled:opacity-40 disabled:cursor-not-allowed"
-                  }`}
-                  title={s.label}
-                >
-                  {isComplete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : s.step}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* ─── Desktop 6-Step Stepper (hidden sm:block) ─── */}
-        <div className="hidden sm:block mb-6 bg-white rounded-2xl border border-slate-200/80 px-4 py-5 sm:px-8 shadow-xs">
-            <div className="flex items-center justify-between">
-              {STEPS.map((s, index) => {
-                const isCurrent = s.step === currentStep
-                const isComplete = s.step < currentStep
-
-                return (
-                  <div key={s.step} className="flex-1 flex items-center">
-                    <div className="flex flex-col items-center flex-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!isGenerating && (s.step <= currentStep || (generatedQuestions.length > 0 && s.step <= 6))) {
-                            setCurrentStep(s.step)
-                            window.scrollTo({ top: 0, behavior: "smooth" })
-                          }
-                        }}
-                        className={`flex items-center justify-center w-7 h-7 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
-                          isCurrent
-                            ? "bg-primary text-white shadow-sm ring-2 ring-primary/25 ring-offset-2"
-                            : isComplete
-                            ? "bg-primary text-white shadow-sm"
-                            : "bg-white text-slate-400 border border-slate-300"
-                        }`}
-                      >
-                        {isComplete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : s.step}
-                      </button>
-                      <span
-                        className={`mt-1 text-[10px] sm:text-[11px] font-medium transition-colors text-center ${
-                          isCurrent ? "text-slate-900 font-semibold" : isComplete ? "text-primary font-medium" : "text-slate-400"
-                        }`}
-                      >
-                        {s.label}
-                      </span>
-                    </div>
-                    {index < STEPS.length - 1 && (
-                      <div
-                        className={`h-[1.5px] w-full max-w-[120px] -mt-5 transition-colors ${
-                          s.step < currentStep ? "bg-primary" : "bg-slate-200"
-                        }`}
-                      />
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+        {/* ─── 6-Step Flow Stepper ─── */}
+        <FlowStepper
+          steps={STEPS}
+          currentStep={currentStep}
+          canClickStep={(step) =>
+            !isGenerating && (step <= currentStep || (generatedQuestions.length > 0 && step <= 6))
+          }
+          onStepClick={(step) => {
+            setCurrentStep(step)
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+        />
 
           {/* ─── STEP 1: EXAM DETAILS ─── */}
           {currentStep === 1 && (
@@ -4697,138 +4761,186 @@ export function EntranceExamStudio({
               </div>
 
               {generationMode === "bank" && (
-                <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-4 space-y-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-200/70">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200/80">
+                    <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-white border border-slate-200 p-1 shadow-2xs">
                       <button
                         type="button"
                         onClick={() => setBankSubMode("shift_paper")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                           bankSubMode === "shift_paper"
                             ? "bg-[#26354B] text-white shadow-2xs"
-                            : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
                         }`}
                       >
-                        1. Full Question Paper (Year → Exam → Shift)
+                        Full Question Paper
                       </button>
                       <button
                         type="button"
                         onClick={() => setBankSubMode("chapter_wise")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all ${
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
                           bankSubMode === "chapter_wise"
                             ? "bg-[#26354B] text-white shadow-2xs"
-                            : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
                         }`}
                       >
-                        2. Chapter-Wise Questions (Question Bank)
+                        Chapter-Wise Bank
                       </button>
                     </div>
 
-                    <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                      Zero AI · Real Questions Only
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <BookOpen className="w-3.5 h-3.5 text-[#26354B]" />
+                      <span>Official Question Bank · Zero AI</span>
                     </span>
                   </div>
 
                   {bankSubMode === "shift_paper" ? (
                     <div className="space-y-4">
-                      {/* 1. Select Exam with live shift count badges */}
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-                          1. Select Exam
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {EXAM_TARGETS.map((ex) => {
-                            const active = selectedExam === ex.id
-                            const cnt = bankAvailability.examShiftCounts[ex.id] || 0
-                            return (
-                              <button
-                                key={ex.id}
-                                type="button"
-                                disabled={isGenerating}
-                                onClick={() => handleExamChange(ex.id)}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
-                                  active
-                                    ? "bg-[#26354B] text-white border-[#26354B] shadow-2xs"
-                                    : "bg-white text-slate-700 border-slate-200 hover:border-[#26354B]"
-                                }`}
-                              >
-                                <span>{ex.title}</span>
-                                <span
-                                  className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                      {/* Steps 1 & 2: Exam & PYQ Year Selection */}
+                      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs">
+                        {/* 1. Select Exam */}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-[#26354B] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                1
+                              </span>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Select Exam
+                              </h4>
+                            </div>
+                            <span className="text-[11px] text-slate-500 font-medium">
+                              {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                            {EXAM_TARGETS.map((ex) => {
+                              const active = selectedExam === ex.id
+                              const cnt = bankAvailability.examShiftCounts[ex.id] || 0
+                              return (
+                                <button
+                                  key={ex.id}
+                                  type="button"
+                                  disabled={isGenerating}
+                                  onClick={() => handleExamChange(ex.id)}
+                                  className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
                                     active
-                                      ? "bg-white/20 text-white"
-                                      : cnt > 0
-                                        ? "bg-emerald-100 text-emerald-800"
-                                        : "bg-slate-100 text-slate-500"
+                                      ? "bg-[#26354B] text-white border-[#26354B] shadow-xs"
+                                      : "bg-slate-50/70 text-slate-800 border-slate-200 hover:bg-white hover:border-[#26354B]/60"
                                   }`}
                                 >
-                                  {cnt} {cnt === 1 ? "paper" : "papers"}
-                                </span>
-                              </button>
-                            )
-                          })}
+                                  <span className="text-xs font-semibold truncate">{ex.title}</span>
+                                  <span
+                                    className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                                      active
+                                        ? "text-slate-200"
+                                        : cnt > 0
+                                          ? "text-[#26354B]"
+                                          : "text-slate-400"
+                                    }`}
+                                  >
+                                    {cnt}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
-                      </div>
 
-                      {/* 2. Select Year (All Years 2015–2026) — Auto-loads directly when 1 official paper exists */}
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-                          2. Select PYQ Year (2015–2026)
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {shiftYearChoices.map((yr) => {
-                            const active = selectedBankShiftYear === yr
-                            const yearPapers = bankAvailability.shiftOptions.filter(
-                              (s) => String(s.year) === yr
-                            )
-                            const papersInYr = yearPapers.length
-                            return (
-                              <button
-                                key={yr}
-                                type="button"
-                                disabled={isGenerating}
-                                onClick={() => {
-                                  setSelectedBankShiftYear(yr)
-                                  if (yearPapers.length === 1) {
-                                    void handleLoadShiftPaper(yearPapers[0])
-                                  }
-                                }}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
-                                  active
-                                    ? "bg-[#26354B] text-white border-[#26354B] shadow-2xs"
-                                    : papersInYr > 0
-                                      ? "bg-white text-slate-700 border-slate-200 hover:border-[#26354B]"
-                                      : "bg-slate-50/80 text-slate-500 border-slate-200/80 hover:border-slate-300"
-                                }`}
-                              >
-                                <span>{yr}</span>
-                                <span
-                                  className={`px-1.5 rounded text-[10px] ${
+                        {/* 2. Select PYQ Year (2015–2026) — Auto-loads directly when 1 official paper exists */}
+                        <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-[#26354B] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                2
+                              </span>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Select Year
+                              </h4>
+                            </div>
+                            <span className="text-[11px] text-slate-500 font-medium tabular-nums">
+                              2015–2026 · {filteredShiftChoices.length}{" "}
+                              {filteredShiftChoices.length === 1 ? "paper" : "papers"} in{" "}
+                              {selectedBankShiftYear}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5">
+                            {shiftYearChoices.map((yr) => {
+                              const active = selectedBankShiftYear === yr
+                              const yearPapers = bankAvailability.shiftOptions.filter(
+                                (s) => String(s.year) === yr
+                              )
+                              const papersInYr = yearPapers.length
+                              return (
+                                <button
+                                  key={yr}
+                                  type="button"
+                                  disabled={isGenerating}
+                                  onClick={() => {
+                                    setSelectedBankShiftYear(yr)
+                                    if (yearPapers.length === 1) {
+                                      void handleLoadShiftPaper(yearPapers[0])
+                                    }
+                                  }}
+                                  className={`h-9 px-2 rounded-lg border text-xs transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 tabular-nums ${
                                     active
-                                      ? "bg-white/20 text-white"
+                                      ? "bg-[#26354B] text-white border-[#26354B] font-bold shadow-2xs"
                                       : papersInYr > 0
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-slate-200/70 text-slate-500"
+                                        ? "bg-white text-slate-800 border-slate-200 font-semibold hover:border-[#26354B]"
+                                        : "bg-slate-50/60 text-slate-400 border-slate-200/70 font-medium hover:text-slate-600 hover:border-slate-300"
                                   }`}
                                 >
-                                  {papersInYr}
-                                </span>
-                              </button>
-                            )
-                          })}
+                                  <span>{yr}</span>
+                                  {papersInYr > 0 && (
+                                    <span
+                                      className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                                        active
+                                          ? "bg-white/20 text-white"
+                                          : "bg-[#eaf0f8] text-[#26354B]"
+                                      }`}
+                                    >
+                                      {papersInYr}
+                                    </span>
+                                  )}
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
                       </div>
 
-                      {/* 3. Official Paper / Shift Cards ({selectedBankShiftYear}) */}
-                      {filteredShiftChoices.length > 0 ? (
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
-                            3. Official Paper / Shift ({selectedBankShiftYear}) — Exact Paper &amp; Exact Count
-                          </label>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {/* Step 3: Official Paper / Shift Cards ({selectedBankShiftYear}) */}
+                      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-5 h-5 rounded-full bg-[#26354B] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                              3
+                            </span>
+                            <div>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Official Paper &amp; Shift ({selectedBankShiftYear})
+                              </h4>
+                              <p className="text-[11px] text-slate-500">
+                                Select a shift to load its exact questions directly into your exam.
+                              </p>
+                            </div>
+                          </div>
+                          {filteredShiftChoices.length > 0 && (
+                            <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-semibold text-[#26354B] tabular-nums">
+                              {filteredShiftChoices.length}{" "}
+                              {filteredShiftChoices.length === 1 ? "Paper" : "Papers"} Available
+                            </span>
+                          )}
+                        </div>
+
+                        {filteredShiftChoices.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                             {filteredShiftChoices.map((sh) => {
                               const isActiveShift = activeShiftOption?.id === sh.id
-                              const isLoadedHere = loadedShiftId === sh.id && generatedQuestions.length > 0
+                              const isLoadedHere =
+                                loadedShiftId === sh.id && generatedQuestions.length > 0
                               const displayCount = isLoadedHere
                                 ? generatedQuestions.length
                                 : Math.max(sh.cachedCount || 0, sh.approxQuestions || 0)
@@ -4838,81 +4950,104 @@ export function EntranceExamStudio({
                                   type="button"
                                   disabled={isGenerating}
                                   onClick={() => void handleLoadShiftPaper(sh)}
-                                  className={`text-left rounded-xl border p-3 transition-all cursor-pointer disabled:opacity-60 ${
+                                  className={`group text-left rounded-xl border p-3.5 transition-all cursor-pointer disabled:opacity-60 flex flex-col justify-between gap-2 ${
                                     isLoadedHere
                                       ? "bg-[#26354B] text-white border-[#26354B] shadow-sm"
                                       : isActiveShift
-                                        ? "bg-white border-[#26354B] ring-1 ring-[#26354B]"
-                                        : "bg-white border-slate-200 hover:border-[#26354B]"
+                                        ? "bg-slate-50/80 border-[#26354B] ring-1 ring-[#26354B]"
+                                        : "bg-white border-slate-200 hover:border-[#26354B] hover:shadow-2xs"
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-bold truncate">{sh.label}</span>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="text-xs font-bold leading-snug line-clamp-1">
+                                      {sh.label}
+                                    </span>
                                     <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 tabular-nums ${
                                         isLoadedHere
                                           ? "bg-white/20 text-white"
-                                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                          : "bg-[#eaf0f8] text-[#26354B]"
                                       }`}
                                     >
                                       {displayCount} Q
                                     </span>
                                   </div>
-                                  <p
-                                    className={`text-[10px] mt-1 truncate ${
-                                      isLoadedHere ? "text-slate-200" : "text-slate-500"
-                                    }`}
-                                  >
-                                    Uploaded Official Paper · {sh.subjects.join(", ")}
-                                  </p>
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span
+                                      className={`truncate ${
+                                        isLoadedHere ? "text-slate-200" : "text-slate-500"
+                                      }`}
+                                    >
+                                      {sh.subjects.join(" · ")}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 font-semibold ${
+                                        isLoadedHere
+                                          ? "text-white inline-flex items-center gap-1"
+                                          : "text-[#26354B] opacity-0 group-hover:opacity-100 transition-opacity"
+                                      }`}
+                                    >
+                                      {isLoadedHere ? (
+                                        <>
+                                          <Check className="w-3 h-3" /> Loaded
+                                        </>
+                                      ) : (
+                                        "Select →"
+                                      )}
+                                    </span>
+                                  </div>
                                 </button>
                               )
                             })}
                           </div>
-                        </div>
-                      ) : bankAvailability.loading ? (
-                        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center gap-2.5 text-xs font-medium text-slate-600">
-                          <Loader2 className="w-4 h-4 animate-spin text-[#26354B]" />
-                          <span>
-                            Checking uploaded papers for{" "}
-                            {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}...
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 space-y-2.5">
-                          <p className="text-[11px] text-amber-900 leading-relaxed">
-                            No PYQ paper has been uploaded yet by Super Admin for{" "}
-                            <strong>
-                              {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}{" "}
-                              {selectedBankShiftYear}
-                            </strong>
-                            . Once Super Admin uploads a paper PDF for this exam &amp; year, it will appear right here automatically.
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setBankSubMode("chapter_wise")}
-                              className="px-3 py-1.5 rounded-lg bg-[#26354B] hover:bg-[#1a2637] text-white text-[11px] font-semibold cursor-pointer"
-                            >
-                              Switch to Chapter-Wise Questions (Zero AI)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setGenerationMode("auto")}
-                              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#26354B] border border-slate-300 text-[11px] font-semibold cursor-pointer"
-                            >
-                              Use Auto Generate Test
-                            </button>
+                        ) : bankAvailability.loading ? (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex items-center gap-2.5 text-xs font-medium text-slate-600">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#26354B]" />
+                            <span>
+                              Checking uploaded papers for{" "}
+                              {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title ||
+                                selectedExam}
+                              ...
+                            </span>
                           </div>
-                        </div>
-                      )}
+                        ) : (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <p className="text-xs text-amber-900 leading-relaxed">
+                              No PYQ paper uploaded yet for{" "}
+                              <span className="font-bold">
+                                {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title ||
+                                  selectedExam}{" "}
+                                {selectedBankShiftYear}
+                              </span>
+                              . Try another year or switch to Chapter-Wise Bank.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setBankSubMode("chapter_wise")}
+                                className="px-3 py-1.5 rounded-lg bg-[#26354B] hover:bg-[#1a2637] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Chapter-Wise Bank
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGenerationMode("auto")}
+                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#26354B] border border-slate-300 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Auto Generate
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
                       {/* Loading state indicator when fetching paper */}
                       {isGenerating && (
-                        <div className="rounded-xl border border-emerald-300 bg-white p-4 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
-                          <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                        <div className="rounded-xl border border-slate-300 bg-white p-4 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#26354B] shrink-0" />
                           <span>
-                            Loading {activeShiftOption?.label || "Question Paper"} directly from Question Bank (Zero AI)...
+                            Loading {activeShiftOption?.label || "Question Paper"} directly from
+                            Question Bank (Zero AI)...
                           </span>
                         </div>
                       )}
@@ -4941,7 +5076,7 @@ export function EntranceExamStudio({
                               </p>
                             </div>
                           </div>
-                          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-300 text-[11px] font-bold text-[#26354B]">
                             {selectedChapters.length > 0
                               ? `${selectedChapters.length} Chapter(s) Selected`
                               : "All Chapters Mode"}
@@ -4973,7 +5108,7 @@ export function EntranceExamStudio({
                                     isActive
                                       ? "bg-white/20 text-white"
                                       : counts.selected > 0
-                                        ? "bg-emerald-100 text-emerald-800"
+                                        ? "bg-[#eaf0f8] text-[#26354B]"
                                         : "bg-slate-200/80 text-slate-600"
                                   }`}
                                 >
@@ -5100,7 +5235,7 @@ export function EntranceExamStudio({
                                           {ch.name}
                                         </span>
                                         {bankChCount > 0 && (
-                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-[#eaf0f8] border border-slate-200 text-[10px] font-bold text-[#26354B] shrink-0">
                                             {bankChCount} Q
                                           </span>
                                         )}
@@ -5166,7 +5301,7 @@ export function EntranceExamStudio({
                                           {ch.name}
                                         </span>
                                         {bankChCount > 0 && (
-                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700 shrink-0">
+                                          <span className="ml-auto px-1.5 py-0.2 rounded bg-[#eaf0f8] border border-slate-200 text-[10px] font-bold text-[#26354B] shrink-0">
                                             {bankChCount} Q
                                           </span>
                                         )}
@@ -5243,7 +5378,7 @@ export function EntranceExamStudio({
                                       }}
                                       className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
                                         counts.selected > 0
-                                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                          ? "bg-[#eaf0f8] text-[#26354B] border-slate-300"
                                           : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#26354B]"
                                       }`}
                                     >
@@ -5358,7 +5493,7 @@ export function EntranceExamStudio({
                       </div>
 
                       {/* STEP 3: Load Questions from Super Admin Question Bank */}
-                      <div className="rounded-xl border border-emerald-200/90 bg-white p-4 space-y-3">
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-start gap-2.5 min-w-0">
                             <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
@@ -5388,12 +5523,12 @@ export function EntranceExamStudio({
                           >
                             {isGenerating ? (
                               <>
-                                <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
+                                <Loader2 className="w-4 h-4 animate-spin text-slate-200" />
                                 <span>Loading from Bank...</span>
                               </>
                             ) : (
                               <>
-                                <Zap className="w-4 h-4 text-emerald-300" />
+                                <Zap className="w-4 h-4 text-slate-200" />
                                 <span>
                                   {generatedQuestions.length > 0
                                     ? `Reload Chapter Questions (${totalQuestions} Q)`
@@ -5405,8 +5540,8 @@ export function EntranceExamStudio({
                         </div>
 
                         {isGenerating && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
-                            <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+                          <div className="rounded-xl border border-slate-200 bg-[#eaf0f8]/70 p-3.5 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#26354B] shrink-0" />
                             <span>
                               Loading questions for your selected chapters directly from Super Admin Question Bank (Zero AI)...
                             </span>

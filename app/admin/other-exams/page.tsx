@@ -44,6 +44,7 @@ import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
+import { FlowStepper } from "@/components/ui/FlowStepper"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
 import {
   formatScheduleDateTime,
@@ -1581,110 +1582,16 @@ function OtherExamsContent() {
           </div>
         )}
 
-        {/* ─── Mobile Dedicated Stepper (sm:hidden) ─── */}
-        <div className="sm:hidden mb-5 bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-lg bg-primary text-white text-xs font-semibold flex items-center justify-center shadow-2xs">
-                {currentStep}
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-slate-900 leading-none">
-                  {STEPS.find((s) => s.step === currentStep)?.label}
-                </p>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Step {currentStep} of {STEPS.length}
-                </p>
-              </div>
-            </div>
-
-            <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-              {Math.round((currentStep / STEPS.length) * 100)}% Done
-            </span>
-          </div>
-
-          {/* 7-Step Quick Action Touch Buttons */}
-          <div className="grid grid-cols-7 gap-1.5 pt-0.5">
-            {STEPS.map((s) => {
-              const isCurrent = s.step === currentStep
-              const isComplete = s.step < currentStep
-
-              return (
-                <button
-                  key={s.step}
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() => {
-                    setCurrentStep(s.step)
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                  }}
-                  className={`h-9 rounded-xl flex items-center justify-center text-xs font-medium transition-all cursor-pointer ${
-                    isCurrent
-                      ? "bg-primary text-white shadow-xs font-semibold ring-2 ring-primary/25"
-                      : isComplete
-                      ? "bg-primary/15 text-primary border border-primary/30 font-semibold"
-                      : "bg-slate-50 text-slate-400 border border-slate-200/60 disabled:opacity-40"
-                  }`}
-                  title={s.label}
-                >
-                  {isComplete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : s.step}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* ─── Desktop 7-Step Stepper (hidden sm:block) ─── */}
-        <div className="hidden sm:block mb-6 bg-white rounded-2xl border border-slate-200/80 px-4 py-5 sm:px-8 shadow-xs">
-          <div className="flex items-center justify-between">
-            {STEPS.map((s, index) => {
-              const isCurrent = s.step === currentStep
-              const isComplete = s.step < currentStep
-
-              return (
-                <div key={s.step} className="flex-1 flex items-center">
-                  <div className="flex flex-col items-center flex-1">
-                    <button
-                      type="button"
-                      disabled={isGenerating}
-                      onClick={() => {
-                        setCurrentStep(s.step)
-                        window.scrollTo({ top: 0, behavior: "smooth" })
-                      }}
-                      className={`flex items-center justify-center w-7 h-7 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
-                        isCurrent
-                          ? "bg-primary text-white shadow-sm ring-2 ring-primary/25 ring-offset-2"
-                          : isComplete
-                          ? "bg-primary text-white shadow-sm"
-                          : "bg-white text-slate-400 border border-slate-300 hover:border-slate-400 disabled:opacity-40"
-                      }`}
-                    >
-                      {isComplete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : s.step}
-                    </button>
-                    <span
-                      className={`mt-1 text-[10px] sm:text-[11px] font-medium transition-colors text-center whitespace-nowrap ${
-                        isCurrent
-                          ? "text-slate-900 font-semibold"
-                          : isComplete
-                          ? "text-primary font-medium"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      {s.label}
-                    </span>
-                  </div>
-                  {index < STEPS.length - 1 && (
-                    <div
-                      className={`h-[1.5px] w-full max-w-[120px] -mt-5 transition-colors ${
-                        s.step < currentStep ? "bg-primary" : "bg-slate-200"
-                      }`}
-                    />
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
+        {/* ─── 7-Step Flow Stepper ─── */}
+        <FlowStepper
+          steps={STEPS}
+          currentStep={currentStep}
+          canClickStep={() => !isGenerating}
+          onStepClick={(step) => {
+            setCurrentStep(step)
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+        />
 
         {/* ─── STEP 1: SELECT CATEGORY (13 PDF Sectors) ─── */}
         {currentStep === 1 && (

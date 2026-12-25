@@ -1,4 +1,5 @@
 import {
+  buildGeminiThinkingConfig,
   DEFAULT_GEMINI_MODELS,
   getGeminiApiKeys,
   hasAnyHealthyKeyModel,
@@ -100,17 +101,6 @@ function defaultHttpTransport(): GeminiTransportFn {
   }
 }
 
-function buildThinkingConfigForModel(model: string): Record<string, unknown> | undefined {
-  const lower = String(model || "").toLowerCase()
-  if (lower.includes("gemini-3") || /3\.\d+/.test(lower)) {
-    return { thinkingLevel: "minimal", includeThoughts: false }
-  }
-  if (lower.includes("2.5") || lower.includes("flash-lite-latest")) {
-    return { thinkingBudget: 0 }
-  }
-  return undefined
-}
-
 function buildPayload(
   req: GeminiClientRequest,
   opts: { includeSchema: boolean; includeThinking: boolean; model: string }
@@ -126,7 +116,7 @@ function buildPayload(
   }
 
   if (opts.includeThinking && req.fastThinking) {
-    const tc = buildThinkingConfigForModel(opts.model)
+    const tc = buildGeminiThinkingConfig(opts.model)
     if (tc) {
       generationConfig.thinkingConfig = tc
     }

@@ -16,7 +16,6 @@ import {
   Trash2,
   Edit3,
   FileSpreadsheet,
-  FileText,
   Sparkles,
   Calendar,
   ChevronLeft,
@@ -25,7 +24,6 @@ import {
   ImagePlus,
   Eraser,
   ArrowLeftRight,
-  Layers,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/toaster"
@@ -895,8 +893,8 @@ function SuperAdminQuestionBankInner() {
       <Toaster />
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             PYQ &amp; Question Bank
           </h1>
@@ -906,35 +904,21 @@ function SuperAdminQuestionBankInner() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto w-full sm:w-auto">
-          <Link
-            href="/admin/uploaded-papers"
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-1.5"
-          >
-            <FileText size={14} className="text-[#324158]" />
-            <span>Uploaded Papers ({stats.uploadedPapers?.length || 0})</span>
-          </Link>
-          <Link
-            href="/admin/chapter-wise"
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-1.5"
-          >
-            <Layers size={14} className="text-[#324158]" />
-            <span>Chapter-Wise Bank</span>
-          </Link>
+        <div className="flex flex-nowrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={openAddManualModal}
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Plus size={15} />
+            <Plus size={13} />
             <span>Add Question</span>
           </button>
           <button
             type="button"
             onClick={() => openManualUploadModal("MHT_CET", "full_set")}
-            className="w-full sm:w-auto rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2"
+            className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
-            <Upload size={15} />
+            <Upload size={13} />
             <span>Upload PYQ PDF</span>
           </button>
         </div>

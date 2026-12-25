@@ -948,48 +948,56 @@ export async function parsePageImagesWithAI(params: {
     ? getExamAllowedSubjects(examTargets)
     : [normalizeBankSubject(params.defaults.subject)]
 
-  const chapterCatalog = allowedSubjects
+  const hintedSubs = params.sectionSubjectHint
+    ? params.sectionSubjectHint
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => allowedSubjects.includes(s))
+    : []
+  const catalogSubjects = hintedSubs.length > 0 ? hintedSubs : allowedSubjects
+
+  const chapterCatalog = catalogSubjects
     .map(
       (sub) =>
         `${sub}: ${CHAPTERS_DATABASE.filter((c) => c.subject === sub)
-          .map((c) => `${c.name} (Cl.${c.grade})`)
+          .map((c) => c.name)
           .join(", ")}`
     )
     .join("\n")
 
   const pageNumsLabel = params.pages.map((p) => p.pageNumber).join(", ")
   const textHint = params.pages
-    .map((p) => (p.pageTextHint ? `--- Page ${p.pageNumber} text hint ---\n${p.pageTextHint.slice(0, 1200)}` : ""))
+    .map((p) => (p.pageTextHint ? `--- Page ${p.pageNumber} hint ---\n${p.pageTextHint.slice(0, 480)}` : ""))
     .filter(Boolean)
     .join("\n")
 
   const visualPrompt = [
-    `You are visually transcribing exam questions from PDF Page(s) [${pageNumsLabel}] (image indices 0..${params.pages.length - 1}) for ${examListStr}.`,
-    params.sectionSubjectHint ? `Section subject context from preceding headings: ${params.sectionSubjectHint}.` : "",
+    `Transcribe EVERY exam question accurately from PDF Page(s) [${pageNumsLabel}] (indices 0..${params.pages.length - 1}) for ${examListStr}.`,
+    params.sectionSubjectHint ? `Section subject context: ${params.sectionSubjectHint}.` : "",
     "RULES:",
-    "1. Read ALL text, fractions, powers, roots, subscripts, superscripts, vectors, matrices (\\begin{bmatrix}...\\end{bmatrix}), integrals, chemical equations (\\ce{...}), and tables directly from the attached PAGE IMAGES into clean KaTeX LaTeX ($...$ / $$...$$). Never leave blank equations like 'Let and . If'.",
-    "2. Format tables (e.g. Match List-I with List-II) cleanly as Markdown tables inside questionText.",
-    "3. Do NOT wrap headings or text in Markdown **bold** asterisks (write plain text labels like 'Statement I :' directly). Completely ignore watermarks (e.g. 'ExamGOAL'), QR codes ('Open solution'), and bottom promotional banners.",
-    "4. Output ONLY complete questions whose stem AND all options (or Numerical statement) appear clearly in the attached page images. Skip truncated partials cut off at top/bottom unless complete across adjacent attached pages.",
-    "5. For Numerical / Integer questions without (A)-(D) options, set \"questionFormat\": \"fib\" and \"options\": [].",
-    "6. When a question stem contains an essential visual diagram, organic reaction scheme, chemical structure, circuit diagram, ray diagram, or graph, set \"questionFormat\": \"diagram\", \"diagramPageIndex\" (0-based page image index), AND \"diagramBox\": [ymin, xmin, ymax, xmax] (integers 0-1000 tightly bounding ONLY the graphic/diagram itself — start ymin BELOW any question text line above it and end ymax ABOVE option labels (A)-(D), excluding question text, option markers, and right-side QR codes). IMPORTANT: When \"diagramBox\" is set for a structure/reaction/diagram, write ONLY the plain prose sentence(s) in \"questionText\" (e.g. \"Consider the following reaction.\\nThe major product (P) formed is :\"). NEVER attempt to redraw the chemical ring/reaction inside \"questionText\" using \\begin{matrix}, \\Vert, \\xrightarrow, or \\ce{...} ASCII art.",
-    "7. When the options (A), (B), (C), (D) themselves are diagrams, chemical structures, or waveforms instead of text, ALSO set \"questionFormat\": \"diagram\", \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"], \"optionDiagramPageIndex\" (0-based page image index), AND \"optionDiagramBoxes\": [[yminA, xminA, ymaxA, xmaxA], [yminB, xminB, ymaxB, xmaxB], [yminC, xminC, ymaxC, xmaxC], [yminD, xminD, ymaxD, xmaxD]] (tightly bounding ONLY each option graphic itself, excluding the leading (A)/(B)/(C)/(D) text label on the left). NEVER output \\begin{minipage}, \\includegraphics, or diagram_placeholder inside \"options\".",
-    "8. Leave \"correctAnswer\": \"\" unless the verified answer is explicitly printed on the question page itself (our Answer Key merger fills answers from the Answer Key page automatically — never guess).",
+    "1. Read ALL math/physics/chemistry expressions, fractions, powers, roots, subscripts, vectors, matrices (\\begin{bmatrix}...\\end{bmatrix}), integrals, chemical equations (\\ce{...}), and tables directly from the PAGE IMAGES into valid KaTeX LaTeX ($...$ / $$...$$). Never omit math symbols or leave blank gaps.",
+    "2. Format Match List-I / List-II tables cleanly as Markdown tables inside questionText.",
+    "3. Never use **bold** Markdown stars (write plain labels like 'Statement I :'). Ignore watermarks ('ExamGOAL'), QR codes, and promo banners.",
+    "4. Output ONLY complete questions whose stem + all options (or Numerical prompt) appear clearly in the images. Always preserve exact \"questionNumber\".",
+    "5. Set \"questionFormat\" cleanly: \"fib\" with \"options\": [] for Numerical/Integer; \"assertion\" for Assertion-Reason; \"mcq_multi\" when multiple answers apply; \"diagram\" when stem/options have diagrams; otherwise \"mcq_single\".",
+    "6. When stem has a diagram, organic reaction scheme, chemical structure, circuit, or graph, set \"questionFormat\": \"diagram\", \"diagramPageIndex\", and \"diagramBox\": [ymin, xmin, ymax, xmax] (0-1000 bounding ONLY the graphic — ymin BELOW question prose above, ymax ABOVE options (A)-(D)). Write ONLY prose in \"questionText\" — NEVER redraw structures/reactions using \\begin{matrix}, \\Vert, \\xrightarrow, or \\ce{...} ASCII art.",
+    "7. When options (A)-(D) are diagrams/structures/waveforms, set \"questionFormat\": \"diagram\", \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"], \"optionDiagramPageIndex\", and \"optionDiagramBoxes\": [[ymin,xmin,ymax,xmax], ...] (tight around each graphic, excluding (A)-(D) letters). NEVER output \\begin{minipage}, \\includegraphics, or diagram_placeholder.",
+    "8. Leave \"correctAnswer\": \"\" unless explicitly printed inside the question block (Answer Key page merges automatically).",
     !isFullSetAuto && params.defaults.lockChapter && params.defaults.chapter
-      ? `9. Target Chapter is LOCKED to "${params.defaults.chapter}" (${allowedSubjects[0]}): set "subject": "${allowedSubjects[0]}" and "chapter": "${params.defaults.chapter}" for every extracted question.`
-      : `9. Match exact "subject" (${allowedSubjects.join(" | ")}) and "chapter" from:\n${chapterCatalog}`,
+      ? `9. Target Chapter is LOCKED to "${params.defaults.chapter}" (${allowedSubjects[0]}): set "subject": "${allowedSubjects[0]}" and "chapter": "${params.defaults.chapter}" for every question.`
+      : `9. Pick exact "subject" (${catalogSubjects.join(" | ")}) and closest "chapter" from:\n${chapterCatalog}`,
     params.defaults.isPYQ === false
       ? "Category: Chapter Practice (NOT PYQ). Set \"isPYQ\": false and \"pyqYear\": null."
       : params.defaults.pyqYear
-        ? `Default PYQ Year if not printed on page: ${params.defaults.pyqYear}`
+        ? `Default PYQ Year if not printed: ${params.defaults.pyqYear}`
         : "",
-    `Return ONLY a valid JSON array of objects:
+    `Return ONLY a JSON array:
 {
   "questionNumber": 1,
-  "subject": "${allowedSubjects.join(" | ")}",
-  "questionText": "Full accurate question with $...$ LaTeX / Markdown table",
+  "subject": "${catalogSubjects.join(" | ")}",
+  "questionText": "Full clean question with $...$ LaTeX / Markdown table",
   "questionFormat": "mcq_single | mcq_multi | assertion | fib | diagram",
-  "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
+  "options": ["Option A", "Option B", "Option C", "Option D"],
   "correctAnswer": "",
   "diagramPageIndex": 0,
   "diagramBox": [220, 45, 510, 740],
@@ -1001,7 +1009,7 @@ export async function parsePageImagesWithAI(params: {
   "pyqYear": ${params.defaults.isPYQ === false ? "null" : params.defaults.pyqYear || 2026},
   "isPYQ": ${params.defaults.isPYQ !== false}
 }`,
-    textHint ? `\nReference OCR text (may miss equations; ALWAYS trust visual image over text):\n${textHint}` : "",
+    textHint ? `\nReference text hint (ALWAYS trust image over text):\n${textHint}` : "",
   ]
     .filter(Boolean)
     .join("\n\n")
@@ -1023,12 +1031,13 @@ export async function parsePageImagesWithAI(params: {
         },
       ],
       generationConfig: {
-        temperature: 0.1,
+        temperature: 0.05,
         maxOutputTokens: 16384,
         responseMimeType: "application/json",
       },
     },
-    timeoutMs: 35_000,
+    timeoutMs: 22_000,
+    fastThinking: true,
   })
 
   const parsedArr = robustJsonParse<unknown>(res.text)

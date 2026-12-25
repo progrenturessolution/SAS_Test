@@ -407,3 +407,85 @@ export function cleanDiagramPixelsAndGetTrim(
     trimBox: { x: inkXmin, y: inkYmin, w: tw, h: th },
   }
 }
+
+const PAGE_BOILERPLATE_LINE_RE =
+  /^(?:examgoal|p\s*y\s*q\s*p\s*d\s*f|physics|chemistry|mathematics|maths|biology|keep\s+practising|chapter-wise\s+pyqs|google\s+play|app\s+store|get\s+it\s+on|download\s+on)/i
+
+/**
+ * Checks whether a question splits across `pageAText -> pageBText` so sliding overlap windows
+ * are only added when a page boundary actually breaks mid-question.
+ */
+export function doesPageBoundarySplitQuestion(pageAText: string, pageBText: string): boolean {
+  const aLines = String(pageAText || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const bLines = String(pageBText || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+
+  if (aLines.length === 0 || bLines.length === 0) return true
+
+  // Ignore top header/subject lines on Page B to inspect the first content block
+  const bContentLines = bLines.filter((l) => !PAGE_BOILERPLATE_LINE_RE.test(l) && !/^\d+\s+questions$/i.test(l))
+  if (bContentLines.length > 0) {
+    const startIdx = /^(?:part|section|subject)\b/i.test(bContentLines[0]) ? 1 : 0
+    const inspectLines = bContentLines.slice(startIdx, startIdx + 2)
+    const firstNonEmpty = inspectLines[0] || ""
+    const startsWithQuestionNum = /^(?:Q(?:uestion)?\.?\s*)\d{1,3}\s*[.)]|^\d{1,3}\s*[.)]\s+\S/i.test(firstNonEmpty)
+    const startsWithOption = /^\([A-Da-d]\)(?:\s|$)/.test(firstNonEmpty)
+    // If Page B opens directly with options or mid-sentence text before any numbered question, it broke from Page A
+    if (!startsWithQuestionNum || startsWithOption) {
+      return true
+    }
+  }
+
+  // Inspect whether Page A's final question appears complete (has (D) or Open solution after last Q#)
+  let lastQIdx = -1
+  for (let i = aLines.length - 1; i >= 0; i--) {
+    if (/^(?:Q(?:uestion)?\.?\s*)\d{1,3}\s*[.)]|^\d{1,3}\s*[.)]\s+\S/i.test(aLines[i])) {
+      lastQIdx = i
+      break
+    }
+  }
+  if (lastQIdx >= 0) {
+    const tail = aLines.slice(lastQIdx).join("\n")
+    const hasPartialOptions = /\([A-Ca-c]\)/.test(tail) && !/\([Dd4]\)/.test(tail)
+    if (hasPartialOptions) return true
+  }
+
+  return false
+}
+
+/**
+ * Groups pages into compact 2-page extraction batches without duplicate overlaps on clean page breaks,
+ * inserting a bridging 2-page window only where a question splits across adjacent batches.
+ */
+export function buildSmartPdfExtractionWindows(
+  targetPages: number[],
+  pageTexts: string[]
+): number[][] {
+  if (targetPages.length <= 2) {
+    return targetPages.length > 0 ? [[...targetPages]] : []
+  }
+
+  const windows: number[][] = []
+  for (let i = 0; i < targetPages.length; i += 2) {
+    const pair = targetPages.slice(i, i + 2)
+    windows.push(pair)
+
+    const nextPage = targetPages[i + 2]
+    if (pair.length === 2 && nextPage !== undefined) {
+      const lastInPair = pair[pair.length - 1]
+      const pageAText = pageTexts[lastInPair - 1] || ""
+      const pageBText = pageTexts[nextPage - 1] || ""
+      if (doesPageBoundarySplitQuestion(pageAText, pageBText)) {
+        windows.push([lastInPair, nextPage])
+      }
+    }
+  }
+
+  return windows
+}
+

@@ -29,6 +29,19 @@ const disabledKeysSet = new Set<string>()
 const overloadedModelsUntil = new Map<string, number>()
 // Per-(apiKey, model) cooldown when a specific free key hits temporary 429 RPM/TPM limits
 const rateLimitedKeyModelUntil = new Map<string, number>()
+// Models that returned 400 for thinkingConfig so we never waste a retry on them
+const unsupportedThinkingModels = new Set<string>()
+
+export function buildGeminiThinkingConfig(model: string): Record<string, unknown> | undefined {
+  const lower = String(model || "").toLowerCase()
+  if (lower.includes("gemini-3") || /3\.\d+/.test(lower)) {
+    return { thinkingLevel: "minimal", includeThoughts: false }
+  }
+  if (lower.includes("2.5") || lower.includes("flash-lite-latest")) {
+    return { thinkingBudget: 0 }
+  }
+  return undefined
+}
 
 export function isPermanentGeminiKeyError(status: number, message: string): boolean {
   const lower = String(message || "").toLowerCase()
@@ -156,6 +169,7 @@ export interface GeminiCallPayload {
     maxOutputTokens?: number
     responseMimeType?: string
     responseJsonSchema?: Record<string, unknown>
+    thinkingConfig?: Record<string, unknown>
   }
 }
 
@@ -169,6 +183,7 @@ export interface GeminiCallOptions {
   payload: GeminiCallPayload
   models?: string[]
   timeoutMs?: number
+  fastThinking?: boolean
 }
 
 export interface GeminiCallResult {
@@ -212,19 +227,53 @@ export async function generateContentWithKeyRotation(
         continue
       }
       try {
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+        const executeCall = async (useFastThinking: boolean) => {
+          const controller = new AbortController()
+          const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+          const tc =
+            useFastThinking && !unsupportedThinkingModels.has(model.toLowerCase())
+              ? buildGeminiThinkingConfig(model)
+              : undefined
+          const requestPayload: GeminiCallPayload =
+            tc && options.payload.generationConfig
+              ? {
+                  ...options.payload,
+                  generationConfig: {
+                    ...options.payload.generationConfig,
+                    thinkingConfig: tc,
+                  },
+                }
+              : options.payload
 
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify(options.payload),
+          try {
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: controller.signal,
+                body: JSON.stringify(requestPayload),
+              }
+            )
+            return response
+          } finally {
+            clearTimeout(timeoutId)
           }
-        )
-        clearTimeout(timeoutId)
+        }
+
+        let res = await executeCall(Boolean(options.fastThinking))
+        if (!res.ok && res.status === 400 && options.fastThinking) {
+          const errProbe = await res.json().catch(() => ({}))
+          const probeMsg = redactSecrets(errProbe?.error?.message || "")
+          if (/thinking|thinking_budget|thinking_level|includethoughts/i.test(probeMsg)) {
+            unsupportedThinkingModels.add(model.toLowerCase())
+            res = await executeCall(false)
+          } else {
+            lastErrorMessage = probeMsg || `HTTP ${res.status} ${res.statusText}`
+            console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${maskedKey}) on ${model} failed: ${lastErrorMessage}`)
+            continue
+          }
+        }
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}))
