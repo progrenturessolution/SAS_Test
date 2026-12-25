@@ -38,6 +38,7 @@ export async function GET(req: Request) {
     const classLevel = searchParams.get("classLevel") || ""
     const chapter = searchParams.get("chapter") || ""
     const pyqYear = searchParams.get("pyqYear") || ""
+    const pyqReference = (searchParams.get("pyqReference") || "").trim()
     const sourceFilter = searchParams.get("source") || "all" // all | pyq | practice
     const format = searchParams.get("format") || ""
     const difficulty = searchParams.get("difficulty") || ""
@@ -45,12 +46,19 @@ export async function GET(req: Request) {
     const page = Math.max(1, Number(searchParams.get("page")) || 1)
     const limit = Math.min(100, Math.max(10, Number(searchParams.get("limit")) || 25))
 
-    const filter: Record<string, unknown> = { isActive: true }
+    const nonHfGuard: Record<string, unknown> = {
+      uploadedBy: { $not: /^huggingface/i },
+      sourceFile: { $not: /^(?:hf:|reja1|saarthiatu)/i },
+    }
+    const baseActiveMatch: Record<string, unknown> = { isActive: true, ...nonHfGuard }
+
+    const filter: Record<string, unknown> = { ...baseActiveMatch }
     if (exam) filter.examTargets = normalizeExamTargetValue(exam)
     if (subject) filter.subject = normalizeBankSubject(subject)
     if (classLevel === "11" || classLevel === "12") filter.classLevel = classLevel
     if (chapter) filter.chapter = chapter
     if (pyqYear) filter.pyqYear = Number(pyqYear)
+    if (pyqReference) filter.pyqReference = pyqReference
     if (sourceFilter === "pyq") filter.isPYQ = true
     if (sourceFilter === "practice") filter.isPYQ = false
     if (format) filter.questionFormat = format
@@ -65,26 +73,44 @@ export async function GET(req: Request) {
       ]
     }
 
-    const [items, filteredTotal, totalAll, pyqTotal, bySubjectAgg, byExamAgg, byYearAgg, matrixAgg, chapterAgg] = await Promise.all([
+    const [
+      items,
+      filteredTotal,
+      totalAll,
+      pyqTotal,
+      legacyHfCount,
+      bySubjectAgg,
+      byExamAgg,
+      byYearAgg,
+      matrixAgg,
+      chapterAgg,
+      uploadedPapersAgg,
+    ] = await Promise.all([
       QuestionBankItem.find(filter)
-        .sort({ updatedAt: -1, _id: -1 })
+        .sort({ questionNumber: 1, updatedAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
       QuestionBankItem.countDocuments(filter),
-      QuestionBankItem.countDocuments({ isActive: true }),
-      QuestionBankItem.countDocuments({ isActive: true, isPYQ: true }),
+      QuestionBankItem.countDocuments(baseActiveMatch),
+      QuestionBankItem.countDocuments({ ...baseActiveMatch, isPYQ: true }),
+      QuestionBankItem.countDocuments({
+        $or: [
+          { uploadedBy: /^huggingface/i },
+          { sourceFile: /^(?:hf:|reja1|saarthiatu)/i },
+        ],
+      }),
       QuestionBankItem.aggregate<{ _id: string; count: number }>([
-        { $match: { isActive: true } },
+        { $match: baseActiveMatch },
         { $group: { _id: "$subject", count: { $sum: 1 } } },
       ]),
       QuestionBankItem.aggregate<{ _id: string; count: number }>([
-        { $match: { isActive: true } },
+        { $match: baseActiveMatch },
         { $unwind: "$examTargets" },
         { $group: { _id: "$examTargets", count: { $sum: 1 } } },
       ]),
       QuestionBankItem.aggregate<{ _id: number; count: number }>([
-        { $match: { isActive: true, pyqYear: { $ne: null } } },
+        { $match: { ...baseActiveMatch, pyqYear: { $ne: null } } },
         { $group: { _id: "$pyqYear", count: { $sum: 1 } } },
         { $sort: { _id: -1 } },
       ]),
@@ -92,7 +118,7 @@ export async function GET(req: Request) {
         _id: { exam: string; year: number | null; isPYQ: boolean; subject: string }
         count: number
       }>([
-        { $match: { isActive: true } },
+        { $match: baseActiveMatch },
         { $unwind: "$examTargets" },
         {
           $group: {
@@ -110,7 +136,7 @@ export async function GET(req: Request) {
         _id: { subject: string; chapter: string; exam: string }
         count: number
       }>([
-        { $match: { isActive: true } },
+        { $match: baseActiveMatch },
         { $unwind: "$examTargets" },
         {
           $group: {
@@ -122,6 +148,33 @@ export async function GET(req: Request) {
             count: { $sum: 1 },
           },
         },
+      ]),
+      QuestionBankItem.aggregate<{
+        _id: { ref: string; year: number | null; subject: string }
+        count: number
+        examsRaw: string[][]
+        sourceFile?: string
+        createdAt?: Date
+        updatedAt?: Date
+      }>([
+        {
+          $match: {
+            ...baseActiveMatch,
+            isPYQ: true,
+            pyqReference: { $nin: ["", null] },
+          },
+        },
+        {
+          $group: {
+            _id: { ref: "$pyqReference", year: "$pyqYear", subject: "$subject" },
+            count: { $sum: 1 },
+            examsRaw: { $push: "$examTargets" },
+            sourceFile: { $first: "$sourceFile" },
+            createdAt: { $min: "$createdAt" },
+            updatedAt: { $max: "$updatedAt" },
+          },
+        },
+        { $sort: { "_id.year": -1, updatedAt: -1 } },
       ]),
     ])
 
@@ -187,33 +240,107 @@ export async function GET(req: Request) {
       ])
     )
 
-    const chapterCounts: Record<string, { total: number; byExam: Record<string, number> }> = {}
+    const chapterCounts: Record<
+      string,
+      { total: number; practiceCount: number; pyqCount: number; byExam: Record<string, number> }
+    > = {}
     for (const cRow of chapterAgg) {
       const chName = String(cRow._id?.chapter || "").trim()
       const exId = normalizeExamTargetValue(String(cRow._id?.exam || "NEET"))
       if (!chName) continue
       if (!chapterCounts[chName]) {
-        chapterCounts[chName] = { total: 0, byExam: {} }
+        chapterCounts[chName] = { total: 0, practiceCount: 0, pyqCount: 0, byExam: {} }
       }
       const cnt = Number(cRow.count || 0)
       chapterCounts[chName].byExam[exId] = (chapterCounts[chName].byExam[exId] || 0) + cnt
       chapterCounts[chName].total += cnt
     }
 
-    // Also compute unique (un-unwound) chapter totals cleanly from filtered QuestionBankItem docs via subject+chapter
-    const uniqueChapterAgg = await QuestionBankItem.aggregate<{ _id: string; count: number }>([
-      { $match: { isActive: true } },
-      { $group: { _id: "$chapter", count: { $sum: 1 } } },
+    // Also compute unique (un-unwound) chapter totals & Practice/PYQ breakdown cleanly
+    const uniqueChapterAgg = await QuestionBankItem.aggregate<{
+      _id: { chapter: string; isPYQ: boolean }
+      count: number
+    }>([
+      { $match: baseActiveMatch },
+      { $group: { _id: { chapter: "$chapter", isPYQ: "$isPYQ" }, count: { $sum: 1 } } },
     ])
     for (const u of uniqueChapterAgg) {
-      const chName = String(u._id || "").trim()
+      const chName = String(u._id?.chapter || "").trim()
       if (!chName) continue
+      const cnt = Number(u.count || 0)
+      const isPyqFlag = Boolean(u._id?.isPYQ)
       if (!chapterCounts[chName]) {
-        chapterCounts[chName] = { total: Number(u.count || 0), byExam: {} }
-      } else {
-        chapterCounts[chName].total = Number(u.count || 0)
+        chapterCounts[chName] = { total: 0, practiceCount: 0, pyqCount: 0, byExam: {} }
+      } else if (chapterCounts[chName].practiceCount === 0 && chapterCounts[chName].pyqCount === 0) {
+        chapterCounts[chName].total = 0
+      }
+      if (isPyqFlag) chapterCounts[chName].pyqCount += cnt
+      else chapterCounts[chName].practiceCount += cnt
+      chapterCounts[chName].total = chapterCounts[chName].practiceCount + chapterCounts[chName].pyqCount
+    }
+
+    const paperGroupsMap = new Map<
+      string,
+      {
+        pyqReference: string
+        pyqYear: number | null
+        count: number
+        subjects: string[]
+        subjectCounts: Record<string, number>
+        examTargets: string[]
+        sourceFile: string
+        createdAt: string | null
+        updatedAt: string | null
+      }
+    >()
+
+    for (const p of uploadedPapersAgg as any[]) {
+      const ref = String(p._id?.ref || "").trim()
+      const yr = typeof p._id?.year === "number" ? p._id.year : null
+      const sub = String(p._id?.subject || "").trim()
+      if (!ref) continue
+      const key = `${ref.toLowerCase()}::${yr ?? "none"}`
+      let group = paperGroupsMap.get(key)
+      if (!group) {
+        group = {
+          pyqReference: ref,
+          pyqYear: yr,
+          count: 0,
+          subjects: [],
+          subjectCounts: {},
+          examTargets: [],
+          sourceFile: p.sourceFile || "",
+          createdAt: p.createdAt ? new Date(p.createdAt).toISOString() : null,
+          updatedAt: p.updatedAt ? new Date(p.updatedAt).toISOString() : null,
+        }
+        paperGroupsMap.set(key, group)
+      }
+      const cnt = Number(p.count || 0)
+      group.count += cnt
+      if (sub) {
+        if (!group.subjects.includes(sub)) group.subjects.push(sub)
+        group.subjectCounts[sub] = (group.subjectCounts[sub] || 0) + cnt
+      }
+      const flatExams = (Array.isArray(p.examsRaw) ? p.examsRaw.flat() : [])
+        .map((e: unknown) => normalizeExamTargetValue(String(e || "")))
+        .filter(Boolean)
+      for (const ex of flatExams) {
+        if (!group.examTargets.includes(ex)) group.examTargets.push(ex)
+      }
+      if (!group.sourceFile && p.sourceFile) group.sourceFile = String(p.sourceFile)
+      if (p.updatedAt && (!group.updatedAt || new Date(p.updatedAt) > new Date(group.updatedAt))) {
+        group.updatedAt = new Date(p.updatedAt).toISOString()
+      }
+      if (p.createdAt && (!group.createdAt || new Date(p.createdAt) < new Date(group.createdAt))) {
+        group.createdAt = new Date(p.createdAt).toISOString()
       }
     }
+
+    const uploadedPapers = Array.from(paperGroupsMap.values()).sort((a, b) => {
+      const yDiff = Number(b.pyqYear || 0) - Number(a.pyqYear || 0)
+      if (yDiff !== 0) return yDiff
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    })
 
     return NextResponse.json({
       success: true,
@@ -228,11 +355,13 @@ export async function GET(req: Request) {
         totalAll,
         pyqTotal,
         practiceTotal: Math.max(0, totalAll - pyqTotal),
+        legacyHfCount,
         bySubject: Object.fromEntries(bySubjectAgg.map((r) => [r._id, r.count])),
         byExam: Object.fromEntries(byExamAgg.map((r) => [r._id, r.count])),
         byYear: byYearAgg.map((r) => ({ year: r._id, count: r.count })),
         examYearSets,
         chapterCounts,
+        uploadedPapers,
       },
     })
   } catch (err: any) {
@@ -261,13 +390,16 @@ export async function POST(req: Request) {
     }
 
     const rawDefaultSub = String(body?.defaults?.subject || body?.subject || "Physics").trim()
+    const rawDefaultRef = String(body?.defaults?.pyqReference || body?.pyqReference || "").trim()
     const defaults = {
       examTargets: normalizeExamTargetsList(body?.defaults?.examTargets || body?.examTargets || ["NEET"]),
       subject: rawDefaultSub.toUpperCase() === "AUTO" ? "AUTO" : normalizeBankSubject(rawDefaultSub),
       classLevel: body?.defaults?.classLevel ? String(body.defaults.classLevel) : undefined,
       chapter: body?.defaults?.chapter ? String(body.defaults.chapter) : undefined,
+      lockChapter: Boolean(body?.defaults?.lockChapter || body?.defaults?.chapter),
       isPYQ: body?.defaults?.isPYQ !== undefined ? Boolean(body.defaults.isPYQ) : undefined,
       pyqYear: body?.defaults?.pyqYear ? Number(body.defaults.pyqYear) : null,
+      ...(rawDefaultRef ? { pyqReference: rawDefaultRef } : {}),
       sourceFile: body?.sourceFile ? String(body.sourceFile) : undefined,
     }
 
@@ -353,6 +485,9 @@ export async function PUT(req: Request) {
     if (Array.isArray(body?.options)) {
       existing.options = body.options.map((o: unknown) => String(o ?? "").trim()).filter(Boolean)
     }
+    if (Array.isArray(body?.optionImages)) {
+      existing.optionImages = body.optionImages.map((u: unknown) => String(u ?? "").trim())
+    }
     if (body?.correctAnswer !== undefined) existing.correctAnswer = body.correctAnswer
     if (body?.explanation !== undefined) existing.explanation = String(body.explanation || "")
     if (body?.questionImage !== undefined) existing.questionImage = String(body.questionImage || "").trim() || undefined
@@ -367,6 +502,53 @@ export async function PUT(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  try {
+    const auth = await assertSuperAdmin(req)
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
+    }
+
+    await connectDB()
+    const body = await req.json()
+    const oldReference = String(body?.oldReference || "").trim()
+    const newReference = String(body?.newReference || "").trim()
+    const oldYear = body?.oldYear !== undefined && body?.oldYear !== null && body?.oldYear !== "" ? Number(body.oldYear) : null
+    const newYear = body?.newYear !== undefined && body?.newYear !== null && body?.newYear !== "" ? Number(body.newYear) : oldYear
+
+    if (!oldReference || !newReference) {
+      return NextResponse.json({ error: "Both current and new paper names are required." }, { status: 400 })
+    }
+
+    const matchQuery: Record<string, unknown> = {
+      pyqReference: oldReference,
+      uploadedBy: { $not: /^huggingface/i },
+    }
+    if (oldYear !== null && Number.isFinite(oldYear)) {
+      matchQuery.pyqYear = oldYear
+    }
+
+    const updateSet: Record<string, unknown> = {
+      pyqReference: newReference,
+    }
+    if (newYear !== null && Number.isFinite(newYear) && newYear >= 1999 && newYear <= 2026) {
+      updateSet.pyqYear = Math.round(newYear)
+    }
+    if (Array.isArray(body?.examTargets) && body.examTargets.length > 0) {
+      updateSet.examTargets = normalizeExamTargetsList(body.examTargets)
+    }
+
+    const result = await QuestionBankItem.updateMany(matchQuery, { $set: updateSet })
+    return NextResponse.json({
+      success: true,
+      modifiedCount: Number(result.modifiedCount || 0),
+    })
+  } catch (err: any) {
+    console.error("[QuestionBank][PATCH] Error:", err)
+    return NextResponse.json({ error: err?.message || "Failed to rename uploaded paper" }, { status: 500 })
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const auth = await assertSuperAdmin(req)
@@ -376,6 +558,27 @@ export async function DELETE(req: Request) {
 
     await connectDB()
     const { searchParams } = new URL(req.url)
+    if (searchParams.get("cleanupHf") === "1") {
+      const hfRes = await QuestionBankItem.deleteMany({
+        $or: [
+          { uploadedBy: /^huggingface/i },
+          { sourceFile: /^(?:hf:|reja1|saarthiatu)/i },
+        ],
+      })
+      return NextResponse.json({ success: true, deletedCount: Number(hfRes.deletedCount || 0) })
+    }
+
+    const refToDelete = (searchParams.get("pyqReference") || "").trim()
+    if (refToDelete) {
+      const refFilter: Record<string, unknown> = { pyqReference: refToDelete }
+      const refYear = searchParams.get("pyqYear")
+      if (refYear) refFilter.pyqYear = Number(refYear)
+      const refExam = searchParams.get("exam")
+      if (refExam) refFilter.examTargets = normalizeExamTargetValue(refExam)
+      const delRes = await QuestionBankItem.deleteMany(refFilter)
+      return NextResponse.json({ success: true, deletedCount: Number(delRes.deletedCount || 0) })
+    }
+
     const queryId = searchParams.get("id")
     if (queryId) {
       const deleted = await QuestionBankItem.findByIdAndDelete(queryId)

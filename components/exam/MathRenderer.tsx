@@ -168,12 +168,63 @@ function isAllowedInlineImageUrl(url: string): boolean {
   }
 }
 
+function renderInlineMarkdownBold(text: string, keyPrefix: string): React.ReactNode {
+  if (!text.includes("**")) return text
+
+  const parts = text.split(/(\*\*[^*\n]+?\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    const cleaned = part.replace(/\*\*/g, "")
+    return cleaned ? <React.Fragment key={`${keyPrefix}-t-${idx}`}>{cleaned}</React.Fragment> : null
+  })
+}
+
+function renderInlineMathAndBold(cell: string, keyPrefix: string): React.ReactNode {
+  if (!cell) return ""
+  const normalized = normalizeMathContent(cell)
+  const parts = normalized.split(MATH_REGEX)
+  return parts.map((part, idx) => {
+    if (!part) return null
+    if (part.startsWith("$$") && part.endsWith("$$")) {
+      return (
+        <span
+          key={`${keyPrefix}-dm-${idx}`}
+          dangerouslySetInnerHTML={{ __html: renderFormula(part.slice(2, -2), false) }}
+        />
+      )
+    }
+    if (part.startsWith("$") && part.endsWith("$")) {
+      return (
+        <span
+          key={`${keyPrefix}-im-${idx}`}
+          dangerouslySetInnerHTML={{ __html: renderFormula(part.slice(1, -1), false) }}
+        />
+      )
+    }
+    if (isStandaloneFormula(part)) {
+      return (
+        <span
+          key={`${keyPrefix}-sf-${idx}`}
+          dangerouslySetInnerHTML={{ __html: renderFormula(part, false) }}
+        />
+      )
+    }
+    return renderInlineMarkdownBold(part, `${keyPrefix}-p-${idx}`)
+  })
+}
+
 function renderProseSegmentWithImages(prose: string, keyPrefix: string): React.ReactNode {
   const imgRegex = /(!\[[^\]]*\]\([^)\s]+\))/g
   if (!/!\[[^\]]*\]\([^)\s]+\)/.test(prose)) {
     return (
       <span key={keyPrefix} className="whitespace-pre-wrap">
-        {prose}
+        {renderInlineMarkdownBold(prose, keyPrefix)}
       </span>
     )
   }
@@ -195,7 +246,11 @@ function renderProseSegmentWithImages(prose: string, keyPrefix: string): React.R
             />
           )
         }
-        return seg ? <React.Fragment key={`${keyPrefix}-seg-${idx}`}>{seg}</React.Fragment> : null
+        return seg ? (
+          <React.Fragment key={`${keyPrefix}-seg-${idx}`}>
+            {renderInlineMarkdownBold(seg, `${keyPrefix}-seg-${idx}`)}
+          </React.Fragment>
+        ) : null
       })}
     </span>
   )
@@ -245,7 +300,7 @@ function renderTextWithOptionalTable(text: string, keyPrefix: number): React.Rea
               <tr>
                 {headers.map((h, hi) => (
                   <th key={hi} className="border border-slate-300 px-2.5 py-1.5 text-left font-semibold text-slate-800">
-                    {h}
+                    {renderInlineMathAndBold(h, `${keyPrefix}-th-${hi}`)}
                   </th>
                 ))}
               </tr>
@@ -255,7 +310,7 @@ function renderTextWithOptionalTable(text: string, keyPrefix: number): React.Rea
                 <tr key={ri} className="even:bg-slate-50/70">
                   {headers.map((_, ci) => (
                     <td key={ci} className="border border-slate-300 px-2.5 py-1.5 text-slate-700">
-                      {r[ci] || ""}
+                      {renderInlineMathAndBold(r[ci] || "", `${keyPrefix}-td-${ri}-${ci}`)}
                     </td>
                   ))}
                 </tr>

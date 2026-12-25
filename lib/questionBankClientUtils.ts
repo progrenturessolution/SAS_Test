@@ -180,6 +180,142 @@ export function normalizeBankStemHash(questionText: string): string {
   return raw.replace(/\s+/g, " ").slice(0, 180)
 }
 
+function stripMarkdownStarsSimple(text: string): string {
+  if (!text || !text.includes("**")) return text
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, "$1").replace(/\*\*/g, "")
+}
+
+/**
+ * Strips hallucinated LaTeX minipage/includegraphics placeholders and (when a clean
+ * cropped diagram image is attached) removes bogus chemical/circuit ring ASCII matrix drawings.
+ */
+export function sanitizeExtractedQuestionText(text: string, hasDiagramFigure: boolean): string {
+  let cleaned = stripMarkdownStarsSimple(String(text || "").trim())
+  if (!cleaned) return ""
+
+  // Always strip LaTeX minipage/includegraphics placeholder directives
+  cleaned = cleaned
+    .replace(/\\begin\{minipage\}(?:\[[^\]]*\])?(?:\{[^}]*\})?/gi, "")
+    .replace(/\\end\{minipage\}/gi, "")
+    .replace(/\\centering\b/gi, "")
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/gi, "")
+    .replace(/\{?diagram_placeholder\}?/gi, "")
+
+  if (hasDiagramFigure) {
+    // Remove $$...$$ or bare \begin{matrix|array}...\end{matrix|array} blocks used as ASCII art for figures/reactions
+    const stripFakeMatrix = (src: string): string =>
+      src.replace(
+        /(?:\$\$\s*)?\\begin\{(matrix|array)\}[\s\S]*?\\end\{\1\}(?:\s*(?:\\xrightarrow|\\xleftarrow|\\rightleftharpoons)[^\n$]*)?(?:\s*(?:\\text|\\ce)\{[^}]*\})*(?:\s*\$\$)?/gi,
+        (match) => {
+          const looksLikeDrawing = /\\ce\{|\\Vert|\\vert|\\xrightarrow|\\xleftarrow|\\rightleftharpoons|\\quad\s*\\quad|\\\\/.test(
+            match
+          )
+          return looksLikeDrawing ? "" : match
+        }
+      )
+
+    cleaned = stripFakeMatrix(cleaned)
+    // Remove standalone single-line reaction-arrow equations when paired with a diagram reaction image
+    cleaned = cleaned
+      .split("\n")
+      .filter((line) => {
+        const trimmedLine = line.trim()
+        if (!trimmedLine) return true
+        const hasReactionArrow = /\\xrightarrow|\\xleftarrow|\\rightleftharpoons/.test(trimmedLine)
+        const onlyReactionLine =
+          hasReactionArrow &&
+          /^(?:\$\$?)?(?:\\ce\{|\\text\{|\\xrightarrow|\\Vert|\\quad|\s|\(|\)|[A-Z0-9_^{}[\]\\\/+\-.,])+(?:\$\$?)?$/i.test(
+            trimmedLine
+          )
+        return !onlyReactionLine
+      })
+      .join("\n")
+  }
+
+  cleaned = cleaned
+    .split("\n")
+    .map((l) => l.replace(/\s{2,}/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+
+  if (!cleaned && hasDiagramFigure) {
+    return "Refer to the diagram below and choose the correct answer :"
+  }
+  return cleaned
+}
+
+/**
+ * Strips hallucinated LaTeX image placeholders inside extracted options and restores clean "Option A..D" labels
+ * when graphic options exist.
+ */
+export function sanitizeExtractedOptionText(
+  optText: string,
+  index: number,
+  hasOptionGraphic: boolean
+): string {
+  const fallbackLabel = `Option ${["A", "B", "C", "D"][index] || index + 1}`
+  let cleaned = stripMarkdownStarsSimple(String(optText || "").trim())
+  const hadPlaceholder = /\\begin\{minipage\}|\\includegraphics|diagram_placeholder/i.test(cleaned)
+
+  cleaned = cleaned
+    .replace(/\\begin\{minipage\}(?:\[[^\]]*\])?(?:\{[^}]*\})?/gi, "")
+    .replace(/\\end\{minipage\}/gi, "")
+    .replace(/\\centering\b/gi, "")
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/gi, "")
+    .replace(/\{?diagram_placeholder\}?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+
+  if (hasOptionGraphic && (hadPlaceholder || !cleaned || /^\[?(?:image|diagram|figure)\]?$/i.test(cleaned))) {
+    return fallbackLabel
+  }
+  return cleaned
+}
+
+/**
+ * Determines consistently whether option index `oi` is ticked as the correct answer
+ * without false multi-highlights on duplicate strings.
+ */
+export function isBankOptionMarkedCorrect(
+  q: { options?: string[]; correctAnswer?: string | string[]; questionFormat?: string },
+  opt: string,
+  oi: number
+): boolean {
+  const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
+  const labelUpper = label.toUpperCase()
+  const optionLabelText = `OPTION ${labelUpper}`
+  const optsList = Array.isArray(q.options) ? q.options : []
+  const optTrim = String(opt || "").trim()
+
+  if (Array.isArray(q.correctAnswer)) {
+    return q.correctAnswer.some((entry) => {
+      const eTrim = String(entry ?? "").trim()
+      if (!eTrim) return false
+      const eUp = eTrim.toUpperCase()
+      if (eUp === labelUpper || eUp === optionLabelText || eUp === `(${labelUpper})`) return true
+      return Boolean(optTrim) && eTrim === optTrim
+    })
+  }
+
+  const ans = String(q.correctAnswer ?? "").trim()
+  if (!ans) return false
+  const ansUpper = ans.toUpperCase()
+
+  if (ansUpper === labelUpper || ansUpper === optionLabelText || ansUpper === `(${labelUpper})`) {
+    return true
+  }
+
+  if (!optTrim) return false
+  const matchingIndices = optsList
+    .map((o, idx) => (String(o || "").trim() === optTrim && optTrim === ans ? idx : -1))
+    .filter((idx) => idx >= 0)
+
+  if (matchingIndices.length === 1) return matchingIndices[0] === oi
+  if (matchingIndices.length > 1) return matchingIndices[0] === oi
+  return false
+}
+
 export function extractPyqYearFromText(text: string): number | null {
   const match =
     text.match(/(?:NEET|AIPMT|JEE(?:\s*(?:Main|Adv(?:anced)?))?|IIT|MHT[\s-]*CET|CBSE|AIIMS|EAMCET|KCET)[^0-9]{0,16}((?:199\d|20[0-2]\d))/i) ||
@@ -233,17 +369,50 @@ export function extractPaperMetaFromText(text: string): {
   }
 }
 
+export function suggestPaperReferenceFromFilename(
+  fileName: string,
+  examTargets?: string[],
+  pyqYear?: number | null
+): string {
+  const base = String(fileName || "")
+    .replace(/\.(?:pdf|docx?|xlsx?|csv|json|txt)$/i, "")
+    .replace(/[_]+/g, " ")
+    .replace(/\b(?:question\s*paper(?:\s*with\s*answer\s*key)?|with\s*answer\s*key|answer\s*key|solutions?|pyq)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .replace(/[\-\s]+$/g, "")
+    .trim()
+
+  if (base.length >= 4) return base.slice(0, 120)
+  const primary = (examTargets?.[0] || "PYQ").replace(/_/g, " ")
+  return pyqYear ? `${primary} ${pyqYear}` : primary
+}
+
 export function parseAnswerKeyDetailsFromText(text: string): {
   answerKeyMap: Record<string, string>
   subjectByQuestion: Record<string, string>
 } {
-  const answerKeyMap: Record<string, string> = {}
-  const subjectByQuestion: Record<string, string> = {}
+  const headerAnswerKeyMap: Record<string, string> = {}
+  const headerSubjectByQuestion: Record<string, string> = {}
+  const fallbackAnswerKeyMap: Record<string, string> = {}
+  const fallbackSubjectByQuestion: Record<string, string> = {}
   const chunks = String(text || "").split(/\f|\n-{3,}\n/)
 
   for (const chunk of chunks) {
     const lines = chunk.split("\n").map((l) => l.trim()).filter(Boolean)
-    const headerIndex = lines.findIndex((l) => /\banswer\s*key\b|\bcorrect\s*answers?\b/i.test(l))
+    const isMcqQuestionChunk =
+      /(?:^|\s)\([A-Da-d]\)\s+\S/m.test(chunk) ||
+      /\bMCQ\s*\((?:Single|Multiple)/i.test(chunk) ||
+      (chunk.match(/^\s*Q\d{1,3}\./gm) || []).length >= 2
+
+    // Never parse question-body pages (even if they contain "choose the correct answer") as Answer Keys
+    if (isMcqQuestionChunk) continue
+
+    const headerIndex = lines.findIndex(
+      (l) =>
+        l.length <= 60 &&
+        !/\b(?:choose|select|from\s+the\s+options)\b/i.test(l) &&
+        /\b(?:answer\s*key|correct\s*answers?)\b/i.test(l)
+    )
     const hasAnswerKeyHeader = headerIndex >= 0
 
     let currentSubject: string | null = null
@@ -314,17 +483,31 @@ export function parseAnswerKeyDetailsFromText(text: string): {
       }
     }
 
-    if ((hasAnswerKeyHeader && candidatePairs.length >= 2) || (validKeyLines >= 2 && candidatePairs.length >= 6)) {
+    if (hasAnswerKeyHeader && candidatePairs.length >= 2) {
       for (const p of candidatePairs) {
-        answerKeyMap[p.qNum] = p.ans
-        if (p.subject) {
-          subjectByQuestion[p.qNum] = p.subject
-        }
+        headerAnswerKeyMap[p.qNum] = p.ans
+        if (p.subject) headerSubjectByQuestion[p.qNum] = p.subject
+      }
+    } else if (!hasAnswerKeyHeader && validKeyLines >= 2 && candidatePairs.length >= 6) {
+      for (const p of candidatePairs) {
+        fallbackAnswerKeyMap[p.qNum] = p.ans
+        if (p.subject) fallbackSubjectByQuestion[p.qNum] = p.subject
       }
     }
   }
 
-  return { answerKeyMap, subjectByQuestion }
+  // Official Answer Key header matches always take precedence over headerless fallback matches
+  if (Object.keys(headerAnswerKeyMap).length >= 2) {
+    return {
+      answerKeyMap: headerAnswerKeyMap,
+      subjectByQuestion: headerSubjectByQuestion,
+    }
+  }
+
+  return {
+    answerKeyMap: fallbackAnswerKeyMap,
+    subjectByQuestion: fallbackSubjectByQuestion,
+  }
 }
 
 export function parseAnswerKeyMapFromText(text: string): Record<string, string> {
@@ -340,6 +523,9 @@ export interface MergeableBankQuestion {
   questionText: string
   questionImage?: string
   options: string[]
+  optionImages?: string[]
+  optionDiagramPageIndex?: number
+  optionDiagramBoxes?: Array<[number, number, number, number] | null>
   correctAnswer: string | string[]
   blanks?: Array<{
     id: number
@@ -365,11 +551,36 @@ export function mergeExtractedBankQuestions<T extends MergeableBankQuestion>(
     (q.questionFormat === "fib" ? 40 : (q.options?.length || 0) * 15) +
     Math.min(500, q.questionText.length) +
     (q.questionImage ? 50 : 0) +
+    ((q.optionImages?.filter(Boolean).length || 0) * 15) +
     (!q.answerNeedsReview ? 20 : 0)
 
   for (const rawItem of items) {
     let item = rawItem
     const qKey = item.questionNumber ? String(item.questionNumber) : ""
+
+    if (Array.isArray(item.optionImages) && item.optionImages.some(Boolean)) {
+      const cleanedOpts = (item.options || []).map((opt, idx) =>
+        sanitizeExtractedOptionText(opt, idx, Boolean(item.optionImages?.[idx]))
+      )
+      while (cleanedOpts.length < Math.min(4, item.optionImages.length)) {
+        cleanedOpts.push(`Option ${["A", "B", "C", "D"][cleanedOpts.length] || cleanedOpts.length + 1}`)
+      }
+      const nextAns =
+        typeof item.correctAnswer === "string" && /\\begin\{minipage\}|\\includegraphics|diagram_placeholder/i.test(item.correctAnswer)
+          ? cleanedOpts[0] || "Option A"
+          : item.correctAnswer
+      item = {
+        ...item,
+        options: cleanedOpts,
+        correctAnswer: nextAns,
+        questionText: sanitizeExtractedQuestionText(item.questionText, Boolean(item.questionImage)),
+      }
+    } else if (item.questionImage) {
+      item = {
+        ...item,
+        questionText: sanitizeExtractedQuestionText(item.questionText, true),
+      }
+    }
 
     if (qKey && subjectByQuestion?.[qKey]) {
       const targetSubject = normalizeBankSubject(subjectByQuestion[qKey])

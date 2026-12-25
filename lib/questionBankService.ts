@@ -3,8 +3,6 @@ import connectDB from "@/lib/mongodb"
 import QuestionBankItem from "@/models/QuestionBankItem"
 import Exam from "@/models/Exam"
 import { formatToDbType, normalizeFormatInput, type CanonicalDifficulty } from "@/lib/ai/canonicalSchema"
-import { getHfCatalogEntriesForExam, HF_SHIFT_CATALOG } from "@/lib/hfShiftCatalog"
-import { fetchHfChapterSupply, fetchHfShiftQuestions } from "@/lib/huggingFaceImporter"
 import {
   doesShiftReferenceBelongToExam,
   getExamAllowedSubjects,
@@ -31,10 +29,8 @@ export interface QuestionBankPickRequest {
   bankFilterMode?: BankFilterMode
   slots?: BankPlannedSlot[]
   excludeQuestions?: string[]
-  autoSyncHuggingFace?: boolean
   year?: number
   shiftLabel?: string
-  hfEntryId?: string
   marksPerQuestion?: number
   negativeMarks?: number
 }
@@ -43,11 +39,10 @@ export interface ShiftOptionSummary {
   id: string
   year: number
   label: string
-  source: "bank" | "huggingface" | "both"
+  source: "bank"
   cachedCount: number
   approxQuestions: number
   subjects: string[]
-  hfEntryId?: string
 }
 
 function toSelectedQuestionPayload(
@@ -124,14 +119,15 @@ export async function executeQuestionBankRequest(
       ? body.bankFilterMode
       : "all"
 
-  // Chapter-wise strict text guard skips watermarked screenshots & image-only items;
-  // Full Question Paper guard strictly skips watermarked screenshots (Reja1) & synthetic AI/chapter sets
-  const fullPaperCleanGuard: Record<string, unknown> = {
-    sourceFile: { $not: /(?:reja1|ai_paper_builder)/i },
+  // Restrict strictly to Super Admin uploaded / curated bank items (exclude legacy Hugging Face cached rows)
+  const nonHfBankGuard: Record<string, unknown> = {
+    uploadedBy: { $not: /^huggingface/i },
+    sourceFile: { $not: /^(?:hf:|reja1|saarthiatu|ai_paper_builder)/i },
     pyqReference: { $not: /^Chapter Practice/i },
   }
-  const textOnlyCacheGuard: Record<string, unknown> = {
-    sourceFile: { $not: /reja1/i },
+  const chapterBankGuard: Record<string, unknown> = {
+    uploadedBy: { $not: /^huggingface/i },
+    sourceFile: { $not: /^(?:hf:|reja1|saarthiatu)/i },
     questionImage: { $not: /^https?:\/\//i },
   }
 
@@ -139,7 +135,7 @@ export async function executeQuestionBankRequest(
     isActive: true,
     examTargets: normExam,
     subject: { $in: subjects },
-    ...textOnlyCacheGuard,
+    ...chapterBankGuard,
   }
 
   if (bankFilterMode === "pyq_only") {
@@ -169,7 +165,7 @@ export async function executeQuestionBankRequest(
       isActive: true,
       examTargets: normExam,
       subject: { $in: subjects },
-      ...textOnlyCacheGuard,
+      ...chapterBankGuard,
       ...(chapterList.length > 0 ? { chapter: { $in: chapterList } } : {}),
     }
     const [agg, yearAgg, chapterAgg, shiftAgg, allExamShiftAgg] = await Promise.all([
@@ -190,7 +186,7 @@ export async function executeQuestionBankRequest(
             isActive: true,
             examTargets: normExam,
             subject: { $in: subjects },
-            ...textOnlyCacheGuard,
+            ...chapterBankGuard,
             ...(bankFilterMode === "pyq_only"
               ? { isPYQ: true }
               : bankFilterMode === "practice_only"
@@ -212,7 +208,7 @@ export async function executeQuestionBankRequest(
             isPYQ: true,
             pyqYear: { $ne: null },
             pyqReference: { $nin: ["", null] },
-            ...fullPaperCleanGuard,
+            ...nonHfBankGuard,
           },
         },
         {
@@ -233,7 +229,7 @@ export async function executeQuestionBankRequest(
             isPYQ: true,
             pyqYear: { $ne: null },
             pyqReference: { $nin: ["", null] },
-            ...fullPaperCleanGuard,
+            ...nonHfBankGuard,
           },
         },
         { $unwind: "$examTargets" },
@@ -250,23 +246,13 @@ export async function executeQuestionBankRequest(
     const totalAvailable = agg.reduce((s, r) => s + r.count, 0)
     const byChapter = Object.fromEntries(chapterAgg.filter((r) => r._id).map((r) => [r._id, r.count]))
 
-    const canonicalizeShiftLabel = (exam: string, ref: string): string => {
-      const clean = String(ref || "").trim()
-      if (exam === "NEET") {
-        if (/^re-?neet\s*\(ug\)\s*2026\s*\(paper\s*code/i.test(clean)) return "Re-NEET (UG) 2026 — Official Paper"
-        if (/^neet\s*\(ug\)\s*2026\s*\(paper\s*code/i.test(clean)) return "NEET (UG) 2026 — Official Paper"
-        if (/^neet\s*\(ug\)\s*2025\s*\(paper\s*code/i.test(clean)) return "NEET (UG) 2025 — Official Paper"
-      }
-      return clean
-    }
-
-    // Merge saved DB shifts with verified Hugging Face catalog papers
+    // Build paper/shift options exclusively from Super Admin uploaded Question Bank papers
     const shiftMap = new Map<string, ShiftOptionSummary>()
     for (const sRow of shiftAgg) {
       const yr = Number(sRow._id?.year || 0)
-      const rawRef = String(sRow._id?.ref || "")
+      const rawRef = String(sRow._id?.ref || "").trim()
       if (!doesShiftReferenceBelongToExam(normExam, rawRef, sRow.sourceFile)) continue
-      const label = canonicalizeShiftLabel(normExam, rawRef)
+      const label = rawRef
       const sub = String(sRow._id?.subject || "").trim()
       if (!yr || !label) continue
       const key = `${yr}::${label.toLowerCase()}`
@@ -286,29 +272,6 @@ export async function executeQuestionBankRequest(
       entry.cachedCount += Number(sRow.count || 0)
       entry.approxQuestions = entry.cachedCount
       if (sub && !entry.subjects.includes(sub)) entry.subjects.push(sub)
-    }
-
-    for (const hfEntry of getHfCatalogEntriesForExam(normExam)) {
-      const key = `${hfEntry.year}::${hfEntry.label.toLowerCase()}`
-      const existing = shiftMap.get(key)
-      if (existing) {
-        existing.source = "both"
-        existing.hfEntryId = hfEntry.id
-        if (existing.approxQuestions < hfEntry.approxQuestions) {
-          existing.approxQuestions = hfEntry.approxQuestions
-        }
-      } else {
-        shiftMap.set(key, {
-          id: hfEntry.id,
-          year: hfEntry.year,
-          label: hfEntry.label,
-          source: "huggingface",
-          cachedCount: 0,
-          approxQuestions: hfEntry.approxQuestions,
-          subjects: hfEntry.subjects,
-          hfEntryId: hfEntry.id,
-        })
-      }
     }
 
     const shiftOptions = Array.from(shiftMap.values()).sort((a, b) => {
@@ -341,17 +304,11 @@ export async function executeQuestionBankRequest(
     for (const row of allExamShiftAgg) {
       const ex = normalizeExamTargetValue(String(row._id?.exam || ""))
       const yr = Number(row._id?.year || 0)
-      const rawRef = String(row._id?.ref || "")
+      const rawRef = String(row._id?.ref || "").trim()
       if (!ex || !yr || !rawRef) continue
       if (!doesShiftReferenceBelongToExam(ex, rawRef, row.sourceFile)) continue
-      const label = canonicalizeShiftLabel(ex, rawRef).toLowerCase()
-      if (!label) continue
       if (!examShiftKeySets.has(ex)) examShiftKeySets.set(ex, new Set())
-      examShiftKeySets.get(ex)!.add(`${yr}::${label}`)
-    }
-    for (const hf of HF_SHIFT_CATALOG) {
-      if (!examShiftKeySets.has(hf.examTarget)) examShiftKeySets.set(hf.examTarget, new Set())
-      examShiftKeySets.get(hf.examTarget)!.add(`${hf.year}::${hf.label.toLowerCase()}`)
+      examShiftKeySets.get(ex)!.add(`${yr}::${rawRef.toLowerCase()}`)
     }
     const examShiftCounts = Object.fromEntries(
       Array.from(examShiftKeySets.entries()).map(([ex, set]) => [ex, set.size])
@@ -366,31 +323,18 @@ export async function executeQuestionBankRequest(
       yearDetails,
       shiftOptions,
       examShiftCounts,
-      hfSupportedForChapters: ["JEE_MAIN", "JEE_ADVANCED", "NEET", "MHT_CET", "CBSE_BOARD"].includes(normExam),
       practiceAvailable,
     }
   }
 
-  // Zero-AI Full Shift / Year Paper Loader (All course subjects, exact paper order & exact question count)
+  // Zero-AI Full Paper / Year Loader (Exclusively Super Admin Uploaded Papers)
   if (body.action === "pick_shift") {
     const reqYear = Number(body.year || 0)
-    const shiftLabel = String(body.shiftLabel || "").trim()
-    const hfEntryId = String(body.hfEntryId || "").trim()
+    const targetLabel = String(body.shiftLabel || "").trim()
     const marksOverride = body.marksPerQuestion ? Math.max(1, Number(body.marksPerQuestion)) : undefined
     const negOverride = body.negativeMarks !== undefined ? Math.max(0, Number(body.negativeMarks)) : undefined
 
-    const hfEntry =
-      (hfEntryId ? HF_SHIFT_CATALOG.find((e) => e.id === hfEntryId) : undefined) ||
-      HF_SHIFT_CATALOG.find(
-        (e) =>
-          e.examTarget === normExam &&
-          (!reqYear || e.year === reqYear) &&
-          shiftLabel &&
-          e.label.toLowerCase() === shiftLabel.toLowerCase()
-      )
-
-    const targetLabel = hfEntry?.label || shiftLabel
-    const targetYear = hfEntry?.year || (reqYear >= 1999 && reqYear <= 2026 ? reqYear : undefined)
+    const targetYear = reqYear >= 1999 && reqYear <= 2026 ? reqYear : undefined
     if (targetLabel && !doesShiftReferenceBelongToExam(normExam, targetLabel)) {
       return {
         success: false,
@@ -398,7 +342,6 @@ export async function executeQuestionBankRequest(
         status: 400,
       }
     }
-    // Always load all official subjects of this exam paper (never truncated to UI's active tab)
     const examFullSubjects = getExamAllowedSubjects([normExam])
 
     const dbQuery: Record<string, unknown> = {
@@ -406,7 +349,7 @@ export async function executeQuestionBankRequest(
       examTargets: normExam,
       isPYQ: true,
       subject: { $in: examFullSubjects },
-      ...fullPaperCleanGuard,
+      ...nonHfBankGuard,
       ...(targetYear ? { pyqYear: targetYear } : {}),
       ...(targetLabel ? { pyqReference: targetLabel } : {}),
     }
@@ -416,71 +359,24 @@ export async function executeQuestionBankRequest(
       .limit(300)
       .lean()) as unknown as BankPoolCandidate[]
 
-    const minExpectedFull = hfEntry ? Math.max(20, hfEntry.approxQuestions - 2) : 5
-    const cachedAllNumbered =
-      cachedDocs.length > 0 && cachedDocs.every((d) => typeof d.questionNumber === "number")
-
-    if ((cachedDocs.length >= minExpectedFull && cachedAllNumbered) || (!hfEntry && cachedDocs.length >= 5)) {
-      const sortedCached = [...cachedDocs].sort(
-        (a, b) => (Number(a.questionNumber) || 9999) - (Number(b.questionNumber) || 9999)
-      )
-      const mapped = sortedCached.map((d) => toSelectedQuestionPayload(d, normExam, marksOverride, negOverride))
-      if (mapped.length === 0) {
-        return {
-          success: false,
-          error: "No questions found in this paper/shift.",
-          status: 404,
-        }
-      }
-      return {
-        success: true,
-        action: "pick_shift",
-        source: "bank_cache",
-        shiftLabel: targetLabel || `${normExam} ${targetYear || ""}`,
-        questions: mapped,
-      }
-    }
-
-    if (!hfEntry) {
+    if (cachedDocs.length === 0) {
       return {
         success: false,
-        error: "No questions found in this paper/shift.",
+        error: "No questions found in this uploaded paper yet.",
         status: 404,
       }
     }
 
-    const hfRes = await fetchHfShiftQuestions({ entry: hfEntry })
-    const cacheTarget = hfRes.allSplitItems.length > 0 ? hfRes.allSplitItems : hfRes.matchedItems
-    let cachedAdded = 0
-    if (cacheTarget.length > 0) {
-      const saveInfo = await insertNormalizedBankItems({
-        items: cacheTarget,
-        uploadedBy: "huggingface_shift_sync",
-        upgradeExisting: true,
-      })
-      cachedAdded = saveInfo.insertedCount
-    }
-
-    const subjectSet = new Set(examFullSubjects)
-    const filteredMatched = hfRes.matchedItems
-      .filter((it) => subjectSet.has(normalizeBankSubject(it.subject)))
-      .sort((a, b) => (Number(a.questionNumber) || 9999) - (Number(b.questionNumber) || 9999))
-
-    if (filteredMatched.length === 0) {
-      return {
-        success: false,
-        error: `No questions found in "${hfEntry.label}".`,
-        status: 404,
-      }
-    }
-
+    const sortedCached = [...cachedDocs].sort(
+      (a, b) => (Number(a.questionNumber) || 9999) - (Number(b.questionNumber) || 9999)
+    )
+    const mapped = sortedCached.map((d) => toSelectedQuestionPayload(d, normExam, marksOverride, negOverride))
     return {
       success: true,
       action: "pick_shift",
-      source: "huggingface_live",
-      shiftLabel: hfEntry.label,
-      cachedAdded,
-      questions: filteredMatched.map((d) => toSelectedQuestionPayload(d, normExam, marksOverride, negOverride)),
+      source: "bank",
+      shiftLabel: targetLabel || `${normExam} ${targetYear || ""}`,
+      questions: mapped,
     }
   }
 
@@ -522,9 +418,9 @@ export async function executeQuestionBankRequest(
     }
   }
 
-  let poolDocs = (await QuestionBankItem.find(baseFilter).lean()) as unknown as BankPoolCandidate[]
+  const poolDocs = (await QuestionBankItem.find(baseFilter).lean()) as unknown as BankPoolCandidate[]
 
-  let result = selectQuestionsFromBankPool(poolDocs, {
+  const result = selectQuestionsFromBankPool(poolDocs, {
     examTarget: normExam,
     slots,
     difficulty: String(body.difficulty || "balanced"),
@@ -533,57 +429,11 @@ export async function executeQuestionBankRequest(
     excludeStemHashes: excludeHashes,
   })
 
-  // Optional Zero-AI Hugging Face live supply when Bank falls short on chapter-wise selections
-  let hfSyncedCount = 0
-  if (
-    body.autoSyncHuggingFace &&
-    result.shortfalls.length > 0 &&
-    ["JEE_MAIN", "JEE_ADVANCED", "NEET", "MHT_CET", "CBSE_BOARD"].includes(normExam)
-  ) {
-    const chaptersBySub = new Map<string, Set<string>>()
-    const neededBySub = new Map<string, number>()
-    for (const sf of result.shortfalls) {
-      const sub = normalizeBankSubject(sf.subject)
-      if (!chaptersBySub.has(sub)) chaptersBySub.set(sub, new Set())
-      sf.chapters.forEach((c) => chaptersBySub.get(sub)!.add(c))
-      neededBySub.set(sub, (neededBySub.get(sub) || 0) + Math.max(0, Number(sf.missing) || 0))
-    }
-
-    const supplyBatches = await Promise.all(
-      Array.from(chaptersBySub.entries()).map(([sub, chSet]) =>
-        fetchHfChapterSupply({
-          examTarget: normExam,
-          subject: sub,
-          chapters: Array.from(chSet),
-          neededCount: neededBySub.get(sub) || 25,
-        })
-      )
-    )
-    const allSupplied = supplyBatches.flat()
-    if (allSupplied.length > 0) {
-      const saveInfo = await insertNormalizedBankItems({
-        items: allSupplied,
-        uploadedBy: "huggingface_chapter_sync",
-      })
-      hfSyncedCount = saveInfo.insertedCount
-      poolDocs = (await QuestionBankItem.find(baseFilter).lean()) as unknown as BankPoolCandidate[]
-      result = selectQuestionsFromBankPool(poolDocs, {
-        examTarget: normExam,
-        slots,
-        difficulty: String(body.difficulty || "balanced"),
-        pyqYears,
-        bankFilterMode,
-        excludeStemHashes: excludeHashes,
-      })
-    }
-  }
-
   return {
     success: true,
     action: "pick",
     ...result,
     poolCount: poolDocs.length,
-    hfSyncedCount,
   }
 }
 

@@ -193,6 +193,9 @@ export default function AdminSidebar({
 
   const superAdminNavItems = [
     { label: "Organizations", href: "/admin/institutes", icon: Building2 },
+    { label: "PYQ & Question Bank", href: "/admin/question-bank", icon: BookOpen },
+    { label: "Uploaded Papers", href: "/admin/uploaded-papers", icon: FileText },
+    { label: "Chapter-Wise Bank", href: "/admin/chapter-wise", icon: Layers },
     { label: "Platform Overview", href: "/admin/overview", icon: LayoutDashboard },
     { label: "Support & Requests", href: "/admin/queries", icon: MessageSquare },
   ]

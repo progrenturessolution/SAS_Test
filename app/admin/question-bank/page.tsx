@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import * as XLSX from "xlsx"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import {
   BookOpen,
   Upload,
@@ -11,27 +12,106 @@ import {
   ChevronDown,
   X,
   CheckCircle2,
-  AlertCircle,
   Loader2,
   Trash2,
   Edit3,
   FileSpreadsheet,
+  FileText,
   Sparkles,
   Calendar,
-  Download,
   ChevronLeft,
   ChevronRight,
-  Database,
-  RefreshCw,
+  Check,
+  ImagePlus,
+  Eraser,
+  ArrowLeftRight,
+  Layers,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/toaster"
 import { CHAPTERS_DATABASE, EXAM_TARGETS, type CompetitiveSubject } from "@/lib/curriculumData"
 import { PYQ_YEAR_OPTIONS } from "@/lib/pyqYears"
-import { HF_DATASET_PRESETS, type HfDatasetPreset } from "@/lib/huggingFacePresets"
+import {
+  extractPaperMetaFromText,
+  isBankOptionMarkedCorrect,
+  sanitizeExtractedQuestionText,
+  suggestPaperReferenceFromFilename,
+} from "@/lib/questionBankClientUtils"
+import { cleanDiagramPixelsAndGetTrim } from "@/lib/pdfDiagramUtils"
 import { extractQuestionsFromPdfInBrowser } from "@/lib/pdfClientExtractor"
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
+
+async function readImageFileAsCleanDataUrl(file: File): Promise<string> {
+  const objUrl = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error("Could not read selected image"))
+      el.src = objUrl
+    })
+
+    const maxW = 820
+    const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1
+    const w = Math.max(1, Math.round(img.naturalWidth * scale))
+    const h = Math.max(1, Math.round(img.naturalHeight * scale))
+
+    const canvas = document.createElement("canvas")
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext("2d")
+    if (!ctx) throw new Error("Canvas context unavailable")
+
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(img, 0, 0, w, h)
+
+    let dataUrl = ""
+    try {
+      const imgData = ctx.getImageData(0, 0, w, h)
+      const cleanRes = cleanDiagramPixelsAndGetTrim(imgData.data, w, h, { snappedToEmbedded: true })
+      if (cleanRes.cleanedApplied && cleanRes.trimBox) {
+        ctx.putImageData(imgData, 0, 0)
+        const out = document.createElement("canvas")
+        const pad = 8
+        out.width = cleanRes.trimBox.w + pad * 2
+        out.height = cleanRes.trimBox.h + pad * 2
+        const outCtx = out.getContext("2d")
+        if (outCtx) {
+          outCtx.fillStyle = "#ffffff"
+          outCtx.fillRect(0, 0, out.width, out.height)
+          outCtx.drawImage(
+            canvas,
+            cleanRes.trimBox.x,
+            cleanRes.trimBox.y,
+            cleanRes.trimBox.w,
+            cleanRes.trimBox.h,
+            pad,
+            pad,
+            cleanRes.trimBox.w,
+            cleanRes.trimBox.h
+          )
+          const png = out.toDataURL("image/png")
+          dataUrl = png.length <= 95_000 ? png : out.toDataURL("image/jpeg", 0.9)
+          out.width = 0
+          out.height = 0
+        }
+      }
+    } catch {
+      // Fallback to direct canvas export
+    }
+
+    if (!dataUrl) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.9)
+    }
+    canvas.width = 0
+    canvas.height = 0
+    return dataUrl
+  } finally {
+    URL.revokeObjectURL(objUrl)
+  }
+}
 
 interface BankQuestionRow {
   _id?: string
@@ -50,6 +130,7 @@ interface BankQuestionRow {
   questionText: string
   questionImage?: string
   options: string[]
+  optionImages?: string[]
   correctAnswer: string | string[]
   blanks?: Array<{
     id: number
@@ -78,91 +159,109 @@ const FORMAT_OPTIONS = [
   { value: "descriptive", label: "Descriptive" },
 ]
 
-export default function SuperAdminQuestionBankPage() {
+function SuperAdminQuestionBankInner() {
+  const searchParams = useSearchParams()
+  const initialExamParam = searchParams.get("exam") || ""
+  const initialYearParam = searchParams.get("pyqYear") || ""
+  const initialPaperParam = searchParams.get("pyqReference") || ""
+  const initialSubjectParam = searchParams.get("subject") || ""
+  const initialClassParam = searchParams.get("classLevel") || ""
+  const initialChapterParam = searchParams.get("chapter") || ""
+  const initialScopeParam = searchParams.get("scope") || ""
+  const initialIsPyqParam = searchParams.get("isPYQ") || ""
+  const initialOpenUpload = searchParams.get("upload") === "1"
+
+  const resolvedInitialSubject: CompetitiveSubject = SUBJECT_OPTIONS.includes(
+    initialSubjectParam as CompetitiveSubject
+  )
+    ? (initialSubjectParam as CompetitiveSubject)
+    : "Physics"
+  const matchedInitialChapter = useMemo(
+    () =>
+      initialChapterParam
+        ? CHAPTERS_DATABASE.find(
+            (c) =>
+              c.name === initialChapterParam &&
+              (!initialSubjectParam || c.subject === resolvedInitialSubject)
+          )
+        : undefined,
+    [initialChapterParam, initialSubjectParam, resolvedInitialSubject]
+  )
+
   const [items, setItems] = useState<BankQuestionRow[]>([])
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState<{
     totalAll: number
     pyqTotal: number
     practiceTotal: number
+    legacyHfCount?: number
     bySubject: Record<string, number>
     byExam: Record<string, number>
     byYear: Array<{ year: number; count: number }>
-    examYearSets?: Record<
-      string,
-      {
-        exam: string
-        total: number
-        pyqTotal: number
-        practiceTotal: number
-        bySubject: Record<string, number>
-        years: Array<{ year: number; total: number; bySubject: Record<string, number> }>
-      }
-    >
-    chapterCounts?: Record<string, { total: number; byExam: Record<string, number> }>
+    uploadedPapers?: Array<{
+      pyqReference: string
+      pyqYear: number | null
+      count: number
+      subjects: string[]
+      examTargets: string[]
+      sourceFile?: string
+    }>
   }>({
     totalAll: 0,
     pyqTotal: 0,
     practiceTotal: 0,
+    legacyHfCount: 0,
     bySubject: {},
     byExam: {},
     byYear: [],
-    examYearSets: {},
-    chapterCounts: {},
+    uploadedPapers: [],
   })
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 1 })
-  const [bankSectionTab, setBankSectionTab] = useState<"full_paper" | "chapter_wise">("full_paper")
-
-  // Chapter-Wise Auto Builder states (Zero PDF)
-  const [cwExamFilter, setCwExamFilter] = useState<string>("JEE_MAIN")
-  const [cwSubjectFilter, setCwSubjectFilter] = useState<CompetitiveSubject>("Physics")
-  const [cwClassFilter, setCwClassFilter] = useState<"" | "11" | "12">("")
-  const [cwSelectedChapters, setCwSelectedChapters] = useState<Set<string>>(new Set())
-  const [cwPerChapterCount, setCwPerChapterCount] = useState<number>(10)
-  const [cwDifficulty, setCwDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced")
-  const [cwBuilding, setCwBuilding] = useState(false)
-  const cwCancelRef = useRef(false)
-  const [cwProgress, setCwProgress] = useState<{ done: number; total: number; saved: number; label: string } | null>(null)
-
-  // Auto Full Paper Set Builder Modal (Zero PDF)
-  const [showAutoPaperModal, setShowAutoPaperModal] = useState(false)
-  const [apExamTargets, setApExamTargets] = useState<string[]>(["JEE_MAIN"])
-  const [apYear, setApYear] = useState<string>("2025")
-  const [apDifficulty, setApDifficulty] = useState<"balanced" | "easy" | "medium" | "hard">("balanced")
-  const [apSubjectCounts, setApSubjectCounts] = useState<Record<string, number>>({
-    Physics: 10,
-    Chemistry: 10,
-    Mathematics: 10,
-    Biology: 10,
-  })
-  const [apBuilding, setApBuilding] = useState(false)
-  const [apProgress, setApProgress] = useState<{ done: number; total: number; saved: number; label: string } | null>(null)
 
   // Filters
   const [search, setSearch] = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
-  const [examFilter, setExamFilter] = useState("")
-  const [subjectFilter, setSubjectFilter] = useState("")
-  const [classFilter, setClassFilter] = useState("")
-  const [chapterFilter, setChapterFilter] = useState("")
-  const [yearFilter, setYearFilter] = useState("")
+  const [examFilter, setExamFilter] = useState(initialExamParam)
+  const [subjectFilter, setSubjectFilter] = useState(
+    SUBJECT_OPTIONS.includes(initialSubjectParam as CompetitiveSubject) ? initialSubjectParam : ""
+  )
+  const [classFilter, setClassFilter] = useState(
+    initialClassParam === "11" || initialClassParam === "12" ? initialClassParam : ""
+  )
+  const [chapterFilter, setChapterFilter] = useState(initialChapterParam)
+  const [yearFilter, setYearFilter] = useState(initialYearParam)
+  const [paperRefFilter, setPaperRefFilter] = useState(initialPaperParam)
   const [sourceFilter, setSourceFilter] = useState<"all" | "pyq" | "practice">("all")
   const [difficultyFilter, setDifficultyFilter] = useState("")
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [deletingIds, setDeletingIds] = useState(false)
+  const [purgingLegacyHf, setPurgingLegacyHf] = useState(false)
 
   // Upload / Parse Modal
-  const [showImportModal, setShowImportModal] = useState(false)
+  const [showImportModal, setShowImportModal] = useState(initialOpenUpload)
   const importFileRef = useRef<HTMLInputElement>(null)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importRawText, setImportRawText] = useState("")
-  const [importExamTargets, setImportExamTargets] = useState<string[]>(["NEET"])
-  const [uploadScope, setUploadScope] = useState<"subject_wise" | "full_set">("subject_wise")
-  const [importSubject, setImportSubject] = useState<CompetitiveSubject>("Physics")
-  const [importClassLevel, setImportClassLevel] = useState<"" | "11" | "12">("")
-  const [importChapter, setImportChapter] = useState("")
-  const [importIsPYQ, setImportIsPYQ] = useState(true)
-  const [importPyqYear, setImportPyqYear] = useState<string>("")
+  const [importExamTargets, setImportExamTargets] = useState<string[]>(
+    matchedInitialChapter?.exams?.length
+      ? [...matchedInitialChapter.exams]
+      : initialExamParam
+        ? [initialExamParam]
+        : ["NEET"]
+  )
+  const [uploadScope, setUploadScope] = useState<"subject_wise" | "full_set">(
+    initialScopeParam === "subject_wise" || Boolean(initialChapterParam) ? "subject_wise" : "full_set"
+  )
+  const [importSubject, setImportSubject] = useState<CompetitiveSubject>(resolvedInitialSubject)
+  const [importClassLevel, setImportClassLevel] = useState<"" | "11" | "12">(
+    initialClassParam === "11" || initialClassParam === "12"
+      ? initialClassParam
+      : matchedInitialChapter?.grade || ""
+  )
+  const [importChapter, setImportChapter] = useState(initialChapterParam)
+  const [importIsPYQ, setImportIsPYQ] = useState(initialIsPyqParam !== "0")
+  const [importPyqYear, setImportPyqYear] = useState<string>("2025")
+  const [importPyqReference, setImportPyqReference] = useState<string>("")
   const [importDifficulty, setImportDifficulty] = useState<"easy" | "medium" | "hard">("medium")
   const [importParseMode, setImportParseMode] = useState<"smart_ai" | "pattern">("smart_ai")
   const [parsingImport, setParsingImport] = useState(false)
@@ -170,43 +269,68 @@ export default function SuperAdminQuestionBankPage() {
   const [parseMethodLabel, setParseMethodLabel] = useState("")
   const [previewItems, setPreviewItems] = useState<BankQuestionRow[]>([])
   const [previewSubjectFilter, setPreviewSubjectFilter] = useState<string>("all")
+  const [previewOnlyReview, setPreviewOnlyReview] = useState(false)
   const [previewSelected, setPreviewSelected] = useState<Set<number>>(new Set())
   const [savingImport, setSavingImport] = useState(false)
   const [editingPreviewIndex, setEditingPreviewIndex] = useState<number | null>(null)
-
-  // Hugging Face Sync Modal
-  const [showHfModal, setShowHfModal] = useState(false)
-  const [hfDatasetInput, setHfDatasetInput] = useState(HF_DATASET_PRESETS[0].id)
-  const [hfExamTargets, setHfExamTargets] = useState<string[]>(HF_DATASET_PRESETS[0].defaultExamTargets)
-  const [hfSkipImages, setHfSkipImages] = useState(true)
-  const [hfDefaultYear, setHfDefaultYear] = useState("")
-  const [hfTokenInput, setHfTokenInput] = useState("")
-  const [hfInspecting, setHfInspecting] = useState(false)
-  const [hfSyncing, setHfSyncing] = useState(false)
-  const hfCancelRef = useRef(false)
-  const [hfSelectedSplitKey, setHfSelectedSplitKey] = useState("ALL")
-  const [hfInspectResult, setHfInspectResult] = useState<{
-    dataset: string
-    totalRows: number
-    hasEnvToken?: boolean
-    splits: Array<{ config: string; split: string; numRowsTotal: number; unavailableError?: string }>
-    sampleQuestions: BankQuestionRow[]
-  } | null>(null)
-  const [hfProgress, setHfProgress] = useState<{
-    fetched: number
-    total: number
-    inserted: number
-    skippedDuplicates: number
-    skippedImages: number
-    skippedInvalid: number
-    label: string
-    done: boolean
-  } | null>(null)
 
   // Add / Edit DB Modal
   const [modalQuestion, setModalQuestion] = useState<BankQuestionRow | null>(null)
   const [modalMode, setModalMode] = useState<"add" | "edit" | "preview">("add")
   const [savingModal, setSavingModal] = useState(false)
+
+  useEffect(() => {
+    setExamFilter(initialExamParam)
+    setYearFilter(initialYearParam)
+    setPaperRefFilter(initialPaperParam)
+    if (SUBJECT_OPTIONS.includes(initialSubjectParam as CompetitiveSubject)) {
+      setSubjectFilter(initialSubjectParam)
+      setImportSubject(initialSubjectParam as CompetitiveSubject)
+    } else if (!initialOpenUpload) {
+      setSubjectFilter("")
+    }
+    if (initialClassParam === "11" || initialClassParam === "12") {
+      setClassFilter(initialClassParam)
+      setImportClassLevel(initialClassParam)
+    } else if (!initialOpenUpload) {
+      setClassFilter("")
+    }
+    setChapterFilter(initialChapterParam)
+    if (initialChapterParam) {
+      setUploadScope("subject_wise")
+      setImportChapter(initialChapterParam)
+      const chObj = CHAPTERS_DATABASE.find(
+        (c) => c.name === initialChapterParam && (!initialSubjectParam || c.subject === initialSubjectParam)
+      )
+      if (chObj?.exams?.length) {
+        setImportExamTargets([...chObj.exams])
+      } else if (initialExamParam) {
+        setImportExamTargets([initialExamParam])
+      }
+      if (!initialClassParam && chObj?.grade) {
+        setImportClassLevel(chObj.grade)
+      }
+    }
+    if (initialScopeParam === "subject_wise") {
+      setUploadScope("subject_wise")
+    }
+    if (initialIsPyqParam === "0") {
+      setImportIsPYQ(false)
+    } else if (initialIsPyqParam === "1") {
+      setImportIsPYQ(true)
+    }
+    if (initialOpenUpload) setShowImportModal(true)
+  }, [
+    initialExamParam,
+    initialYearParam,
+    initialPaperParam,
+    initialSubjectParam,
+    initialClassParam,
+    initialChapterParam,
+    initialScopeParam,
+    initialIsPyqParam,
+    initialOpenUpload,
+  ])
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 280)
@@ -226,6 +350,7 @@ export default function SuperAdminQuestionBankPage() {
         if (classFilter) params.set("classLevel", classFilter)
         if (chapterFilter) params.set("chapter", chapterFilter)
         if (yearFilter) params.set("pyqYear", yearFilter)
+        if (paperRefFilter) params.set("pyqReference", paperRefFilter)
         if (sourceFilter !== "all") params.set("source", sourceFilter)
         if (difficultyFilter) params.set("difficulty", difficultyFilter)
 
@@ -251,6 +376,7 @@ export default function SuperAdminQuestionBankPage() {
       classFilter,
       chapterFilter,
       yearFilter,
+      paperRefFilter,
       sourceFilter,
       difficultyFilter,
     ]
@@ -281,64 +407,6 @@ export default function SuperAdminQuestionBankPage() {
     return CHAPTERS_DATABASE.filter((ch) => ch.subject === modalQuestion.subject)
   }, [modalQuestion])
 
-  const handleDownloadSampleExcel = () => {
-    const sample = [
-      {
-        Exam: "NEET",
-        Subject: "Physics",
-        Class: "11",
-        Chapter: "Motion in a Plane",
-        "PYQ Year": 2022,
-        Difficulty: "medium",
-        Format: "mcq_single",
-        Question: "A ball is thrown vertically upwards with velocity 20 m/s. Find the maximum height reached ($g = 10\\text{ m/s}^2$).",
-        "Option A": "10 m",
-        "Option B": "20 m",
-        "Option C": "30 m",
-        "Option D": "40 m",
-        Answer: "B",
-        Explanation: "At maximum height $v=0$, so $H = \\frac{u^2}{2g} = \\frac{400}{20} = 20\\text{ m}$.",
-      },
-      {
-        Exam: "JEE_MAIN, MHT_CET",
-        Subject: "Chemistry",
-        Class: "12",
-        Chapter: "Solutions",
-        "PYQ Year": "",
-        Difficulty: "easy",
-        Format: "mcq_single",
-        Question: "Which colligative property is preferred for determining molar mass of macromolecules like proteins?",
-        "Option A": "Relative lowering of vapour pressure",
-        "Option B": "Elevation of boiling point",
-        "Option C": "Depression in freezing point",
-        "Option D": "Osmotic pressure",
-        Answer: "Osmotic pressure",
-        Explanation: "Osmotic pressure gives measurable values even for dilute macromolecular solutions at room temperature.",
-      },
-    ]
-    const ws = XLSX.utils.json_to_sheet(sample)
-    ws["!cols"] = [
-      { wch: 16 },
-      { wch: 12 },
-      { wch: 8 },
-      { wch: 24 },
-      { wch: 10 },
-      { wch: 10 },
-      { wch: 12 },
-      { wch: 48 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 44 },
-    ]
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, "QuestionBank")
-    XLSX.writeFile(wb, "pyq-question-bank-template.xlsx")
-    toast.success("Sample Question Bank Excel template downloaded!")
-  }
-
   const toggleImportExamTarget = (id: string) => {
     setImportExamTargets((prev) =>
       prev.includes(id)
@@ -352,31 +420,41 @@ export default function SuperAdminQuestionBankPage() {
   const resetImportModal = () => {
     setImportFile(null)
     setImportRawText("")
+    setImportPyqReference("")
     setPreviewItems([])
     setPreviewSubjectFilter("all")
+    setPreviewOnlyReview(false)
     setPreviewSelected(new Set())
     setParseMethodLabel("")
     if (importFileRef.current) importFileRef.current.value = ""
   }
 
-  const openImplementSetModal = (examId: string, _scope: "full_set" | "subject_wise" = "full_set") => {
-    setApExamTargets([examId])
-    setApProgress(null)
-    const examMeta = EXAM_TARGETS.find((e) => e.id === examId)
-    const subs = examMeta?.subjects || ["Physics", "Chemistry", "Mathematics"]
-    setApSubjectCounts({
-      Physics: subs.includes("Physics") ? 10 : 0,
-      Chemistry: subs.includes("Chemistry") ? 10 : 0,
-      Mathematics: subs.includes("Mathematics") ? 10 : 0,
-      Biology: subs.includes("Biology") ? 10 : 0,
-    })
-    setShowAutoPaperModal(true)
+  const handleSelectImportFile = (file: File | null) => {
+    setImportFile(file)
+    if (!file) return
+    const meta = extractPaperMetaFromText(file.name)
+    if (meta.examTarget && (!importExamTargets.length || importExamTargets.length === 1)) {
+      setImportExamTargets([meta.examTarget])
+    }
+    const nextYr = meta.pyqYear ? String(meta.pyqYear) : importPyqYear
+    if (meta.pyqYear) {
+      setImportPyqYear(String(meta.pyqYear))
+      setImportIsPYQ(true)
+    }
+    const suggestedRef = suggestPaperReferenceFromFilename(
+      file.name,
+      meta.examTarget ? [meta.examTarget] : importExamTargets,
+      nextYr ? Number(nextYr) : null
+    )
+    setImportPyqReference((prev) => prev.trim() || suggestedRef)
   }
 
-  const openManualUploadModal = (examId = "JEE_MAIN", scope: "full_set" | "subject_wise" = "full_set") => {
+  const openManualUploadModal = (examId = "MHT_CET", scope: "full_set" | "subject_wise" = "full_set") => {
     resetImportModal()
     setImportExamTargets([examId])
     setUploadScope(scope)
+    setImportClassLevel("")
+    setImportChapter("")
     setImportIsPYQ(true)
     const examMeta = EXAM_TARGETS.find((e) => e.id === examId)
     if (examMeta?.subjects?.length) {
@@ -385,156 +463,28 @@ export default function SuperAdminQuestionBankPage() {
     setShowImportModal(true)
   }
 
-  const handleAutoBuildPaperSet = async () => {
-    const primaryExam = apExamTargets[0] || "JEE_MAIN"
-    const examMeta = EXAM_TARGETS.find((e) => e.id === primaryExam)
-    const allowedSubs = examMeta?.subjects || ["Physics", "Chemistry", "Mathematics"]
-    const queue = allowedSubs
-      .map((sub) => ({ subject: sub, count: Math.max(0, Math.min(25, Number(apSubjectCounts[sub] || 0))) }))
-      .filter((x) => x.count > 0)
-
-    if (queue.length === 0) {
-      toast.error("Set at least 1 question count for a subject.")
+  const handlePurgeLegacyHf = async () => {
+    if (
+      !window.confirm(
+        `Permanently remove ${stats.legacyHfCount || 0} legacy Hugging Face cached rows from MongoDB? Your uploaded papers and active exams will NOT be touched.`
+      )
+    ) {
       return
     }
-
-    setApBuilding(true)
-    let savedTotal = 0
-    setApProgress({ done: 0, total: queue.length, saved: 0, label: `Preparing ${examMeta?.title || primaryExam} ${apYear} set...` })
-
+    setPurgingLegacyHf(true)
     try {
-      for (let i = 0; i < queue.length; i++) {
-        const task = queue[i]
-        setApProgress({
-          done: i,
-          total: queue.length,
-          saved: savedTotal,
-          label: `Generating ${task.subject} (${task.count} Qs) for ${examMeta?.title || primaryExam} ${apYear}...`,
-        })
-
-        const res = await fetch("/api/admin/question-bank/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            mode: "full_paper",
-            examTargets: apExamTargets,
-            subject: task.subject,
-            count: task.count,
-            difficulty: apDifficulty,
-            isPYQ: true,
-            pyqYear: Number(apYear) || 2025,
-          }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || `Failed generating ${task.subject}`)
-        savedTotal += Number(data.insertedCount || 0)
-        setApProgress({
-          done: i + 1,
-          total: queue.length,
-          saved: savedTotal,
-          label: `Saved ${task.subject} (+${data.insertedCount || 0} Qs)`,
-        })
-      }
-
-      toast.success(`Implemented ${savedTotal} questions for ${examMeta?.title || primaryExam} (${apYear})!`)
+      const res = await fetch("/api/admin/question-bank?cleanupHf=1", {
+        method: "DELETE",
+        credentials: "include",
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to cleanup legacy cache")
+      toast.success(`Cleaned up ${data.deletedCount || 0} legacy Hugging Face rows from database.`)
       loadBank(1)
     } catch (err: any) {
-      toast.error(err?.message || "Failed building question set")
+      toast.error(err?.message || "Legacy cleanup failed")
     } finally {
-      setApBuilding(false)
-    }
-  }
-
-  const handleBuildChapterWiseSets = async (explicitChapters?: string[]) => {
-    const targets = explicitChapters && explicitChapters.length > 0 ? explicitChapters : Array.from(cwSelectedChapters)
-    if (targets.length === 0) {
-      toast.error("Select at least one chapter to generate.")
-      return
-    }
-
-    cwCancelRef.current = false
-    setCwBuilding(true)
-    let savedTotal = 0
-    setCwProgress({ done: 0, total: targets.length, saved: 0, label: "Starting chapter set builder..." })
-
-    try {
-      for (let i = 0; i < targets.length; i++) {
-        if (cwCancelRef.current) break
-        const chName = targets[i]
-        const chMeta = CHAPTERS_DATABASE.find((c) => c.name === chName && c.subject === cwSubjectFilter)
-        setCwProgress({
-          done: i,
-          total: targets.length,
-          saved: savedTotal,
-          label: `Building "${chName}" (${i + 1}/${targets.length})...`,
-        })
-
-        const res = await fetch("/api/admin/question-bank/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            mode: "chapter_wise",
-            examTargets: [cwExamFilter || "JEE_MAIN"],
-            subject: cwSubjectFilter,
-            grade: chMeta?.grade || "12",
-            chapters: [chName],
-            count: cwPerChapterCount,
-            difficulty: cwDifficulty,
-            isPYQ: false,
-          }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || `Failed generating ${chName}`)
-        savedTotal += Number(data.insertedCount || 0)
-        setCwProgress({
-          done: i + 1,
-          total: targets.length,
-          saved: savedTotal,
-          label: `Built "${chName}" (+${data.insertedCount || 0} saved)`,
-        })
-      }
-
-      toast.success(`Chapter-wise Question Set updated: +${savedTotal} questions added to Bank!`)
-      if (!explicitChapters) setCwSelectedChapters(new Set())
-      loadBank(1)
-    } catch (err: any) {
-      toast.error(err?.message || "Chapter-wise generation failed")
-    } finally {
-      setCwBuilding(false)
-    }
-  }
-
-  const openHfSyncForExam = (examId: string) => {
-    const preset =
-      HF_DATASET_PRESETS.find((p) => p.defaultExamTargets.includes(examId)) || HF_DATASET_PRESETS[0]
-    selectHfPreset(preset)
-    setHfExamTargets([examId])
-    setShowHfModal(true)
-  }
-
-  const filterByImplementedSet = (examId: string, year?: number | "practice") => {
-    setExamFilter(examId)
-    setSubjectFilter("")
-    setClassFilter("")
-    setChapterFilter("")
-    setSearch("")
-    if (year === "practice") {
-      setSourceFilter("practice")
-      setYearFilter("")
-    } else if (typeof year === "number") {
-      setSourceFilter("pyq")
-      setYearFilter(String(year))
-    } else {
-      setSourceFilter("all")
-      setYearFilter("")
-    }
-    setPagination((p) => ({ ...p, page: 1 }))
-    if (typeof document !== "undefined") {
-      setTimeout(() => {
-        document.getElementById("question-bank-browser")?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }, 60)
+      setPurgingLegacyHf(false)
     }
   }
 
@@ -543,6 +493,17 @@ export default function SuperAdminQuestionBankPage() {
       toast.error("Please select a PDF, Word (.docx), Excel/CSV, or JSON file, or paste questions text.")
       return
     }
+    const resolvedPaperRef = importIsPYQ
+      ? importPyqReference.trim() ||
+        (importFile
+          ? suggestPaperReferenceFromFilename(
+              importFile.name,
+              importExamTargets,
+              importPyqYear ? Number(importPyqYear) : null
+            )
+          : "")
+      : importPyqReference.trim()
+
     setParsingImport(true)
     setParseProgressText("")
     try {
@@ -555,8 +516,10 @@ export default function SuperAdminQuestionBankPage() {
             subject: uploadScope === "full_set" ? "AUTO" : importSubject,
             classLevel: uploadScope === "subject_wise" ? importClassLevel || undefined : undefined,
             chapter: uploadScope === "subject_wise" ? importChapter || undefined : undefined,
+            lockChapter: uploadScope === "subject_wise" && Boolean(importChapter),
             isPYQ: importIsPYQ,
-            pyqYear: importPyqYear ? Number(importPyqYear) : null,
+            pyqYear: importIsPYQ && importPyqYear ? Number(importPyqYear) : null,
+            pyqReference: resolvedPaperRef || undefined,
             difficulty: importDifficulty,
             onProgress: (prog) => setParseProgressText(prog.message),
           })
@@ -564,6 +527,7 @@ export default function SuperAdminQuestionBankPage() {
             const extracted = pdfRes.questions as unknown as BankQuestionRow[]
             setPreviewItems(extracted)
             setPreviewSubjectFilter("all")
+            setPreviewOnlyReview(false)
             setParseMethodLabel(pdfRes.extractionMethod)
             const newIndices = new Set<number>()
             extracted.forEach((q, idx) => {
@@ -592,7 +556,8 @@ export default function SuperAdminQuestionBankPage() {
       if (uploadScope === "subject_wise" && importClassLevel) fd.append("classLevel", importClassLevel)
       if (uploadScope === "subject_wise" && importChapter) fd.append("chapter", importChapter)
       fd.append("isPYQ", String(importIsPYQ))
-      if (importPyqYear) fd.append("pyqYear", importPyqYear)
+      if (importIsPYQ && importPyqYear) fd.append("pyqYear", importPyqYear)
+      if (resolvedPaperRef) fd.append("pyqReference", resolvedPaperRef)
       fd.append("difficulty", importDifficulty)
       fd.append("parseMode", importParseMode)
 
@@ -607,8 +572,8 @@ export default function SuperAdminQuestionBankPage() {
       const extracted: BankQuestionRow[] = Array.isArray(data.questions) ? data.questions : []
       setPreviewItems(extracted)
       setPreviewSubjectFilter("all")
+      setPreviewOnlyReview(false)
       setParseMethodLabel(data.extractionMethod || "")
-      // Automatically check all non-duplicate extracted questions
       const newIndices = new Set<number>()
       extracted.forEach((q, idx) => {
         if (!q.alreadyExists) newIndices.add(idx)
@@ -625,164 +590,136 @@ export default function SuperAdminQuestionBankPage() {
     }
   }
 
-  const selectHfPreset = (preset: HfDatasetPreset) => {
-    setHfDatasetInput(preset.id)
-    setHfExamTargets([...preset.defaultExamTargets])
-    setHfInspectResult(null)
-    setHfProgress(null)
-    setHfSelectedSplitKey("ALL")
-  }
-
-  const toggleHfExamTarget = (examId: string) => {
-    setHfExamTargets((prev) =>
-      prev.includes(examId) ? (prev.length > 1 ? prev.filter((e) => e !== examId) : prev) : [...prev, examId]
+  const handlePreviewSelectCorrectOption = (previewIdx: number, optIdx: number) => {
+    setPreviewItems((prev) =>
+      prev.map((q, i) => {
+        if (i !== previewIdx) return q
+        const label = `Option ${["A", "B", "C", "D"][optIdx] || optIdx + 1}`
+        const optText = String(q.options?.[optIdx] || "").trim()
+        const nextAnswer = optText || label
+        return { ...q, correctAnswer: nextAnswer, answerNeedsReview: false }
+      })
     )
   }
 
-  const handleInspectHfDataset = async () => {
-    if (!hfDatasetInput.trim()) {
-      toast.error("Enter a Hugging Face dataset ID or URL.")
-      return
-    }
-    setHfInspecting(true)
-    setHfInspectResult(null)
-    setHfProgress(null)
+  const handlePreviewRemoveItem = (previewIdx: number) => {
+    setPreviewItems((prev) => prev.filter((_, i) => i !== previewIdx))
+    setPreviewSelected((prev) => {
+      const next = new Set<number>()
+      prev.forEach((selectedIdx) => {
+        if (selectedIdx < previewIdx) next.add(selectedIdx)
+        else if (selectedIdx > previewIdx) next.add(selectedIdx - 1)
+      })
+      return next
+    })
+    toast.success("Removed question from upload preview")
+  }
+
+  const handlePreviewClearStemDiagram = (previewIdx: number) => {
+    setPreviewItems((prev) =>
+      prev.map((q, i) => {
+        if (i !== previewIdx) return q
+        const hasOptImgs = Boolean(q.optionImages?.some(Boolean))
+        return {
+          ...q,
+          questionImage: "",
+          questionFormat: !hasOptImgs && q.questionFormat === "diagram" ? "mcq_single" : q.questionFormat,
+        }
+      })
+    )
+    toast.success("Removed question diagram from preview")
+  }
+
+  const handleModalImageUploadOrPaste = async (
+    target: { kind: "stem" } | { kind: "option"; index: number },
+    file: File
+  ) => {
     try {
-      const res = await fetch("/api/admin/question-bank/huggingface", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          action: "inspect",
-          dataset: hfDatasetInput.trim(),
-          examTargets: hfExamTargets,
-          skipImageQuestions: hfSkipImages,
-          defaultPyqYear: hfDefaultYear ? Number(hfDefaultYear) : null,
-          ...(hfTokenInput.trim() ? { hfToken: hfTokenInput.trim() } : {}),
-        }),
+      const dataUrl = await readImageFileAsCleanDataUrl(file)
+      setModalQuestion((prev) => {
+        if (!prev) return prev
+        if (target.kind === "stem") {
+          return {
+            ...prev,
+            questionImage: dataUrl,
+            questionFormat: prev.questionFormat === "mcq_single" ? "diagram" : prev.questionFormat,
+          }
+        }
+        const nextOpts = [...(prev.options || ["", "", "", ""])]
+        while (nextOpts.length < 4) {
+          nextOpts.push(`Option ${["A", "B", "C", "D"][nextOpts.length]}`)
+        }
+        if (!nextOpts[target.index]?.trim()) {
+          nextOpts[target.index] = `Option ${["A", "B", "C", "D"][target.index] || target.index + 1}`
+        }
+        const nextOptImgs = [...(prev.optionImages || ["", "", "", ""])]
+        while (nextOptImgs.length < 4) nextOptImgs.push("")
+        nextOptImgs[target.index] = dataUrl
+        return {
+          ...prev,
+          options: nextOpts,
+          optionImages: nextOptImgs,
+          questionFormat: prev.questionFormat === "mcq_single" ? "diagram" : prev.questionFormat,
+        }
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Failed to inspect Hugging Face dataset")
-      setHfInspectResult({
-        dataset: data.dataset,
-        totalRows: Number(data.totalRows || 0),
-        hasEnvToken: Boolean(data.hasEnvToken),
-        splits: Array.isArray(data.splits) ? data.splits : [],
-        sampleQuestions: Array.isArray(data.sampleQuestions) ? data.sampleQuestions : [],
-      })
-      setHfSelectedSplitKey("ALL")
-      toast.success(`Found ${Number(data.totalRows || 0).toLocaleString()} readable rows in ${data.dataset}`)
+      toast.success(
+        target.kind === "stem"
+          ? "Updated question diagram image"
+          : `Updated Option ${["A", "B", "C", "D"][target.index]} image`
+      )
     } catch (err: any) {
-      toast.error(err?.message || "Failed to inspect dataset")
-    } finally {
-      setHfInspecting(false)
+      toast.error(err?.message || "Could not load image")
     }
   }
 
-  const handleRunHfSync = async () => {
-    if (!hfInspectResult) {
-      toast.error("Inspect the dataset first.")
-      return
-    }
-    const readableSplits = hfInspectResult.splits.filter((s) => s.numRowsTotal > 0)
-    const targetSplits =
-      hfSelectedSplitKey === "ALL"
-        ? readableSplits
-        : readableSplits.filter((s) => `${s.config}::${s.split}` === hfSelectedSplitKey)
+  const handleModalSwapOption = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return
+    setModalQuestion((prev) => {
+      if (!prev) return prev
+      const nextOpts = [...(prev.options || ["", "", "", ""])]
+      while (nextOpts.length < 4) nextOpts.push(`Option ${["A", "B", "C", "D"][nextOpts.length]}`)
+      const nextImgs = [...(prev.optionImages || ["", "", "", ""])]
+      while (nextImgs.length < 4) nextImgs.push("")
 
-    if (targetSplits.length === 0) {
-      toast.error("No readable splits selected.")
-      return
-    }
+      const tmpImg = nextImgs[fromIdx]
+      nextImgs[fromIdx] = nextImgs[toIdx]
+      nextImgs[toIdx] = tmpImg
 
-    const totalToFetch = targetSplits.reduce((s, sp) => s + sp.numRowsTotal, 0)
-    hfCancelRef.current = false
-    setHfSyncing(true)
+      const fromIsGeneric = /^Option\s+[A-D]$/i.test(nextOpts[fromIdx].trim())
+      const toIsGeneric = /^Option\s+[A-D]$/i.test(nextOpts[toIdx].trim())
+      if (!fromIsGeneric || !toIsGeneric) {
+        const tmpText = nextOpts[fromIdx]
+        nextOpts[fromIdx] = nextOpts[toIdx]
+        nextOpts[toIdx] = tmpText
+      }
 
-    let fetched = 0
-    let inserted = 0
-    let skippedDuplicates = 0
-    let skippedImages = 0
-    let skippedInvalid = 0
-
-    setHfProgress({
-      fetched: 0,
-      total: totalToFetch,
-      inserted: 0,
-      skippedDuplicates: 0,
-      skippedImages: 0,
-      skippedInvalid: 0,
-      label: "Starting batch sync...",
-      done: false,
-    })
-
-    try {
-      for (const sp of targetSplits) {
-        if (hfCancelRef.current) break
-        let offset = 0
-        let hasMore = true
-        while (hasMore && !hfCancelRef.current) {
-          const res = await fetch("/api/admin/question-bank/huggingface", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify({
-              action: "sync_batch",
-              dataset: hfInspectResult.dataset,
-              config: sp.config,
-              split: sp.split,
-              offset,
-              length: 100,
-              examTargets: hfExamTargets,
-              skipImageQuestions: hfSkipImages,
-              defaultPyqYear: hfDefaultYear ? Number(hfDefaultYear) : null,
-              ...(hfTokenInput.trim() ? { hfToken: hfTokenInput.trim() } : {}),
-            }),
-          })
-          const data = await res.json()
-          if (!res.ok) {
-            throw new Error(data.error || `Sync failed on ${sp.config}/${sp.split} @ offset ${offset}`)
-          }
-
-          fetched += Number(data.fetchedCount || 0)
-          inserted += Number(data.insertedCount || 0)
-          skippedDuplicates += Number(data.skippedDuplicates || 0)
-          skippedImages += Number(data.skippedImages || 0)
-          skippedInvalid += Number(data.skippedInvalid || 0)
-          hasMore = Boolean(data.hasMore)
-          offset = Number(data.nextOffset || offset + 100)
-
-          setHfProgress({
-            fetched,
-            total: totalToFetch,
-            inserted,
-            skippedDuplicates,
-            skippedImages,
-            skippedInvalid,
-            label: `Syncing ${sp.config}/${sp.split} (${Math.min(offset, sp.numRowsTotal)}/${sp.numRowsTotal})...`,
-            done: false,
-          })
+      // Keep ticked correctAnswer aligned with whichever slot moved
+      let nextAns = prev.correctAnswer
+      if (typeof prev.correctAnswer === "string") {
+        const wasFrom = isBankOptionMarkedCorrect(prev, prev.options?.[fromIdx] || "", fromIdx)
+        const wasTo = isBankOptionMarkedCorrect(prev, prev.options?.[toIdx] || "", toIdx)
+        if (wasFrom && !wasTo) {
+          nextAns = nextOpts[toIdx]?.trim() || `Option ${["A", "B", "C", "D"][toIdx]}`
+        } else if (wasTo && !wasFrom) {
+          nextAns = nextOpts[fromIdx]?.trim() || `Option ${["A", "B", "C", "D"][fromIdx]}`
         }
       }
 
-      setHfProgress({
-        fetched,
-        total: totalToFetch,
-        inserted,
-        skippedDuplicates,
-        skippedImages,
-        skippedInvalid,
-        label: hfCancelRef.current ? "Sync stopped by admin." : "Sync completed!",
-        done: true,
-      })
+      return { ...prev, options: nextOpts, optionImages: nextImgs, correctAnswer: nextAns }
+    })
+    toast.success(`Swapped Option ${["A", "B", "C", "D"][fromIdx]} and Option ${["A", "B", "C", "D"][toIdx]}`)
+  }
 
-      toast.success(`Synced ${inserted.toLocaleString()} new PYQs to Question Bank!`)
-      loadBank(1)
-    } catch (err: any) {
-      toast.error(err?.message || "Hugging Face sync failed mid-way")
-    } finally {
-      setHfSyncing(false)
-    }
+  const handleModalClipboardPaste = (
+    e: React.ClipboardEvent,
+    target: { kind: "stem" } | { kind: "option"; index: number }
+  ) => {
+    const items = Array.from(e.clipboardData?.items || [])
+    const imgItem = items.find((it) => it.type.startsWith("image/"))
+    if (!imgItem) return
+    e.preventDefault()
+    const file = imgItem.getAsFile()
+    if (file) void handleModalImageUploadOrPaste(target, file)
   }
 
   const handleSavePreviewToBank = async () => {
@@ -791,6 +728,17 @@ export default function SuperAdminQuestionBankPage() {
       toast.error("Select at least one question to import.")
       return
     }
+    const resolvedPaperRef = importIsPYQ
+      ? importPyqReference.trim() ||
+        (importFile
+          ? suggestPaperReferenceFromFilename(
+              importFile.name,
+              importExamTargets,
+              importPyqYear ? Number(importPyqYear) : null
+            )
+          : "")
+      : importPyqReference.trim()
+
     setSavingImport(true)
     try {
       const res = await fetch("/api/admin/question-bank", {
@@ -805,8 +753,10 @@ export default function SuperAdminQuestionBankPage() {
             subject: uploadScope === "full_set" ? "AUTO" : importSubject,
             classLevel: uploadScope === "subject_wise" ? importClassLevel || undefined : undefined,
             chapter: uploadScope === "subject_wise" ? importChapter || undefined : undefined,
+            lockChapter: uploadScope === "subject_wise" && Boolean(importChapter),
             isPYQ: importIsPYQ,
-            pyqYear: importPyqYear ? Number(importPyqYear) : null,
+            pyqYear: importIsPYQ && importPyqYear ? Number(importPyqYear) : null,
+            ...(resolvedPaperRef ? { pyqReference: resolvedPaperRef } : {}),
           },
         }),
       })
@@ -830,16 +780,20 @@ export default function SuperAdminQuestionBankPage() {
 
   const openAddManualModal = () => {
     const defaultSub = (subjectFilter as CompetitiveSubject) || "Physics"
-    const defaultCh = CHAPTERS_DATABASE.find((c) => c.subject === defaultSub)
+    const defaultCh =
+      (chapterFilter
+        ? CHAPTERS_DATABASE.find((c) => c.name === chapterFilter && c.subject === defaultSub)
+        : undefined) || CHAPTERS_DATABASE.find((c) => c.subject === defaultSub)
+    const isPracticeDefault = sourceFilter === "practice" || Boolean(chapterFilter && !yearFilter)
     setModalMode("add")
     setModalQuestion({
-      examTargets: examFilter ? [examFilter] : ["NEET"],
+      examTargets: defaultCh?.exams?.length ? [...defaultCh.exams] : examFilter ? [examFilter] : ["NEET"],
       subject: defaultSub,
       classLevel: defaultCh?.grade || "12",
-      chapter: defaultCh?.name || "",
-      isPYQ: true,
-      pyqYear: 2024,
-      pyqReference: "NEET 2024",
+      chapter: chapterFilter || defaultCh?.name || "",
+      isPYQ: !isPracticeDefault,
+      pyqYear: isPracticeDefault ? null : 2025,
+      pyqReference: isPracticeDefault ? "" : "NEET 2025",
       questionFormat: "mcq_single",
       type: "mcq",
       difficulty: "medium",
@@ -944,99 +898,100 @@ export default function SuperAdminQuestionBankPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-            Global Question Bank &amp; Entrance PYQ Sets
+            PYQ &amp; Question Bank
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Implement PYQ papers &amp; chapter practice for{" "}
-            <strong className="text-slate-700">NEET, JEE Main, JEE Advanced, MHT-CET &amp; Board</strong> here — they automatically show up in Entrance Exam Studio.
+            Upload previous year PDFs or add single questions for{" "}
+            <strong className="text-slate-700">NEET, JEE Main, JEE Advanced, MHT-CET &amp; Board</strong>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={handleDownloadSampleExcel}
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+          <Link
+            href="/admin/uploaded-papers"
+            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-1.5"
           >
-            <Download size={14} className="text-emerald-600" />
-            <span>Excel Template</span>
-          </button>
+            <FileText size={14} className="text-[#324158]" />
+            <span>Uploaded Papers ({stats.uploadedPapers?.length || 0})</span>
+          </Link>
+          <Link
+            href="/admin/chapter-wise"
+            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all flex items-center justify-center gap-1.5"
+          >
+            <Layers size={14} className="text-[#324158]" />
+            <span>Chapter-Wise Bank</span>
+          </Link>
           <button
             type="button"
             onClick={openAddManualModal}
             className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#324158] bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Plus size={15} />
-            <span>Add Single Question</span>
+            <span>Add Question</span>
           </button>
           <button
             type="button"
-            onClick={() => openHfSyncForExam("JEE_MAIN")}
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#324158] bg-[#eaf0f8] border border-[#cbd5e1] hover:bg-[#dce6f5] shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <Database size={14} className="text-[#324158]" />
-            <span>Open Bank Sync</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openManualUploadModal("JEE_MAIN", "full_set")}
-            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <Upload size={14} />
-            <span>Upload PDF / File</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openImplementSetModal("JEE_MAIN", "full_set")}
+            onClick={() => openManualUploadModal("MHT_CET", "full_set")}
             className="w-full sm:w-auto rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2"
           >
-            <Sparkles size={15} />
-            <span>+ Implement Question Set</span>
+            <Upload size={15} />
+            <span>Upload PYQ PDF</span>
           </button>
         </div>
       </div>
 
-      {/* Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
+      {Number(stats.legacyHfCount || 0) > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900">
+            <strong>Legacy Cache Hidden:</strong> {Number(stats.legacyHfCount).toLocaleString()} old Hugging Face items exist in MongoDB (hidden from organizations). Purge them to free storage.
+          </div>
+          <button
+            type="button"
+            disabled={purgingLegacyHf}
+            onClick={handlePurgeLegacyHf}
+            className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-bold text-amber-900 cursor-pointer disabled:opacity-50"
+          >
+            {purgingLegacyHf ? "Purging..." : "Purge Legacy Cache"}
+          </button>
+        </div>
+      )}
+
+      {/* Clean 3-Card Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-            Total Bank Questions
+            Total Questions
           </p>
           <p className="text-2xl sm:text-3xl font-extrabold text-[#324158] tracking-tight">
             {stats.totalAll.toLocaleString()}
           </p>
-          <p className="text-xs text-slate-500 mt-1">Verified questions ready</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {stats.pyqTotal.toLocaleString()} PYQ · {stats.practiceTotal.toLocaleString()} Practice
+          </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
+        <Link
+          href="/admin/uploaded-papers"
+          className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs hover:border-[#2D3A4A] transition-all block"
+        >
           <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-            PYQ Archive (1999–2026)
+            Uploaded Papers
           </p>
           <p className="text-2xl sm:text-3xl font-extrabold text-[#324158] tracking-tight">
-            {stats.pyqTotal.toLocaleString()}
+            {stats.uploadedPapers?.length || 0}
           </p>
           <p className="text-xs text-slate-500 mt-1">
             {stats.byYear.length > 0
-              ? `Spanning ${stats.byYear[stats.byYear.length - 1]?.year}–${stats.byYear[0]?.year}`
-              : "No PYQ years tagged yet"}
+              ? `Years ${stats.byYear[stats.byYear.length - 1]?.year}–${stats.byYear[0]?.year} · View all →`
+              : "Upload your first PDF paper →"}
           </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-            Chapter Practice Bank
-          </p>
-          <p className="text-2xl sm:text-3xl font-extrabold text-[#324158] tracking-tight">
-            {stats.practiceTotal.toLocaleString()}
-          </p>
-          <p className="text-xs text-slate-500 mt-1">Non-PYQ topic questions</p>
-        </div>
+        </Link>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
             Subject Coverage
           </p>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs mt-1">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs mt-1.5">
             {SUBJECT_OPTIONS.map((sub) => (
               <div key={sub} className="flex items-center justify-between text-slate-600">
                 <span className="truncate">{sub.slice(0, 4)}</span>
@@ -1047,386 +1002,57 @@ export default function SuperAdminQuestionBankPage() {
         </div>
       </div>
 
-      {/* 2-Mode Question Set Management: Full Question Papers vs Chapter-Wise Question Sets */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setBankSectionTab("full_paper")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                bankSectionTab === "full_paper"
-                  ? "bg-[#2D3A4A] text-white shadow-xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              1. Full Question Papers (Exam &amp; Year PYQs)
-            </button>
-            <button
-              type="button"
-              onClick={() => setBankSectionTab("chapter_wise")}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                bankSectionTab === "chapter_wise"
-                  ? "bg-[#2D3A4A] text-white shadow-xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              2. Chapter-Wise Question Sets (All Subjects)
-            </button>
-          </div>
-
-          {(examFilter || yearFilter || chapterFilter) && (
+      {paperRefFilter && (
+        <div className="rounded-2xl border border-[#cbd5e1] bg-[#eaf0f8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#324158]">
+          <span>
+            Viewing Paper: <strong>{paperRefFilter}</strong> {yearFilter ? `(${yearFilter})` : ""}
+          </span>
+          <div className="flex items-center gap-2">
+            <Link href="/admin/uploaded-papers" className="underline font-semibold">
+              All Uploaded Papers
+            </Link>
             <button
               type="button"
               onClick={() => {
-                setExamFilter("")
+                setPaperRefFilter("")
                 setYearFilter("")
-                setChapterFilter("")
-                setSourceFilter("all")
+                setExamFilter("")
                 setPagination((p) => ({ ...p, page: 1 }))
               }}
-              className="self-start sm:self-auto px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+              className="px-2 py-0.5 rounded-lg bg-white border border-slate-300 font-semibold cursor-pointer"
             >
-              Reset Browser Selection
+              Show All Questions
             </button>
-          )}
+          </div>
         </div>
+      )}
 
-        {bankSectionTab === "full_paper" ? (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-500">
-              Implement full PYQ year sets for <strong>NEET, JEE Main, JEE Advanced, MHT-CET &amp; Board</strong> (no manual PDF required). Click any year pill below to inspect questions.
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-          {EXAM_TARGETS.map((examMeta) => {
-            const setInfo = stats.examYearSets?.[examMeta.id]
-            const totalForExam = setInfo?.total || 0
-            const yearsList = setInfo?.years || []
-            const practiceCount = setInfo?.practiceTotal || 0
-            const isExamSelected = examFilter === examMeta.id
-            const canHfSync = examMeta.id === "JEE_MAIN" || examMeta.id === "JEE_ADVANCED"
-
-            return (
-              <div
-                key={examMeta.id}
-                className={`rounded-2xl border p-3.5 space-y-2.5 transition-all ${
-                  isExamSelected
-                    ? "border-[#2D3A4A] bg-[#f8fafd] ring-1 ring-[#2D3A4A]"
-                    : "border-slate-200 bg-slate-50/40 hover:bg-white"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => filterByImplementedSet(examMeta.id)}
-                        className="text-xs sm:text-[13px] font-bold text-[#324158] hover:underline cursor-pointer text-left"
-                      >
-                        {examMeta.title}
-                      </button>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          totalForExam > 0
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {totalForExam.toLocaleString()} Qs
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                      {examMeta.subjects.map((s) => `${s.slice(0, 4)}: ${setInfo?.bySubject?.[s] || 0}`).join(" · ")}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {canHfSync && (
-                      <button
-                        type="button"
-                        onClick={() => openHfSyncForExam(examMeta.id)}
-                        title={`Bulk sync open ${examMeta.title} PYQs`}
-                        className="px-2 py-1 rounded-lg border border-[#cbd5e1] bg-[#eaf0f8] hover:bg-[#dce6f5] text-[10px] font-bold text-[#324158] cursor-pointer"
-                      >
-                        Sync
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openImplementSetModal(examMeta.id, "full_set")}
-                      className="px-2.5 py-1 rounded-lg bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Plus size={11} /> Add Set
-                    </button>
-                  </div>
-                </div>
-
-                {yearsList.length > 0 || practiceCount > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {yearsList.map((yrObj) => {
-                      const activeYr = isExamSelected && yearFilter === String(yrObj.year)
-                      const subSummary = Object.entries(yrObj.bySubject)
-                        .map(([s, c]) => `${s}: ${c}`)
-                        .join(", ")
-                      return (
-                        <button
-                          key={yrObj.year}
-                          type="button"
-                          title={subSummary}
-                          onClick={() => filterByImplementedSet(examMeta.id, yrObj.year)}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all ${
-                            activeYr
-                              ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
-                              : "bg-white text-slate-700 border-slate-200 hover:border-[#2D3A4A]"
-                          }`}
-                        >
-                          {yrObj.year} · {yrObj.total} Q
-                        </button>
-                      )
-                    })}
-                    {practiceCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => filterByImplementedSet(examMeta.id, "practice")}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-all ${
-                          isExamSelected && sourceFilter === "practice"
-                            ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
-                        }`}
-                      >
-                        Practice · {practiceCount} Q
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-slate-200 bg-white/80 px-3 py-2 text-[11px] text-slate-500">
-                    No PYQ year sets implemented yet for {examMeta.title}.
-                  </div>
-                )}
-              </div>
-            )
-          })}
-            </div>
+      {!paperRefFilter && chapterFilter && (
+        <div className="rounded-2xl border border-[#cbd5e1] bg-[#eaf0f8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#324158]">
+          <span>
+            Viewing Chapter: <strong>{chapterFilter}</strong>{" "}
+            {subjectFilter ? `(${subjectFilter}${classFilter ? ` · Cl. ${classFilter}` : ""})` : ""}
+          </span>
+          <div className="flex items-center gap-2">
+            <Link href="/admin/chapter-wise" className="underline font-semibold">
+              Back to Chapters
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setChapterFilter("")
+                setSubjectFilter("")
+                setClassFilter("")
+                setExamFilter("")
+                setPagination((p) => ({ ...p, page: 1 }))
+              }}
+              className="px-2 py-0.5 rounded-lg bg-white border border-slate-300 font-semibold cursor-pointer"
+            >
+              Show All Questions
+            </button>
           </div>
-        ) : (
-          /* Tab 2: Chapter-Wise Question Sets */
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/70 rounded-2xl border border-slate-200 p-3.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={cwExamFilter}
-                  onChange={(e) => {
-                    const nextEx = e.target.value
-                    setCwExamFilter(nextEx)
-                    setCwSelectedChapters(new Set())
-                    const meta = EXAM_TARGETS.find((x) => x.id === nextEx)
-                    if (meta && !meta.subjects.includes(cwSubjectFilter)) {
-                      setCwSubjectFilter(meta.subjects[0])
-                    }
-                  }}
-                  className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
-                >
-                  {EXAM_TARGETS.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.title}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="flex flex-wrap gap-1">
-                  {(EXAM_TARGETS.find((e) => e.id === cwExamFilter)?.subjects || SUBJECT_OPTIONS).map((sub) => (
-                    <button
-                      key={sub}
-                      type="button"
-                      onClick={() => {
-                        setCwSubjectFilter(sub)
-                        setCwSelectedChapters(new Set())
-                      }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                        cwSubjectFilter === sub
-                          ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
-                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {sub}
-                    </button>
-                  ))}
-                </div>
-
-                <select
-                  value={cwClassFilter}
-                  onChange={(e) => setCwClassFilter(e.target.value as "" | "11" | "12")}
-                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700"
-                >
-                  <option value="">Cl. 11 &amp; 12</option>
-                  <option value="11">Class 11</option>
-                  <option value="12">Class 12</option>
-                </select>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={cwPerChapterCount}
-                  onChange={(e) => setCwPerChapterCount(Number(e.target.value))}
-                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                >
-                  <option value={5}>5 Qs / chapter</option>
-                  <option value={10}>10 Qs / chapter</option>
-                  <option value={15}>15 Qs / chapter</option>
-                  <option value={20}>20 Qs / chapter</option>
-                </select>
-
-                <select
-                  value={cwDifficulty}
-                  onChange={(e) => setCwDifficulty(e.target.value as any)}
-                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                >
-                  <option value="balanced">Balanced</option>
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
-                </select>
-
-                <button
-                  type="button"
-                  disabled={cwBuilding}
-                  onClick={() => {
-                    const emptyChs = CHAPTERS_DATABASE.filter(
-                      (c) =>
-                        c.subject === cwSubjectFilter &&
-                        (!cwClassFilter || c.grade === cwClassFilter) &&
-                        c.exams.includes(cwExamFilter as any) &&
-                        (stats.chapterCounts?.[c.name]?.byExam?.[cwExamFilter] || 0) === 0
-                    )
-                      .slice(0, 5)
-                      .map((c) => c.name)
-                    setCwSelectedChapters(new Set(emptyChs))
-                    if (emptyChs.length === 0) toast.info("All visible chapters already have questions!")
-                  }}
-                  className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Pick 5 Empty
-                </button>
-
-                {cwBuilding ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cwCancelRef.current = true
-                    }}
-                    className="h-9 px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Stop Build
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={cwSelectedChapters.size === 0}
-                    onClick={() => void handleBuildChapterWiseSets()}
-                    className="h-9 px-4 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Sparkles size={13} /> Build Selected ({cwSelectedChapters.size})
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {cwProgress && (
-              <div className="rounded-xl border border-[#cbd5e1] bg-[#f4f7fb] px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[#324158]">
-                <span>{cwProgress.label}</span>
-                <span>
-                  {cwProgress.done}/{cwProgress.total} chapters · +{cwProgress.saved} Qs saved
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
-              {CHAPTERS_DATABASE.filter(
-                (c) =>
-                  c.subject === cwSubjectFilter &&
-                  (!cwClassFilter || c.grade === cwClassFilter) &&
-                  c.exams.includes(cwExamFilter as any)
-              ).map((ch) => {
-                const countForExam = stats.chapterCounts?.[ch.name]?.byExam?.[cwExamFilter] || 0
-                const totalForChapter = stats.chapterCounts?.[ch.name]?.total || 0
-                const isChecked = cwSelectedChapters.has(ch.name)
-
-                return (
-                  <div
-                    key={ch.id}
-                    className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition-all ${
-                      isChecked
-                        ? "border-[#2D3A4A] bg-[#f4f7fb]"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    }`}
-                  >
-                    <div className="flex items-start gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        disabled={cwBuilding}
-                        onChange={() => {
-                          setCwSelectedChapters((prev) => {
-                            const next = new Set(prev)
-                            if (next.has(ch.name)) next.delete(ch.name)
-                            else next.add(ch.name)
-                            return next
-                          })
-                        }}
-                        className="w-4 h-4 mt-0.5 accent-[#2D3A4A] cursor-pointer shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExamFilter(cwExamFilter)
-                            setSubjectFilter(ch.subject)
-                            setChapterFilter(ch.name)
-                            setYearFilter("")
-                            setSourceFilter("all")
-                            setPagination((p) => ({ ...p, page: 1 }))
-                            document
-                              .getElementById("question-bank-browser")
-                              ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                          }}
-                          className="text-xs font-bold text-[#324158] hover:underline text-left truncate block max-w-full cursor-pointer"
-                        >
-                          {ch.name}
-                        </button>
-                        <p className="text-[10px] text-slate-500 mt-0.5">
-                          Class {ch.grade} · {countForExam > 0 ? `${countForExam} in ${cwExamFilter.replace("_", " ")}` : `0 in ${cwExamFilter.replace("_", " ")}`}
-                          {totalForChapter > countForExam ? ` (${totalForChapter} total)` : ""}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          countForExam > 0
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {countForExam} Q
-                      </span>
-                      <button
-                        type="button"
-                        disabled={cwBuilding}
-                        title={`Auto-build ${cwPerChapterCount} questions for ${ch.name}`}
-                        onClick={() => void handleBuildChapterWiseSets([ch.name])}
-                        className="px-2 py-1 rounded-lg bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        + {cwPerChapterCount} Q
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Search & Filters Card */}
       <div id="question-bank-browser" className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 shadow-xs space-y-3">
@@ -1577,7 +1203,7 @@ export default function SuperAdminQuestionBankPage() {
               <option value="hard">Hard</option>
             </select>
 
-            {(search || examFilter || subjectFilter || classFilter || chapterFilter || yearFilter || sourceFilter !== "all" || difficultyFilter) && (
+            {(search || examFilter || subjectFilter || classFilter || chapterFilter || yearFilter || paperRefFilter || sourceFilter !== "all" || difficultyFilter) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1587,6 +1213,7 @@ export default function SuperAdminQuestionBankPage() {
                   setClassFilter("")
                   setChapterFilter("")
                   setYearFilter("")
+                  setPaperRefFilter("")
                   setSourceFilter("all")
                   setDifficultyFilter("")
                   setPagination((p) => ({ ...p, page: 1 }))
@@ -1729,9 +1356,9 @@ export default function SuperAdminQuestionBankPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {item.options.map((opt, oi) => {
                       const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
-                      const isCorrect = Array.isArray(item.correctAnswer)
-                        ? item.correctAnswer.includes(opt) || item.correctAnswer.includes(label)
-                        : item.correctAnswer === opt || item.correctAnswer === label
+                      const optImg = item.optionImages?.[oi]
+                      const isCorrect = isBankOptionMarkedCorrect(item, opt, oi)
+                      const showOptText = !optImg || !/^Option\s+[A-D]$/i.test(opt.trim())
                       return (
                         <div
                           key={oi}
@@ -1748,8 +1375,15 @@ export default function SuperAdminQuestionBankPage() {
                           >
                             {isCorrect ? "✓" : label}
                           </span>
-                          <div className="flex-1 min-w-0">
-                            <MathRenderer content={opt} />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            {optImg && (
+                              <img
+                                src={optImg}
+                                alt={`Option ${label}`}
+                                className="max-h-24 rounded-lg border border-slate-200 bg-white object-contain"
+                              />
+                            )}
+                            {showOptText && <MathRenderer content={opt} />}
                           </div>
                         </div>
                       )
@@ -1912,6 +1546,21 @@ export default function SuperAdminQuestionBankPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     {uploadScope === "subject_wise" ? (
                       <>
+                        {importChapter && (
+                          <div className="sm:col-span-2 lg:col-span-3 rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong>Uploading to Chapter:</strong> {importChapter} ({importSubject}
+                              {importClassLevel ? ` · Class ${importClassLevel}` : ""}) — All extracted questions will stay in this chapter.
+                            </span>
+                            <Link
+                              href="/admin/chapter-wise"
+                              onClick={() => setShowImportModal(false)}
+                              className="underline font-semibold text-emerald-800 shrink-0"
+                            >
+                              Change Chapter
+                            </Link>
+                          </div>
+                        )}
                         <div>
                           <label className="text-xs font-semibold text-slate-700 block mb-1">Subject</label>
                           <select
@@ -1980,22 +1629,38 @@ export default function SuperAdminQuestionBankPage() {
                       </select>
                     </div>
 
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">Default PYQ Year</label>
-                      <select
-                        disabled={!importIsPYQ}
-                        value={importPyqYear}
-                        onChange={(e) => setImportPyqYear(e.target.value)}
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white disabled:opacity-50"
-                      >
-                        <option value="">Auto-detect year from text (e.g. [2019])</option>
-                        {PYQ_YEAR_OPTIONS.map((yr) => (
-                          <option key={yr} value={yr}>
-                            {yr}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {importIsPYQ && (
+                      <>
+                        <div>
+                          <label className="text-xs font-semibold text-slate-700 block mb-1">PYQ Year</label>
+                          <select
+                            value={importPyqYear}
+                            onChange={(e) => setImportPyqYear(e.target.value)}
+                            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
+                          >
+                            <option value="">Auto-detect year from text (e.g. [2025])</option>
+                            {PYQ_YEAR_OPTIONS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-slate-700 block mb-1">
+                            Paper / Shift Name (Shown to Organizations)
+                          </label>
+                          <input
+                            type="text"
+                            value={importPyqReference}
+                            onChange={(e) => setImportPyqReference(e.target.value)}
+                            placeholder="e.g. MHT-CET 2025 (19 Apr Shift 1)"
+                            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
+                          />
+                        </div>
+                      </>
+                    )}
 
                     <div>
                       <label className="text-xs font-semibold text-slate-700 block mb-1">PDF / Word Extraction Mode</label>
@@ -2016,7 +1681,7 @@ export default function SuperAdminQuestionBankPage() {
                       ref={importFileRef}
                       type="file"
                       accept=".pdf,.docx,.xlsx,.xls,.csv,.json,.txt"
-                      onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                      onChange={(e) => handleSelectImportFile(e.target.files?.[0] || null)}
                       className="hidden"
                     />
                     <div className="w-11 h-11 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mx-auto">
@@ -2101,11 +1766,13 @@ export default function SuperAdminQuestionBankPage() {
                     </div>
                   </div>
 
-                  {/* Subject breakdown filter tabs in preview */}
+                  {/* Subject breakdown filter tabs + review filter in preview */}
                   {(() => {
                     const counts: Record<string, number> = {}
+                    let needsReviewCount = 0
                     for (const it of previewItems) {
                       counts[it.subject] = (counts[it.subject] || 0) + 1
+                      if (it.answerNeedsReview) needsReviewCount += 1
                     }
                     const subjectsPresent = Object.keys(counts)
                     if (subjectsPresent.length === 0) return null
@@ -2113,9 +1780,12 @@ export default function SuperAdminQuestionBankPage() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setPreviewSubjectFilter("all")}
+                          onClick={() => {
+                            setPreviewSubjectFilter("all")
+                            setPreviewOnlyReview(false)
+                          }}
                           className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                            previewSubjectFilter === "all"
+                            previewSubjectFilter === "all" && !previewOnlyReview
                               ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
                               : "bg-white text-slate-600 border-slate-200"
                           }`}
@@ -2126,9 +1796,12 @@ export default function SuperAdminQuestionBankPage() {
                           <button
                             key={sub}
                             type="button"
-                            onClick={() => setPreviewSubjectFilter(sub)}
+                            onClick={() => {
+                              setPreviewSubjectFilter(sub)
+                              setPreviewOnlyReview(false)
+                            }}
                             className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
-                              previewSubjectFilter === sub
+                              previewSubjectFilter === sub && !previewOnlyReview
                                 ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
                                 : "bg-white text-slate-600 border-slate-200"
                             }`}
@@ -2136,6 +1809,19 @@ export default function SuperAdminQuestionBankPage() {
                             {sub} ({counts[sub]})
                           </button>
                         ))}
+                        {needsReviewCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewOnlyReview((p) => !p)}
+                            className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                              previewOnlyReview
+                                ? "bg-rose-600 text-white border-rose-600"
+                                : "bg-rose-50 text-rose-700 border-rose-200"
+                            }`}
+                          >
+                            Check Answer ({needsReviewCount})
+                          </button>
+                        )}
                       </div>
                     )
                   })()}
@@ -2144,6 +1830,7 @@ export default function SuperAdminQuestionBankPage() {
                     {previewItems
                       .map((q, idx) => ({ q, idx }))
                       .filter(({ q }) => previewSubjectFilter === "all" || q.subject === previewSubjectFilter)
+                      .filter(({ q }) => !previewOnlyReview || Boolean(q.answerNeedsReview))
                       .map(({ q, idx }) => {
                       const isChecked = previewSelected.has(idx)
                       return (
@@ -2198,17 +1885,27 @@ export default function SuperAdminQuestionBankPage() {
                               )}
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingPreviewIndex(idx)
-                                setModalMode("preview")
-                                setModalQuestion({ ...q })
-                              }}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <Edit3 size={12} /> Edit
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPreviewIndex(idx)
+                                  setModalMode("preview")
+                                  setModalQuestion({ ...q })
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Edit3 size={12} /> Edit / Fix
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePreviewRemoveItem(idx)}
+                                title="Remove question from upload preview"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="text-xs text-slate-800">
@@ -2216,7 +1913,15 @@ export default function SuperAdminQuestionBankPage() {
                           </div>
 
                           {q.questionImage && (
-                            <div className="my-2 max-w-sm rounded-xl border border-slate-200 bg-white p-2">
+                            <div className="my-2 max-w-md rounded-xl border border-slate-200 bg-white p-2 relative group/diag">
+                              <button
+                                type="button"
+                                onClick={() => handlePreviewClearStemDiagram(idx)}
+                                title="Remove diagram image if wrong or unwanted"
+                                className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-md bg-white/95 border border-slate-200 text-[10px] font-semibold text-slate-600 hover:text-rose-600 hover:border-rose-200 shadow-2xs opacity-0 group-hover/diag:opacity-100 transition-opacity cursor-pointer"
+                              >
+                                Remove Image
+                              </button>
                               <QuestionDiagram
                                 src={q.questionImage}
                                 alt={`Diagram for Question ${q.questionNumber || idx + 1}`}
@@ -2225,22 +1930,51 @@ export default function SuperAdminQuestionBankPage() {
                           )}
 
                           {q.options.length > 0 ? (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-                              {q.options.map((opt, oi) => {
-                                const isAns = Array.isArray(q.correctAnswer)
-                                  ? q.correctAnswer.includes(opt)
-                                  : q.correctAnswer === opt
-                                return (
-                                  <div
-                                    key={oi}
-                                    className={`px-2.5 py-1.5 rounded-lg border ${
-                                      isAns ? "bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold" : "bg-slate-50 border-slate-200 text-slate-600"
-                                    }`}
-                                  >
-                                    <MathRenderer content={opt} />
-                                  </div>
-                                )
-                              })}
+                            <div className="space-y-1.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                                {q.options.map((opt, oi) => {
+                                  const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
+                                  const optImg = q.optionImages?.[oi]
+                                  const isAns = isBankOptionMarkedCorrect(q, opt, oi)
+                                  const showOptText = !optImg || !/^Option\s+[A-D]$/i.test(opt.trim())
+                                  return (
+                                    <button
+                                      key={oi}
+                                      type="button"
+                                      onClick={() => handlePreviewSelectCorrectOption(idx, oi)}
+                                      title="Click to mark this option as the correct answer"
+                                      className={`text-left px-2.5 py-2 rounded-lg border flex items-start gap-2 transition-all cursor-pointer ${
+                                        isAns
+                                          ? "bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold ring-1 ring-emerald-300/60"
+                                          : "bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-white"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                                          isAns
+                                            ? "bg-emerald-600 text-white"
+                                            : "bg-white border border-slate-200 text-slate-600"
+                                        }`}
+                                      >
+                                        {isAns ? <Check size={12} /> : label}
+                                      </span>
+                                      <div className="flex-1 min-w-0 space-y-1">
+                                        {optImg && (
+                                          <img
+                                            src={optImg}
+                                            alt={`Option ${label}`}
+                                            className="max-h-20 rounded border border-slate-200 bg-white object-contain"
+                                          />
+                                        )}
+                                        {showOptText && <MathRenderer content={opt} />}
+                                      </div>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                              <p className="text-[10px] text-slate-400">
+                                Click an option to tick correct answer, or use Edit / Fix to change images, swap options, or clean text.
+                              </p>
                             </div>
                           ) : (
                             <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -2305,537 +2039,6 @@ export default function SuperAdminQuestionBankPage() {
                   )}
                 </button>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Hugging Face Open PYQ Sync Modal */}
-      {showHfModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-[#324158] flex items-center gap-2">
-                  <Database size={18} className="text-[#324158]" />
-                  <span>Sync Open-License PYQs from Hugging Face</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Fetch pure text &amp; LaTeX PYQ datasets directly via API (~1 KB/question — keeps MongoDB Free Tier compact).
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={hfSyncing}
-                onClick={() => setShowHfModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer disabled:opacity-40"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              {/* Curated Verified Open Presets */}
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                  Verified Open-License PYQ Presets
-                </label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {HF_DATASET_PRESETS.map((preset) => {
-                    const active = hfDatasetInput.trim().toLowerCase() === preset.id.toLowerCase()
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        disabled={hfSyncing || hfInspecting}
-                        onClick={() => selectHfPreset(preset)}
-                        className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer disabled:opacity-60 ${
-                          active
-                            ? "border-[#2D3A4A] bg-[#f4f7fb] ring-1 ring-[#2D3A4A]"
-                            : "border-slate-200 bg-white hover:border-slate-300"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-900 truncate">{preset.title}</span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
-                            {preset.license}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-mono text-slate-500 mt-0.5 truncate">{preset.id}</p>
-                        <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">{preset.summary}</p>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[10px] font-semibold text-slate-600">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100">{preset.yearCoverage}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100">~{preset.approxRows.toLocaleString()} rows</span>
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100">{preset.subjects.join(", ")}</span>
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Dataset ID + Exam & Storage Config */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
-                <div className="lg:col-span-6">
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Dataset ID or Hugging Face URL
-                  </label>
-                  <input
-                    type="text"
-                    disabled={hfSyncing}
-                    value={hfDatasetInput}
-                    onChange={(e) => {
-                      setHfDatasetInput(e.target.value)
-                      setHfInspectResult(null)
-                    }}
-                    placeholder="e.g. PhysicsWallahAI/JEE-Main-2025-Math"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-mono bg-white"
-                  />
-                </div>
-
-                <div className="lg:col-span-3">
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Fallback PYQ Year (If missing)
-                  </label>
-                  <select
-                    disabled={hfSyncing}
-                    value={hfDefaultYear}
-                    onChange={(e) => setHfDefaultYear(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
-                  >
-                    <option value="">Auto-detect from row</option>
-                    {PYQ_YEAR_OPTIONS.map((yr) => (
-                      <option key={yr} value={yr}>
-                        {yr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="lg:col-span-3">
-                  <button
-                    type="button"
-                    disabled={hfInspecting || hfSyncing || !hfDatasetInput.trim()}
-                    onClick={handleInspectHfDataset}
-                    className="w-full h-10 px-4 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {hfInspecting ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" /> Inspecting...
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw size={14} /> Inspect Dataset
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-                    Tag Questions Under Exam(s)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {EXAM_TARGETS.map((ex) => {
-                      const active = hfExamTargets.includes(ex.id)
-                      return (
-                        <button
-                          key={ex.id}
-                          type="button"
-                          disabled={hfSyncing}
-                          onClick={() => toggleHfExamTarget(ex.id)}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                            active
-                              ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
-                              : "bg-slate-50 text-slate-600 border-slate-200"
-                          }`}
-                        >
-                          {ex.title}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={hfSkipImages}
-                      disabled={hfSyncing}
-                      onChange={(e) => setHfSkipImages(e.target.checked)}
-                      className="w-4 h-4 mt-0.5 accent-[#2D3A4A]"
-                    />
-                    <span className="text-xs text-slate-700">
-                      <strong>Text-Only Storage Protection</strong> — skip rows requiring diagrams/images so MongoDB stays lightweight (~1 KB/question).
-                    </span>
-                  </label>
-
-                  <input
-                    type="password"
-                    disabled={hfSyncing}
-                    value={hfTokenInput}
-                    onChange={(e) => setHfTokenInput(e.target.value)}
-                    placeholder="Optional Hugging Face Read Token (hf_...) to avoid rate limits"
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs bg-white"
-                  />
-                </div>
-              </div>
-
-              {/* Dataset Splits & Live Sample Preview */}
-              {hfInspectResult && (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 space-y-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-[#324158]">
-                        {hfInspectResult.dataset} — {hfInspectResult.totalRows.toLocaleString()} total readable rows
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {hfInspectResult.hasEnvToken
-                          ? "Server HF_TOKEN active for higher API rate limits."
-                          : "Using public Hugging Face Dataset Viewer API."}
-                      </p>
-                    </div>
-
-                    <select
-                      disabled={hfSyncing}
-                      value={hfSelectedSplitKey}
-                      onChange={(e) => setHfSelectedSplitKey(e.target.value)}
-                      className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                    >
-                      <option value="ALL">
-                        Sync All Readable Splits ({hfInspectResult.totalRows.toLocaleString()} rows)
-                      </option>
-                      {hfInspectResult.splits
-                        .filter((s) => s.numRowsTotal > 0)
-                        .map((s) => (
-                          <option key={`${s.config}::${s.split}`} value={`${s.config}::${s.split}`}>
-                            {s.config} / {s.split} ({s.numRowsTotal.toLocaleString()} rows)
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-
-                  {hfInspectResult.sampleQuestions.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Live Normalized Sample Preview ({hfInspectResult.sampleQuestions.length})
-                      </p>
-                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                        {hfInspectResult.sampleQuestions.map((sq, i) => (
-                          <div key={i} className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-                              <span className="px-2 py-0.5 rounded bg-[#eaf0f8] text-[#324158]">{sq.subject}</span>
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sq.chapter}</span>
-                              {sq.pyqYear && (
-                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  PYQ {sq.pyqYear}
-                                </span>
-                              )}
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
-                                {sq.questionFormat}
-                              </span>
-                            </div>
-                            <div className="text-xs text-slate-800 line-clamp-3">
-                              <MathRenderer content={sq.questionText} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Sync Progress Bar */}
-              {hfProgress && (
-                <div className="rounded-2xl border border-[#cbd5e1] bg-[#f4f7fb] p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-bold text-[#324158]">
-                    <span>{hfProgress.label}</span>
-                    <span>
-                      {hfProgress.total > 0
-                        ? `${Math.min(100, Math.round((hfProgress.fetched / hfProgress.total) * 100))}%`
-                        : "100%"}
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-white border border-slate-200 overflow-hidden">
-                    <div
-                      className="h-full bg-[#2D3A4A] transition-all duration-300"
-                      style={{
-                        width: `${
-                          hfProgress.total > 0
-                            ? Math.min(100, Math.round((hfProgress.fetched / hfProgress.total) * 100))
-                            : 100
-                        }%`,
-                      }}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] font-semibold text-slate-600">
-                    <span className="text-emerald-700">New Saved: {hfProgress.inserted.toLocaleString()}</span>
-                    <span>Duplicates Skipped: {hfProgress.skippedDuplicates.toLocaleString()}</span>
-                    <span>Image-Rows Skipped: {hfProgress.skippedImages.toLocaleString()}</span>
-                    {hfProgress.skippedInvalid > 0 && (
-                      <span>Incomplete Skipped: {hfProgress.skippedInvalid.toLocaleString()}</span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/70">
-              {hfSyncing ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    hfCancelRef.current = true
-                  }}
-                  className="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 cursor-pointer"
-                >
-                  Stop After Current Batch
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowHfModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Close
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={hfSyncing || !hfInspectResult || hfInspectResult.totalRows === 0}
-                onClick={handleRunHfSync}
-                className="px-5 py-2.5 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {hfSyncing ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" /> Syncing Batches...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={14} /> Sync Questions to Bank
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Auto Implement Full Paper / Year Set Modal (Zero Manual PDF) */}
-      {showAutoPaperModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-[#324158]">
-                  Implement Full Question Paper / PYQ Set
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  No PDF upload needed — auto-build a year set directly or sync from open JEE repositories.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={apBuilding}
-                onClick={() => setShowAutoPaperModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer disabled:opacity-40"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-5">
-              {/* Target Exam Selector */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                  1. Select Exam(s)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXAM_TARGETS.map((ex) => {
-                    const active = apExamTargets.includes(ex.id)
-                    return (
-                      <button
-                        key={ex.id}
-                        type="button"
-                        disabled={apBuilding}
-                        onClick={() => {
-                          setApExamTargets([ex.id])
-                          setApSubjectCounts({
-                            Physics: ex.subjects.includes("Physics") ? 10 : 0,
-                            Chemistry: ex.subjects.includes("Chemistry") ? 10 : 0,
-                            Mathematics: ex.subjects.includes("Mathematics") ? 10 : 0,
-                            Biology: ex.subjects.includes("Biology") ? 10 : 0,
-                          })
-                        }}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                          active
-                            ? "bg-[#2D3A4A] text-white border-[#2D3A4A]"
-                            : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        {ex.title}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Quick Open Sync Option for JEE Main / JEE Adv */}
-              {(apExamTargets.includes("JEE_MAIN") || apExamTargets.includes("JEE_ADVANCED")) && (
-                <div className="rounded-2xl border border-[#cbd5e1] bg-[#eaf0f8]/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-[#324158]">
-                      Fastest Option: 1-Click Open Hugging Face PYQ Sync
-                    </p>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      Import hundreds of structured JEE Main (2025, Multi-year) &amp; JEE Advanced (2016–2026) PYQs instantly without waiting.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAutoPaperModal(false)
-                      openHfSyncForExam(apExamTargets[0] || "JEE_MAIN")
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#2D3A4A] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <Database size={13} /> Open HF Sync
-                  </button>
-                </div>
-              )}
-
-              {/* Auto-Build Full Paper Year Set via AI (Works for CET, NEET, JEE, Board) */}
-              <div className="rounded-2xl border border-slate-200 p-4 space-y-3.5 bg-slate-50/40">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[#324158]">
-                      2. Auto-Build Full Year Paper Set (Works for NEET, MHT-CET, JEE &amp; Board)
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Generates clean text + LaTeX questions directly into this exam &amp; year set inside Question Bank.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">PYQ / Paper Year</label>
-                    <select
-                      disabled={apBuilding}
-                      value={apYear}
-                      onChange={(e) => setApYear(e.target.value)}
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-                    >
-                      {PYQ_YEAR_OPTIONS.map((yr) => (
-                        <option key={yr} value={yr}>
-                          {yr}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Difficulty Profile</label>
-                    <select
-                      disabled={apBuilding}
-                      value={apDifficulty}
-                      onChange={(e) => setApDifficulty(e.target.value as any)}
-                      className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
-                    >
-                      <option value="balanced">Balanced (Exam Mix)</option>
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1.5">
-                    Questions per Subject (0–25 per batch)
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {(EXAM_TARGETS.find((e) => e.id === (apExamTargets[0] || "JEE_MAIN"))?.subjects || SUBJECT_OPTIONS).map(
-                      (sub) => (
-                        <div key={sub} className="rounded-xl border border-slate-200 bg-white p-2.5">
-                          <label className="text-[11px] font-bold text-slate-700 block mb-1">{sub}</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={25}
-                            disabled={apBuilding}
-                            value={apSubjectCounts[sub] ?? 0}
-                            onChange={(e) =>
-                              setApSubjectCounts((prev) => ({
-                                ...prev,
-                                [sub]: Math.max(0, Math.min(25, Number(e.target.value) || 0)),
-                              }))
-                            }
-                            className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs font-bold text-[#324158]"
-                          />
-                        </div>
-                      )
-                    )}
-                  </div>
-                </div>
-
-                {apProgress && (
-                  <div className="rounded-xl border border-[#cbd5e1] bg-white p-3 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold text-[#324158]">
-                      <span>{apProgress.label}</span>
-                      <span>
-                        {apProgress.done}/{apProgress.total} subjects · +{apProgress.saved} Qs
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="px-6 py-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
-              <button
-                type="button"
-                disabled={apBuilding}
-                onClick={() => {
-                  setShowAutoPaperModal(false)
-                  openManualUploadModal(apExamTargets[0] || "JEE_MAIN", "full_set")
-                }}
-                className="text-xs font-semibold text-slate-600 hover:text-[#324158] underline cursor-pointer"
-              >
-                Or upload a PDF / Word / Excel manually
-              </button>
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={apBuilding}
-                  onClick={() => setShowAutoPaperModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={apBuilding}
-                  onClick={handleAutoBuildPaperSet}
-                  className="px-5 py-2.5 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {apBuilding ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" /> Building Set...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={14} /> Auto-Build &amp; Save Set
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -3003,7 +2206,9 @@ export default function SuperAdminQuestionBankPage() {
                                 ...prev,
                                 isPYQ: true,
                                 pyqYear: yr,
-                                pyqReference: yr ? `${prev.examTargets[0]?.replace("_", " ")} ${yr}` : "PYQ",
+                                pyqReference:
+                                  prev.pyqReference ||
+                                  (yr ? `${prev.examTargets[0]?.replace("_", " ")} ${yr}` : "PYQ"),
                               }
                             : prev
                         )
@@ -3020,10 +2225,51 @@ export default function SuperAdminQuestionBankPage() {
                     ))}
                   </select>
                 </div>
+
+                {modalQuestion.isPYQ && (
+                  <div className="sm:col-span-3">
+                    <label className="font-semibold text-slate-700 block mb-1">Paper / Shift Reference</label>
+                    <input
+                      type="text"
+                      value={modalQuestion.pyqReference || ""}
+                      onChange={(e) =>
+                        setModalQuestion((prev) => (prev ? { ...prev, pyqReference: e.target.value } : prev))
+                      }
+                      placeholder="e.g. MHT-CET 2025 (19 Apr Shift 1)"
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                    />
+                  </div>
+                )}
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Question Text (supports $...$ LaTeX)</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-semibold text-slate-700">Question Text (supports $...$ LaTeX)</label>
+                  {(modalQuestion.questionImage ||
+                    /\\begin\{(?:matrix|minipage)\}|\\includegraphics|diagram_placeholder/i.test(
+                      modalQuestion.questionText
+                    )) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalQuestion((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                questionText: sanitizeExtractedQuestionText(
+                                  prev.questionText,
+                                  Boolean(prev.questionImage)
+                                ),
+                              }
+                            : prev
+                        )
+                      }
+                      className="px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eraser size={11} /> Strip Duplicate / Broken Diagram LaTeX
+                    </button>
+                  )}
+                </div>
                 <textarea
                   required
                   rows={3}
@@ -3033,44 +2279,197 @@ export default function SuperAdminQuestionBankPage() {
                 />
               </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Diagram SVG / Image URL (Optional)
-                </label>
+              {/* Question Diagram Editor (Preview + Upload + Paste Screenshot + Clear) */}
+              <div
+                tabIndex={0}
+                onPaste={(e) => handleModalClipboardPaste(e, { kind: "stem" })}
+                className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5 focus:outline-none focus:ring-2 focus:ring-[#2D3A4A]/20"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-semibold text-slate-700">
+                    Question Diagram / Figure (Upload image or click here &amp; Ctrl+V screenshot)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer">
+                      <ImagePlus size={12} /> {modalQuestion.questionImage ? "Replace Image" : "Upload Image"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) void handleModalImageUploadOrPaste({ kind: "stem" }, f)
+                          e.target.value = ""
+                        }}
+                      />
+                    </label>
+                    {modalQuestion.questionImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModalQuestion((prev) => (prev ? { ...prev, questionImage: "" } : prev))
+                        }
+                        className="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 size={11} /> Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {modalQuestion.questionImage && (
+                  <div className="max-w-sm rounded-xl border border-slate-200 bg-white p-2">
+                    <QuestionDiagram src={modalQuestion.questionImage} alt="Question Diagram Preview" />
+                  </div>
+                )}
+
                 <input
                   type="text"
                   value={modalQuestion.questionImage || ""}
                   onChange={(e) =>
                     setModalQuestion((prev) => (prev ? { ...prev, questionImage: e.target.value } : prev))
                   }
-                  placeholder="<svg ...>...</svg> or image URL"
-                  className="w-full h-9 px-3 rounded-xl border border-slate-200"
+                  placeholder="Optional: paste data URI, <svg ...>...</svg>, or image URL"
+                  className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px]"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {[0, 1, 2, 3].map((oi) => (
-                  <div key={oi}>
-                    <label className="font-semibold text-slate-700 block mb-1">
-                      Option {["A", "B", "C", "D"][oi]}
+              {/* Options A-D Editor (Text + Option Images + Swap + Tick Correct) */}
+              {modalQuestion.questionFormat !== "fib" && modalQuestion.questionFormat !== "descriptive" && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold text-slate-700">
+                      Options A–D (Tick correct answer, upload/paste image, or swap mismatched option images)
                     </label>
-                    <input
-                      type="text"
-                      value={modalQuestion.options[oi] || ""}
-                      onChange={(e) => {
-                        setModalQuestion((prev) => {
-                          if (!prev) return prev
-                          const opts = [...(prev.options || ["", "", "", ""])]
-                          while (opts.length < 4) opts.push("")
-                          opts[oi] = e.target.value
-                          return { ...prev, options: opts }
-                        })
-                      }}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200"
-                    />
                   </div>
-                ))}
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {[0, 1, 2, 3].map((oi) => {
+                      const label = ["A", "B", "C", "D"][oi]
+                      const optVal = modalQuestion.options[oi] || ""
+                      const optImg = modalQuestion.optionImages?.[oi] || ""
+                      const isChecked = isBankOptionMarkedCorrect(modalQuestion, optVal, oi)
+                      return (
+                        <div
+                          key={oi}
+                          tabIndex={0}
+                          onPaste={(e) => handleModalClipboardPaste(e, { kind: "option", index: oi })}
+                          className={`p-2.5 rounded-xl border space-y-2 transition-colors focus:outline-none focus:ring-2 focus:ring-[#2D3A4A]/20 ${
+                            isChecked ? "bg-emerald-50/50 border-emerald-300" : "bg-slate-50/60 border-slate-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalQuestion((prev) => {
+                                  if (!prev) return prev
+                                  const nextAns = (prev.options?.[oi] || "").trim() || `Option ${label}`
+                                  return { ...prev, correctAnswer: nextAns }
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer border ${
+                                isChecked
+                                  ? "bg-emerald-600 text-white border-emerald-600"
+                                  : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
+                              }`}
+                            >
+                              {isChecked ? <Check size={10} /> : null}
+                              Option {label} {isChecked ? "· Correct" : "· Set Correct"}
+                            </button>
+
+                            <div className="flex items-center gap-1">
+                              <div className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-600">
+                                <ArrowLeftRight size={10} />
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    if (e.target.value !== "") {
+                                      handleModalSwapOption(oi, Number(e.target.value))
+                                    }
+                                  }}
+                                  aria-label={`Swap Option ${label} with another option`}
+                                  className="bg-transparent text-[10px] font-semibold focus:outline-none cursor-pointer"
+                                >
+                                  <option value="">Swap</option>
+                                  {[0, 1, 2, 3]
+                                    .filter((ti) => ti !== oi)
+                                    .map((ti) => (
+                                      <option key={ti} value={ti}>
+                                        with {["A", "B", "C", "D"][ti]}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                              <label
+                                title="Upload or replace image (or click box & Ctrl+V)"
+                                className="px-1.5 py-0.5 rounded bg-white border border-slate-200 hover:bg-slate-50 text-[10px] font-semibold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ImagePlus size={10} /> Img
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0]
+                                    if (f) void handleModalImageUploadOrPaste({ kind: "option", index: oi }, f)
+                                    e.target.value = ""
+                                  }}
+                                />
+                              </label>
+                              {optImg && (
+                                <button
+                                  type="button"
+                                  title="Clear option image"
+                                  onClick={() =>
+                                    setModalQuestion((prev) => {
+                                      if (!prev) return prev
+                                      const nextImgs = [...(prev.optionImages || [])]
+                                      nextImgs[oi] = ""
+                                      return { ...prev, optionImages: nextImgs }
+                                    })
+                                  }
+                                  className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <X size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {optImg && (
+                            <img
+                              src={optImg}
+                              alt={`Option ${label} graphic`}
+                              className="max-h-20 w-full rounded-lg border border-slate-200 bg-white object-contain p-1"
+                            />
+                          )}
+
+                          <input
+                            type="text"
+                            value={optVal}
+                            placeholder={`Option ${label} text (or leave as Option ${label} for image)`}
+                            onChange={(e) => {
+                              setModalQuestion((prev) => {
+                                if (!prev) return prev
+                                const opts = [...(prev.options || ["", "", "", ""])]
+                                while (opts.length < 4) opts.push("")
+                                const prevText = opts[oi]
+                                opts[oi] = e.target.value
+                                const syncAns =
+                                  typeof prev.correctAnswer === "string" && prev.correctAnswer === prevText
+                                    ? e.target.value
+                                    : prev.correctAnswer
+                                return { ...prev, options: opts, correctAnswer: syncAns }
+                              })
+                            }}
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
@@ -3127,5 +2526,13 @@ export default function SuperAdminQuestionBankPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function SuperAdminQuestionBankPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Loading Question Bank...</div>}>
+      <SuperAdminQuestionBankInner />
+    </Suspense>
   )
 }

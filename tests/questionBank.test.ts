@@ -3,6 +3,18 @@ import assert from "node:assert/strict"
 import zlib from "node:zlib"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "../lib/pyqYears"
 import {
+  cleanDiagramPixelsAndGetTrim,
+  isBoilerplateOrProseLine,
+  refineDiagramBox,
+} from "../lib/pdfDiagramUtils"
+import {
+  extractPaperMetaFromText,
+  isBankOptionMarkedCorrect,
+  sanitizeExtractedOptionText,
+  sanitizeExtractedQuestionText,
+  suggestPaperReferenceFromFilename,
+} from "../lib/questionBankClientUtils"
+import {
   extractTextFromDocxBuffer,
   mergeExtractedBankQuestions,
   normalizeBankStemHash,
@@ -500,4 +512,326 @@ test("Numerical normalization, split-window merge, and diagram-MCQ slot suppleme
   assert.equal(anyRes.totalFulfilled, 2)
   assert.equal(anyRes.questions[0].questionFormat, "mcq_single")
   assert.equal(anyRes.questions[1].questionFormat, "fib")
+})
+
+test("Answer key parser ignores numeric MCQ option lines and maps option-image diagrams & paper title cleanly", () => {
+  const pagesWithNumericOptions = [
+    `Q54. In the light of the above statements, choose the correct answer from the options given below :\n(A) 85 (B) 150 (C) 129 (D) 125\nQ56. Two identical bodies...\n(A) 250 (B) 25 (C) 500 (D) 125\nQ29. Matrix problem...\n(A) 289 (B) 361 (C) 441 (D) 529`,
+    `Answer Key\nChemistry\n13. B\nPhysics\n54. D 56. A`,
+  ].join("\f")
+
+  const { answerKeyMap } = parseAnswerKeyDetailsFromText(pagesWithNumericOptions)
+  assert.equal(answerKeyMap["13"], "B")
+  assert.equal(answerKeyMap["54"], "D")
+  assert.equal(answerKeyMap["56"], "A")
+  assert.equal(answerKeyMap["85"], undefined)
+  assert.equal(answerKeyMap["129"], undefined)
+  assert.equal(answerKeyMap["150"], undefined)
+  assert.equal(answerKeyMap["250"], undefined)
+  assert.equal(answerKeyMap["289"], undefined)
+
+  const refTitle = suggestPaperReferenceFromFilename(
+    "JEE_Main_2026_(Online)_8th_April_Evening_Shift_Question_Paper_with_Answer_Key.pdf",
+    ["JEE_MAIN"],
+    2026
+  )
+  assert.equal(refTitle, "JEE Main 2026 (Online) 8th April Evening Shift")
+  assert.equal(extractPaperMetaFromText("MHT-CET 2025 Shift 1.pdf").pyqYear, 2025)
+
+  // Option-image diagram MCQ resolves Answer Key letter B -> "Option B" and preserves custom pyqReference
+  const defaults = {
+    examTargets: ["JEE_MAIN"],
+    subject: "Chemistry",
+    isPYQ: true,
+    pyqYear: 2026,
+    pyqReference: "JEE Main 2026 (8 Apr Evening Shift)",
+  }
+  const q13 = normalizeImportedBankItem(
+    {
+      questionNumber: 13,
+      subject: "Chemistry",
+      questionText: "The major product of which reaction is not obtained by rearrangement reaction?",
+      questionFormat: "diagram",
+      options: [],
+      optionDiagramPageIndex: 0,
+      optionDiagramBoxes: [
+        [100, 50, 220, 600],
+        [240, 50, 360, 600],
+        [380, 50, 500, 600],
+        [520, 50, 640, 600],
+      ],
+      correctAnswer: "A", // Wrong AI guess must be overridden by official answerKeyMap["13"] = "B"
+    },
+    defaults,
+    answerKeyMap
+  )
+
+  assert.ok(q13)
+  assert.equal(q13.pyqReference, "JEE Main 2026 (8 Apr Evening Shift)")
+  assert.deepEqual(q13.options, ["Option A", "Option B", "Option C", "Option D"])
+  assert.equal(q13.correctAnswer, "Option B")
+  assert.equal(q13.answerNeedsReview, false)
+  assert.equal(q13.optionDiagramBoxes?.length, 4)
+
+  const merged = mergeExtractedBankQuestions(
+    [
+      {
+        ...q13,
+        optionImages: [
+          "data:image/jpeg;base64,optA",
+          "data:image/jpeg;base64,optB",
+          "data:image/jpeg;base64,optC",
+          "data:image/jpeg;base64,optD",
+        ],
+      },
+    ],
+    answerKeyMap
+  )
+  assert.equal(merged.length, 1)
+  assert.equal(merged[0].correctAnswer, "Option B")
+  assert.equal(merged[0].optionImages?.length, 4)
+
+  // Strips Markdown **bold** stars emitted by vision extraction cleanly
+  const stmtQ = normalizeImportedBankItem(
+    {
+      questionNumber: 12,
+      subject: "Chemistry",
+      questionText: "Given below are two statements :\n**Statement I :** Vapours condense.\n**Statement II :** Richer in high boiling.",
+      options: ["**Option** 1", "Option 2", "Option 3", "Option 4"],
+      correctAnswer: "C",
+    },
+    defaults
+  )
+  assert.ok(stmtQ)
+  assert.equal(stmtQ.questionText.includes("**"), false)
+  assert.equal(stmtQ.options[0], "Option 1")
+})
+
+test("refineDiagramBox snaps to embedded images and excludes overlapping question prose and option labels", () => {
+  assert.equal(isBoilerplateOrProseLine("The output Y for the given inputs A and B to the circuit is :", 456), true)
+  assert.equal(isBoilerplateOrProseLine("(A)"), true)
+  assert.equal(isBoilerplateOrProseLine("Open solution"), true)
+  assert.equal(isBoilerplateOrProseLine("R = 4", 30), false)
+  assert.equal(isBoilerplateOrProseLine("10 m/s", 40), false)
+
+  // Case 1: Embedded PDF diagram snaps tightly away from above question line and neighbor (A) graphic
+  const snapped = refineDiagramBox([118, 45, 240, 580], {
+    textLines: [
+      {
+        text: "The output Y for the given inputs A and B to the circuit is :",
+        ymin: 116,
+        xmin: 57,
+        ymax: 130,
+        xmax: 513,
+        isProseOrBoilerplate: true,
+      },
+      {
+        text: "(A)",
+        ymin: 231,
+        xmin: 57,
+        ymax: 246,
+        xmax: 81,
+        isProseOrBoilerplate: true,
+      },
+    ],
+    embeddedImages: [
+      { ymin: 136, xmin: 57, ymax: 223, xmax: 557 },
+      { ymin: 229, xmin: 88, ymax: 357, xmax: 413 },
+    ],
+  })
+  assert.equal(snapped.snappedToEmbedded, true)
+  assert.deepEqual(snapped.box, [136, 57, 223, 557])
+
+  // Case 2: Vector diagram without embedded ImageXObject clamps below prose, above (B), and right of (A)
+  const clamped = refineDiagramBox([120, 50, 368, 420], {
+    textLines: [
+      {
+        text: "Find the equivalent capacitance between A and B shown below:",
+        ymin: 112,
+        xmin: 55,
+        ymax: 132,
+        xmax: 480,
+        isProseOrBoilerplate: true,
+      },
+      {
+        text: "(A)",
+        ymin: 240,
+        xmin: 55,
+        ymax: 258,
+        xmax: 80,
+        isProseOrBoilerplate: true,
+      },
+      {
+        text: "(B)",
+        ymin: 352,
+        xmin: 55,
+        ymax: 370,
+        xmax: 80,
+        isProseOrBoilerplate: true,
+      },
+    ],
+  })
+  assert.equal(clamped.snappedToEmbedded, false)
+  assert.ok(clamped.box[0] >= 134, `Expected ymin >= 134, got ${clamped.box[0]}`)
+  assert.ok(clamped.box[1] >= 83, `Expected xmin >= 83, got ${clamped.box[1]}`)
+  assert.ok(clamped.box[2] <= 350, `Expected ymax <= 350, got ${clamped.box[2]}`)
+})
+
+test("cleanDiagramPixelsAndGetTrim strips light watermarks, preserves strokes, and trims sliced top text", () => {
+  const w = 80
+  const h = 70
+  const rgba = new Uint8ClampedArray(w * h * 4)
+
+  const setPx = (x: number, y: number, r: number, g: number, b: number) => {
+    const idx = (y * w + x) * 4
+    rgba[idx] = r
+    rgba[idx + 1] = g
+    rgba[idx + 2] = b
+    rgba[idx + 3] = 255
+  }
+
+  // Fill white canvas with both single watermark (216,230,253) and double-overlap diagonal watermark (196,209,236)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if ((x + y) % 5 === 0) {
+        setPx(x, y, 196, 209, 236)
+      } else if (y % 4 === 0) {
+        setPx(x, y, 216, 230, 253)
+      } else {
+        setPx(x, y, 255, 255, 255)
+      }
+    }
+  }
+
+  // Simulated sliced text fragment touching top rows 0..4 above a 7px white/watermark gap
+  for (let y = 0; y <= 4; y++) {
+    for (let x = 10; x <= 60; x++) {
+      setPx(x, y, 20, 24, 32)
+    }
+  }
+
+  // Real circuit/waveform block in blue ink (59,130,246) spanning rows 14..58
+  for (let y = 14; y <= 58; y++) {
+    for (let x = 16; x <= 64; x++) {
+      if (y === 14 || y === 58 || x === 16 || x === 64) {
+        setPx(x, y, 59, 130, 246)
+      }
+    }
+  }
+
+  const res = cleanDiagramPixelsAndGetTrim(rgba, w, h, { snappedToEmbedded: false })
+  assert.equal(res.cleanedApplied, true)
+  assert.ok(res.trimBox)
+  // Sliced top fragment (rows 0..4) should be excluded; tight trim starts at y=14
+  assert.equal(res.trimBox.y, 14)
+  assert.equal(res.trimBox.h, 45)
+  assert.equal(res.trimBox.x, 16)
+  assert.equal(res.trimBox.w, 49)
+
+  // Watermark pixels inside the diagram interior must now be pure white (255, 255, 255)
+  const interiorIdx = (30 * w + 30) * 4
+  assert.deepEqual([rgba[interiorIdx], rgba[interiorIdx + 1], rgba[interiorIdx + 2]], [255, 255, 255])
+
+  // Real blue stroke pixel must remain crisp
+  const strokeIdx = (14 * w + 25) * 4
+  assert.deepEqual([rgba[strokeIdx], rgba[strokeIdx + 1], rgba[strokeIdx + 2]], [59, 130, 246])
+
+  // Continuous dark image/photo should NOT be altered by watermark remover
+  const photoRgba = new Uint8ClampedArray(20 * 20 * 4)
+  for (let i = 0; i < photoRgba.length; i += 4) {
+    photoRgba[i] = 80
+    photoRgba[i + 1] = 100
+    photoRgba[i + 2] = 120
+    photoRgba[i + 3] = 255
+  }
+  const photoRes = cleanDiagramPixelsAndGetTrim(photoRgba, 20, 20)
+  assert.equal(photoRes.cleanedApplied, false)
+  assert.equal(photoRgba[0], 80)
+})
+
+test("sanitizers remove duplicate ASCII matrix art and minipage diagram_placeholder from image questions", () => {
+  const brokenStem =
+    "Consider the following reaction.\n" +
+    "\\begin{matrix} \\ce{O} \\\\ \\Vert \\\\ \\ce{C - N - CH2 - CH2 - CH2 - CH - CH3} \\\\ \\quad\\quad\\vert \\end{matrix} " +
+    "\\xrightarrow[(ii) \\text{ NaOH(aq.), } \\Delta]{(i) \\text{ NaBH}_4\\text{/MeOH}} \\xrightarrow{(iii) \\text{ H}_3\\text{O}^+} \\text{ (P)}\n" +
+    "The major product (P) formed is :"
+
+  const cleanStem = sanitizeExtractedQuestionText(brokenStem, true)
+  assert.equal(cleanStem.includes("\\begin{matrix}"), false)
+  assert.equal(cleanStem.includes("\\xrightarrow"), false)
+  assert.ok(cleanStem.includes("Consider the following reaction."))
+  assert.ok(cleanStem.includes("The major product (P) formed is :"))
+
+  // Legitimate 2x2 math determinant with an attached geometry figure should NOT be stripped
+  const validMathStem = "Find determinant $\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$ for triangle ABC."
+  assert.equal(sanitizeExtractedQuestionText(validMathStem, true), validMathStem)
+
+  const fakeOpt =
+    "\\begin{minipage}{6cm}\\centering\\includegraphics[width=5.5cm]{diagram_placeholder}\\end{minipage}"
+  const q17 = normalizeImportedBankItem(
+    {
+      questionNumber: 17,
+      subject: "Chemistry",
+      questionText: brokenStem,
+      diagramPageIndex: 0,
+      diagramBox: [145, 55, 305, 520],
+      optionDiagramPageIndex: 0,
+      optionDiagramBoxes: [
+        [345, 85, 445, 380],
+        [460, 85, 560, 380],
+        [575, 85, 680, 580],
+        [695, 85, 795, 640],
+      ],
+      options: [fakeOpt, fakeOpt, fakeOpt, fakeOpt],
+      correctAnswer: "",
+    },
+    { examTargets: ["JEE_MAIN"], subject: "AUTO", pyqYear: 2026, isPYQ: true },
+    { "17": "C" }
+  )
+
+  assert.ok(q17)
+  assert.equal(q17.questionText.includes("\\begin{matrix}"), false)
+  assert.deepEqual(q17.options, ["Option A", "Option B", "Option C", "Option D"])
+  assert.equal(q17.correctAnswer, "Option C")
+
+  // Only Option C (index 2) may highlight green, never all 4 options
+  assert.equal(isBankOptionMarkedCorrect(q17, q17.options[0], 0), false)
+  assert.equal(isBankOptionMarkedCorrect(q17, q17.options[1], 1), false)
+  assert.equal(isBankOptionMarkedCorrect(q17, q17.options[2], 2), true)
+  assert.equal(isBankOptionMarkedCorrect(q17, q17.options[3], 3), false)
+
+  // Standalone sanitizer check preserves genuine non-placeholder text options even if an option also has a diagram
+  assert.equal(sanitizeExtractedOptionText(fakeOpt, 1, true), "Option B")
+  assert.equal(sanitizeExtractedOptionText("45 N", 0, false), "45 N")
+})
+
+test("normalizeImportedBankItem enforces lockChapter and non-PYQ chapter practice mode cleanly", () => {
+  const lockedPractice = normalizeImportedBankItem(
+    {
+      questionNumber: 1,
+      subject: "Physics",
+      chapter: "Work, Energy and Power", // AI mis-guessed chapter should be overridden when locked
+      classLevel: "12",
+      pyqYear: 2026, // Must not stamp a year when Admin chose Chapter Practice (isPYQ: false)
+      questionText: "A block of mass 5 kg rests on a horizontal frictionless table. Find normal force.",
+      options: ["10 N", "25 N", "49 N", "98 N"],
+      correctAnswer: "C",
+    },
+    {
+      examTargets: ["NEET", "JEE_MAIN", "MHT_CET"],
+      subject: "Physics",
+      classLevel: "11",
+      chapter: "Laws of Motion",
+      lockChapter: true,
+      isPYQ: false,
+      pyqYear: null,
+    }
+  )
+
+  assert.ok(lockedPractice)
+  assert.equal(lockedPractice.chapter, "Laws of Motion")
+  assert.equal(lockedPractice.classLevel, "11")
+  assert.equal(lockedPractice.isPYQ, false)
+  assert.equal(lockedPractice.pyqYear, null)
+  assert.equal(lockedPractice.correctAnswer, "49 N")
 })

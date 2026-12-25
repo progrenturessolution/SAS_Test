@@ -28,6 +28,8 @@ import {
   parseAnswerKeyDetailsFromText,
   parseAnswerKeyMapFromText,
   mergeExtractedBankQuestions,
+  sanitizeExtractedOptionText,
+  sanitizeExtractedQuestionText,
 } from "@/lib/questionBankClientUtils"
 
 export {
@@ -53,9 +55,11 @@ export interface BankImportDefaults {
   subject: string
   classLevel?: string
   chapter?: string
+  lockChapter?: boolean
   topic?: string
   isPYQ?: boolean
   pyqYear?: number | null
+  pyqReference?: string
   difficulty?: CanonicalDifficulty
   sourceFile?: string
 }
@@ -79,6 +83,8 @@ export interface NormalizedBankQuestionInput {
   diagramBox?: [number, number, number, number]
   options: string[]
   optionImages?: string[]
+  optionDiagramPageIndex?: number
+  optionDiagramBoxes?: Array<[number, number, number, number] | null>
   correctAnswer: string | string[]
   assertionText?: string
   reasonText?: string
@@ -474,12 +480,32 @@ const OPT_START_RE = /^(?:\(|\[)?([A-Da-d1-4])(?:\)|\]|\.)\s+(.+)$/
 const ANS_LINE_RE = /^(?:correct\s*answer|correct\s*option|answer|ans|key)\s*[:=\-]\s*(.+)$/i
 const EXPL_LINE_RE = /^(?:explanation|solution|sol|hint)\s*[:=\-]\s*(.+)$/i
 
+function stripMarkdownBoldStars(text: string): string {
+  if (!text || !text.includes("**")) return text
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, "$1").replace(/\*\*/g, "")
+}
+
 export function normalizeImportedBankItem(
   raw: Record<string, unknown>,
   defaults: BankImportDefaults,
   answerKeyMap?: Record<string, string>
 ): NormalizedBankQuestionInput | null {
-  const questionText = String(raw.questionText ?? raw.question ?? raw.prompt ?? "").trim()
+  const rawImg = String(raw.questionImage ?? raw.diagramSvg ?? "").trim()
+  const rawDiagramBox = Array.isArray(raw.diagramBox) ? raw.diagramBox.map(Number) : null
+  const validDiagramBox =
+    rawDiagramBox &&
+    rawDiagramBox.length === 4 &&
+    rawDiagramBox.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000) &&
+    rawDiagramBox[2] - rawDiagramBox[0] >= 25 &&
+    rawDiagramBox[3] - rawDiagramBox[1] >= 25
+      ? (rawDiagramBox as [number, number, number, number])
+      : undefined
+  const hasStemDiagram = Boolean(rawImg || validDiagramBox)
+
+  const questionText = sanitizeExtractedQuestionText(
+    String(raw.questionText ?? raw.question ?? raw.prompt ?? "").trim(),
+    hasStemDiagram
+  )
   if (questionText.length < 5) return null
 
   const rawQNum = Number(raw.questionNumber ?? raw.qNo ?? 0)
@@ -498,45 +524,120 @@ export function normalizeImportedBankItem(
     `${questionText} ${String(raw.chapter || "")} ${String(raw.explanation || "")}`,
     allowedSubjects
   )
-  const rawClass = String(raw.classLevel ?? raw.grade ?? defaults.classLevel ?? "").replace(/[^\d]/g, "")
+  const rawClass = String(
+    defaults.lockChapter && (defaults.classLevel === "11" || defaults.classLevel === "12")
+      ? defaults.classLevel
+      : (raw.classLevel ?? raw.grade ?? defaults.classLevel ?? "")
+  ).replace(/[^\d]/g, "")
+  const resolvedChapterInput =
+    defaults.lockChapter && defaults.chapter
+      ? String(defaults.chapter)
+      : String(raw.chapter ?? defaults.chapter ?? "")
   const { chapter, classLevel } = resolveBankChapter(
-    String(raw.chapter ?? defaults.chapter ?? ""),
+    resolvedChapterInput,
     subject,
     examTargets[0],
     rawClass === "11" || rawClass === "12" ? rawClass : defaults.classLevel
   )
 
-  const inferredYear = extractPyqYearFromText(`${questionText} ${String(raw.pyqReference || "")}`)
-  const rawYearVal = Number(raw.pyqYear ?? raw.year ?? inferredYear ?? defaults.pyqYear ?? 0)
-  const validYear = Number.isFinite(rawYearVal) && rawYearVal >= 1999 && rawYearVal <= 2026 ? Math.round(rawYearVal) : null
-  const isPYQ = raw.isPYQ !== undefined ? Boolean(raw.isPYQ) : validYear !== null || Boolean(defaults.isPYQ)
+  const lockAsPractice = defaults.isPYQ === false && raw.isPYQ !== true
+  const inferredYear = lockAsPractice
+    ? null
+    : extractPyqYearFromText(`${questionText} ${String(raw.pyqReference || defaults.pyqReference || "")}`)
+  const rawYearVal = lockAsPractice ? 0 : Number(raw.pyqYear ?? raw.year ?? inferredYear ?? defaults.pyqYear ?? 0)
+  const validYear =
+    !lockAsPractice && Number.isFinite(rawYearVal) && rawYearVal >= 1999 && rawYearVal <= 2026
+      ? Math.round(rawYearVal)
+      : null
+  const isPYQ = lockAsPractice
+    ? false
+    : raw.isPYQ !== undefined
+      ? Boolean(raw.isPYQ)
+      : validYear !== null || Boolean(defaults.isPYQ)
   const pyqReference = String(
-    raw.pyqReference ||
-      (isPYQ && validYear ? `${examTargets[0].replace("_", " ")} ${validYear}` : isPYQ ? `${examTargets[0].replace("_", " ")} PYQ` : "")
+    defaults.pyqReference ||
+      (isPYQ
+        ? raw.pyqReference ||
+          (validYear ? `${examTargets[0].replace("_", " ")} ${validYear}` : `${examTargets[0].replace("_", " ")} PYQ`)
+        : "")
   ).trim()
 
   const rawDifficulty = String(raw.difficulty ?? defaults.difficulty ?? "medium").toLowerCase().trim()
   const difficulty: CanonicalDifficulty =
     rawDifficulty === "easy" ? "easy" : rawDifficulty === "hard" ? "hard" : "medium"
 
-  const rawImg = String(raw.questionImage ?? raw.diagramSvg ?? "").trim()
+  const rawOptBoxesRaw = Array.isArray(raw.optionDiagramBoxes) ? raw.optionDiagramBoxes : null
+  const validOptionDiagramBoxes =
+    rawOptBoxesRaw && rawOptBoxesRaw.length > 0
+      ? rawOptBoxesRaw.slice(0, 4).map((box: unknown) => {
+          if (!Array.isArray(box) || box.length !== 4) return null
+          const nums = box.map(Number)
+          if (nums.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000) && nums[2] - nums[0] >= 20 && nums[3] - nums[1] >= 20) {
+            return nums as [number, number, number, number]
+          }
+          return null
+        })
+      : undefined
+  const hasOptionDiagramBoxes = Boolean(validOptionDiagramBoxes?.some(Boolean))
+  const rawOptPageIdx = Number(raw.optionDiagramPageIndex ?? raw.diagramPageIndex)
+  const optionDiagramPageIndex =
+    hasOptionDiagramBoxes && Number.isFinite(rawOptPageIdx) && rawOptPageIdx >= 0
+      ? Math.round(rawOptPageIdx)
+      : undefined
+
+  const rawOptImages = Array.isArray(raw.optionImages)
+    ? raw.optionImages.map((u) => (typeof u === "string" ? u.trim() : ""))
+    : []
+  const hasRawOptImages = rawOptImages.some(Boolean)
+
   const rawFormatStr = String(raw.questionFormat ?? raw.type ?? "").trim().toLowerCase()
   const isNumericalHint =
     rawFormatStr.includes("numerical") || rawFormatStr.includes("integer") || rawFormatStr.includes("numeric")
-  const rawFormatHint = isNumericalHint ? "fib" : String(raw.questionFormat ?? raw.type ?? (rawImg ? "diagram" : "mcq_single"))
+  const rawFormatHint = isNumericalHint
+    ? "fib"
+    : String(raw.questionFormat ?? raw.type ?? (rawImg || hasOptionDiagramBoxes || hasRawOptImages ? "diagram" : "mcq_single"))
   let questionFormat = normalizeFormatInput(rawFormatHint)
-  if (rawImg && rawFormatHint === "mcq_single") {
+  if ((rawImg || hasOptionDiagramBoxes || hasRawOptImages) && rawFormatHint === "mcq_single") {
     questionFormat = "diagram"
   }
 
   let options: string[] = Array.isArray(raw.options)
-    ? raw.options.map((o) => String(o ?? "").trim()).filter(Boolean)
+    ? raw.options
+        .map((o, idx) =>
+          sanitizeExtractedOptionText(
+            String(o ?? ""),
+            idx,
+            Boolean(validOptionDiagramBoxes?.[idx] || rawOptImages[idx])
+          )
+        )
+        .filter(Boolean)
     : []
   if (options.length === 0) {
     const optCandidates = [raw.optionA, raw.optionB, raw.optionC, raw.optionD]
-      .map((o) => String(o ?? "").trim())
+      .map((o, idx) =>
+        sanitizeExtractedOptionText(
+          String(o ?? ""),
+          idx,
+          Boolean(validOptionDiagramBoxes?.[idx] || rawOptImages[idx])
+        )
+      )
       .filter(Boolean)
     if (optCandidates.length > 0) options = optCandidates
+  }
+  if (hasOptionDiagramBoxes || hasRawOptImages) {
+    const expectedLen = Math.max(
+      4,
+      validOptionDiagramBoxes?.length || 0,
+      rawOptImages.length,
+      options.length
+    )
+    const padded = options.map((o, idx) =>
+      sanitizeExtractedOptionText(o, idx, true)
+    )
+    while (padded.length < Math.min(4, expectedLen)) {
+      padded.push(`Option ${["A", "B", "C", "D"][padded.length] || padded.length + 1}`)
+    }
+    options = padded
   }
 
   if (options.length === 0 && questionFormat === "mcq_single" && (isNumericalHint || /____|nearest integer/i.test(questionText))) {
@@ -556,12 +657,25 @@ export function normalizeImportedBankItem(
   }
 
   let correctAnswer: string | string[] = ""
-  const keyedAnswer = questionNumber && answerKeyMap ? answerKeyMap[String(questionNumber)] : undefined
-  const skipOptionLetterLookup = Boolean(raw.answerResolvedToOptionText)
-  if (Array.isArray(raw.correctAnswer) && raw.correctAnswer.length > 0) {
+  const keyedAnswer = questionNumber && answerKeyMap ? String(answerKeyMap[String(questionNumber)] || "").trim() : ""
+  const skipOptionLetterLookup = !keyedAnswer && Boolean(raw.answerResolvedToOptionText)
+  if (keyedAnswer) {
+    const optIdx = options.length > 0 ? mapOptionLetterToIndex(keyedAnswer) : -1
+    if (optIdx >= 0 && options[optIdx]) {
+      correctAnswer = options[optIdx]
+    } else if (questionFormat === "true_false") {
+      correctAnswer = keyedAnswer.toLowerCase().includes("false")
+        ? "False"
+        : keyedAnswer.toLowerCase().includes("true")
+          ? "True"
+          : ""
+    } else {
+      correctAnswer = keyedAnswer
+    }
+  } else if (Array.isArray(raw.correctAnswer) && raw.correctAnswer.length > 0) {
     correctAnswer = raw.correctAnswer.map((a) => String(a ?? "").trim()).filter(Boolean)
   } else {
-    const ansStr = String(keyedAnswer || raw.correctAnswer || raw.answer || "").trim()
+    const ansStr = String(raw.correctAnswer || raw.answer || "").trim()
     const optIdx = !skipOptionLetterLookup && options.length > 0 ? mapOptionLetterToIndex(ansStr) : -1
     if (optIdx >= 0 && options[optIdx]) {
       correctAnswer = options[optIdx]
@@ -578,7 +692,7 @@ export function normalizeImportedBankItem(
 
   const marks = Math.max(1, Number(raw.marks) || 4)
   const negativeMark = questionFormat === "descriptive" ? 0 : Math.max(0, Number(raw.negativeMark ?? 1) || 0)
-  const explanation = String(raw.explanation ?? raw.solution ?? "").trim()
+  const explanation = stripMarkdownBoldStars(String(raw.explanation ?? raw.solution ?? "").trim())
   const dbType = formatToDbType(questionFormat)
 
   const resolvedText =
@@ -597,16 +711,6 @@ export function normalizeImportedBankItem(
             caseInsensitive: true,
           },
         ]
-      : undefined
-
-  const rawDiagramBox = Array.isArray(raw.diagramBox) ? raw.diagramBox.map(Number) : null
-  const validDiagramBox =
-    rawDiagramBox &&
-    rawDiagramBox.length === 4 &&
-    rawDiagramBox.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000) &&
-    rawDiagramBox[2] - rawDiagramBox[0] >= 25 &&
-    rawDiagramBox[3] - rawDiagramBox[1] >= 25
-      ? (rawDiagramBox as [number, number, number, number])
       : undefined
 
   const rawDiagPageIdx = Number(raw.diagramPageIndex)
@@ -661,6 +765,7 @@ export function normalizeImportedBankItem(
     ...(validDiagramBox ? { diagramBox: validDiagramBox, diagramPageIndex } : {}),
     options,
     ...(hasOptionImages ? { optionImages } : {}),
+    ...(hasOptionDiagramBoxes ? { optionDiagramBoxes: validOptionDiagramBoxes, optionDiagramPageIndex } : {}),
     correctAnswer: answerMissing ? (options[0] || "Pending Review") : correctAnswer,
     ...(fibBlanks ? { blanks: fibBlanks, caseInsensitive: true } : {}),
     explanation: explanation || (isPYQ && validYear ? `Standard ${pyqReference} solution.` : "Concept verified solution."),
@@ -864,12 +969,20 @@ export async function parsePageImagesWithAI(params: {
     "RULES:",
     "1. Read ALL text, fractions, powers, roots, subscripts, superscripts, vectors, matrices (\\begin{bmatrix}...\\end{bmatrix}), integrals, chemical equations (\\ce{...}), and tables directly from the attached PAGE IMAGES into clean KaTeX LaTeX ($...$ / $$...$$). Never leave blank equations like 'Let and . If'.",
     "2. Format tables (e.g. Match List-I with List-II) cleanly as Markdown tables inside questionText.",
-    "3. Completely ignore watermarks (e.g. 'ExamGOAL'), QR codes ('Open solution'), and bottom promotional banners.",
+    "3. Do NOT wrap headings or text in Markdown **bold** asterisks (write plain text labels like 'Statement I :' directly). Completely ignore watermarks (e.g. 'ExamGOAL'), QR codes ('Open solution'), and bottom promotional banners.",
     "4. Output ONLY complete questions whose stem AND all options (or Numerical statement) appear clearly in the attached page images. Skip truncated partials cut off at top/bottom unless complete across adjacent attached pages.",
     "5. For Numerical / Integer questions without (A)-(D) options, set \"questionFormat\": \"fib\" and \"options\": [].",
-    "6. When a question contains an essential visual diagram, organic reaction scheme, chemical structure, circuit diagram, ray diagram, graph, or diagram options (A)-(D), set \"questionFormat\": \"diagram\", \"diagramPageIndex\" (0-based integer index of the page image), AND \"diagramBox\": [ymin, xmin, ymax, xmax] (integers 0-1000 bounding ONLY the diagram/reaction area — exclude question title & right-side QR code).",
-    `7. Match exact "subject" (${allowedSubjects.join(" | ")}) and "chapter" from:\n${chapterCatalog}`,
-    params.defaults.pyqYear ? `Default PYQ Year if not printed on page: ${params.defaults.pyqYear}` : "",
+    "6. When a question stem contains an essential visual diagram, organic reaction scheme, chemical structure, circuit diagram, ray diagram, or graph, set \"questionFormat\": \"diagram\", \"diagramPageIndex\" (0-based page image index), AND \"diagramBox\": [ymin, xmin, ymax, xmax] (integers 0-1000 tightly bounding ONLY the graphic/diagram itself — start ymin BELOW any question text line above it and end ymax ABOVE option labels (A)-(D), excluding question text, option markers, and right-side QR codes). IMPORTANT: When \"diagramBox\" is set for a structure/reaction/diagram, write ONLY the plain prose sentence(s) in \"questionText\" (e.g. \"Consider the following reaction.\\nThe major product (P) formed is :\"). NEVER attempt to redraw the chemical ring/reaction inside \"questionText\" using \\begin{matrix}, \\Vert, \\xrightarrow, or \\ce{...} ASCII art.",
+    "7. When the options (A), (B), (C), (D) themselves are diagrams, chemical structures, or waveforms instead of text, ALSO set \"questionFormat\": \"diagram\", \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"], \"optionDiagramPageIndex\" (0-based page image index), AND \"optionDiagramBoxes\": [[yminA, xminA, ymaxA, xmaxA], [yminB, xminB, ymaxB, xmaxB], [yminC, xminC, ymaxC, xmaxC], [yminD, xminD, ymaxD, xmaxD]] (tightly bounding ONLY each option graphic itself, excluding the leading (A)/(B)/(C)/(D) text label on the left). NEVER output \\begin{minipage}, \\includegraphics, or diagram_placeholder inside \"options\".",
+    "8. Leave \"correctAnswer\": \"\" unless the verified answer is explicitly printed on the question page itself (our Answer Key merger fills answers from the Answer Key page automatically — never guess).",
+    !isFullSetAuto && params.defaults.lockChapter && params.defaults.chapter
+      ? `9. Target Chapter is LOCKED to "${params.defaults.chapter}" (${allowedSubjects[0]}): set "subject": "${allowedSubjects[0]}" and "chapter": "${params.defaults.chapter}" for every extracted question.`
+      : `9. Match exact "subject" (${allowedSubjects.join(" | ")}) and "chapter" from:\n${chapterCatalog}`,
+    params.defaults.isPYQ === false
+      ? "Category: Chapter Practice (NOT PYQ). Set \"isPYQ\": false and \"pyqYear\": null."
+      : params.defaults.pyqYear
+        ? `Default PYQ Year if not printed on page: ${params.defaults.pyqYear}`
+        : "",
     `Return ONLY a valid JSON array of objects:
 {
   "questionNumber": 1,
@@ -880,10 +993,12 @@ export async function parsePageImagesWithAI(params: {
   "correctAnswer": "",
   "diagramPageIndex": 0,
   "diagramBox": [220, 45, 510, 740],
-  "chapter": "Official chapter name",
-  "classLevel": "11 or 12",
+  "optionDiagramPageIndex": 0,
+  "optionDiagramBoxes": null,
+  "chapter": "${!isFullSetAuto && params.defaults.lockChapter && params.defaults.chapter ? params.defaults.chapter : "Official chapter name"}",
+  "classLevel": "${!isFullSetAuto && params.defaults.classLevel ? params.defaults.classLevel : "11 or 12"}",
   "difficulty": "easy | medium | hard",
-  "pyqYear": ${params.defaults.pyqYear || 2026},
+  "pyqYear": ${params.defaults.isPYQ === false ? "null" : params.defaults.pyqYear || 2026},
   "isPYQ": ${params.defaults.isPYQ !== false}
 }`,
     textHint ? `\nReference OCR text (may miss equations; ALWAYS trust visual image over text):\n${textHint}` : "",
@@ -972,7 +1087,11 @@ export async function parseQuestionsWithAI(params: {
     isFullSetAuto
       ? `IMPORTANT: Classify EACH question's exact "subject" (${allowedSubjects.join(" | ")}) accurately based on its section header or scientific content, and match "chapter" strictly from that subject's chapter list below:\n${chapterCatalog}`
       : `Official chapters list for ${allowedSubjects[0]}: ${chapterCatalog}`,
-    !isFullSetAuto && params.defaults.chapter ? `Default chapter if unspecified: "${params.defaults.chapter}"` : "",
+    !isFullSetAuto && params.defaults.chapter
+      ? params.defaults.lockChapter
+        ? `Target Chapter is LOCKED: assign EVERY extracted question to "chapter": "${params.defaults.chapter}" (${allowedSubjects[0]}).`
+        : `Default chapter if unspecified: "${params.defaults.chapter}"`
+      : "",
     params.defaults.pyqYear ? `Default PYQ year if unspecified: ${params.defaults.pyqYear}` : "",
     `Return ONLY a JSON array where each object has:
 {

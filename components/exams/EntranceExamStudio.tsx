@@ -588,7 +588,6 @@ export function EntranceExamStudio({
   const [selectedBankShiftYear, setSelectedBankShiftYear] = useState<string>("")
   const [selectedBankShiftId, setSelectedBankShiftId] = useState<string>("")
   const [loadedShiftId, setLoadedShiftId] = useState<string>("")
-  const [autoSyncHuggingFace, setAutoSyncHuggingFace] = useState<boolean>(true)
   const [bankAvailability, setBankAvailability] = useState<{
     totalAvailable: number
     bySubject: Record<string, number>
@@ -598,14 +597,12 @@ export function EntranceExamStudio({
       id: string
       year: number
       label: string
-      source: "bank" | "huggingface" | "both"
+      source: "bank"
       cachedCount: number
       approxQuestions: number
       subjects: string[]
-      hfEntryId?: string
     }>
     examShiftCounts: Record<string, number>
-    hfSupportedForChapters: boolean
     practiceAvailable: number
     loading: boolean
   }>({
@@ -615,7 +612,6 @@ export function EntranceExamStudio({
     yearDetails: [],
     shiftOptions: [],
     examShiftCounts: {},
-    hfSupportedForChapters: false,
     practiceAvailable: 0,
     loading: false,
   })
@@ -2681,7 +2677,6 @@ export function EntranceExamStudio({
             yearDetails: Array.isArray(data.yearDetails) ? data.yearDetails : [],
             shiftOptions: nextShiftOptions,
             examShiftCounts: data.examShiftCounts || {},
-            hfSupportedForChapters: Boolean(data.hfSupportedForChapters),
             practiceAvailable: Number(data.practiceAvailable || 0),
             loading: false,
           })
@@ -2767,7 +2762,6 @@ export function EntranceExamStudio({
           exam: selectedExam,
           year: targetShift.year,
           shiftLabel: targetShift.label,
-          hfEntryId: targetShift.hfEntryId,
           subjects: fullPaperSubjects,
           marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
           negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
@@ -2828,9 +2822,7 @@ export function EntranceExamStudio({
       setDuration(dur)
 
       toast.success(
-        `Loaded exact paper: ${loaded.length} real questions from "${targetShift.label}" (${
-          data.source === "huggingface_live" ? "Hugging Face Live — Zero AI" : "Question Bank — Zero AI"
-        })!`
+        `Loaded exact paper: ${loaded.length} real questions from "${targetShift.label}" (Question Bank — Zero AI)!`
       )
       setTimeout(() => {
         document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -2849,7 +2841,7 @@ export function EntranceExamStudio({
     }
   }
 
-  // Clean 3-step Chapter-Wise Question Bank + Hugging Face Loader (Zero AI, Pure Text)
+  // Clean 3-step Chapter-Wise Question Bank Loader (Zero AI)
   const handleLoadChapterWiseQuestions = async () => {
     if (selectedSubjects.length === 0) {
       toast.error("Select at least one subject first.")
@@ -2915,7 +2907,6 @@ export function EntranceExamStudio({
           difficulty,
           pyqYears: [],
           bankFilterMode,
-          autoSyncHuggingFace,
           slots,
           isEditSession: Boolean(editingExamId),
           ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
@@ -2929,7 +2920,7 @@ export function EntranceExamStudio({
       const loaded: GeneratedCompetitiveQuestion[] = Array.isArray(data.questions) ? data.questions : []
       if (loaded.length === 0) {
         throw new Error(
-          "No matching pure-text questions found in Bank or Hugging Face for those chapters. Try adding a few more chapters or toggling 'All (Bank + Hugging Face)'."
+          "No matching questions found in the Question Bank for those chapters yet. Try selecting additional chapters or ask Super Admin to upload questions for this subject."
         )
       }
 
@@ -2965,12 +2956,7 @@ export function EntranceExamStudio({
       })
       setSectionDurations(nextSecDurs)
 
-      const hfCount = Number(data.hfSyncedCount || 0)
-      toast.success(
-        hfCount > 0
-          ? `Fetched & loaded ${loaded.length} pure-text chapter questions (${hfCount} newly synced from Hugging Face — Zero AI)!`
-          : `Loaded ${loaded.length} pure-text chapter questions (Zero AI)!`
-      )
+      toast.success(`Loaded ${loaded.length} verified chapter questions from Question Bank (Zero AI)!`)
       if (Array.isArray(data.shortfalls) && data.shortfalls.length > 0) {
         const missingMsg = data.shortfalls
           .map((sf: any) => `${sf.subject}: got ${sf.fulfilled}/${sf.requested}`)
@@ -3227,7 +3213,6 @@ export function EntranceExamStudio({
             difficulty,
             pyqYears: focusPYQ ? selectedPyqYears : [],
             bankFilterMode,
-            autoSyncHuggingFace,
             slots: Array.from(slotMap.values()),
             isEditSession: Boolean(editingExamId),
             ...(editingExamId ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined } : {}),
@@ -3262,7 +3247,7 @@ export function EntranceExamStudio({
 
         if (allGenerated.length === 0) {
           throw new Error(
-            "No matching questions found in the Question Bank or Hugging Face for your selected chapters/years. Try selecting another year/chapter or switching to Auto Generate Test."
+            "No matching questions found in the Question Bank for your selected chapters/years. Try selecting another year/chapter or switching to Auto Generate Test."
           )
         }
 
@@ -4735,7 +4720,7 @@ export function EntranceExamStudio({
                             : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
                         }`}
                       >
-                        2. Chapter-Wise Questions (Bank + Hugging Face)
+                        2. Chapter-Wise Questions (Question Bank)
                       </button>
                     </div>
 
@@ -4878,10 +4863,7 @@ export function EntranceExamStudio({
                                       isLoadedHere ? "text-slate-200" : "text-slate-500"
                                     }`}
                                   >
-                                    {sh.source === "huggingface"
-                                      ? "Exact Official Paper · Text + Clean Figures (No Watermark)"
-                                      : "Official Paper Cached in Bank"}{" "}
-                                    · {sh.subjects.join(", ")}
+                                    Uploaded Official Paper · {sh.subjects.join(", ")}
                                   </p>
                                 </button>
                               )
@@ -4892,22 +4874,19 @@ export function EntranceExamStudio({
                         <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center gap-2.5 text-xs font-medium text-slate-600">
                           <Loader2 className="w-4 h-4 animate-spin text-[#26354B]" />
                           <span>
-                            Checking available papers for{" "}
+                            Checking uploaded papers for{" "}
                             {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}...
                           </span>
                         </div>
                       ) : (
                         <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 space-y-2.5">
                           <p className="text-[11px] text-amber-900 leading-relaxed">
-                            No verified watermark-free full paper is available yet in open Hugging Face archives for{" "}
+                            No PYQ paper has been uploaded yet by Super Admin for{" "}
                             <strong>
                               {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam}{" "}
                               {selectedBankShiftYear}
                             </strong>
-                            . Live full official papers (Zero Watermark, Zero AI) currently cover{" "}
-                            <strong>NEET (UG) 2025–2026 (180 Q each)</strong>,{" "}
-                            <strong>JEE (Main) 2015–2026</strong>, and{" "}
-                            <strong>JEE Advanced 2015–2026</strong>.
+                            . Once Super Admin uploads a paper PDF for this exam &amp; year, it will appear right here automatically.
                           </p>
                           <div className="flex flex-wrap gap-2">
                             <button
@@ -4933,18 +4912,18 @@ export function EntranceExamStudio({
                         <div className="rounded-xl border border-emerald-300 bg-white p-4 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
                           <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
                           <span>
-                            Fetching {activeShiftOption?.label || "Question Paper"} directly from Question Bank / Hugging Face (Zero AI)...
+                            Loading {activeShiftOption?.label || "Question Paper"} directly from Question Bank (Zero AI)...
                           </span>
                         </div>
                       )}
 
                       {/* 4. Loaded Question Paper Appears Directly In Front of User */}
                       {renderInlineLoadedPaperPreview(
-                        "Real PYQ paper loaded directly (Zero AI, Pure Text). Review questions below, then click Use This Paper & Continue."
+                        "Real PYQ paper loaded directly from Question Bank (Zero AI). Review questions below, then click Use This Paper & Continue."
                       )}
                     </div>
                   ) : (
-                    /* Sub-Mode 2: Simple 3-Step Chapter-Wise Questions (From Hugging Face + Bank, Zero AI) */
+                    /* Sub-Mode 2: Simple 3-Step Chapter-Wise Questions (From Super Admin Question Bank, Zero AI) */
                     <div className="space-y-4">
                       {/* STEP 1: Select Chapters for Each Subject */}
                       <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
@@ -5317,7 +5296,7 @@ export function EntranceExamStudio({
                           <div className="flex flex-wrap items-center gap-1.5">
                             {(
                               [
-                                { id: "all", label: "All (Hugging Face + Bank)" },
+                                { id: "all", label: "All (PYQ + Practice)" },
                                 { id: "pyq_only", label: "PYQs Only" },
                                 { id: "practice_only", label: "Practice Only" },
                               ] as const
@@ -5378,7 +5357,7 @@ export function EntranceExamStudio({
                         </div>
                       </div>
 
-                      {/* STEP 3: Fetch & Load Pure-Text Questions from Hugging Face */}
+                      {/* STEP 3: Load Questions from Super Admin Question Bank */}
                       <div className="rounded-xl border border-emerald-200/90 bg-white p-4 space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-start gap-2.5 min-w-0">
@@ -5387,7 +5366,7 @@ export function EntranceExamStudio({
                             </span>
                             <div className="min-w-0">
                               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                                Fetch Questions Live from Hugging Face (Zero AI · Pure Text)
+                                Load Chapter Questions from Question Bank (Zero AI)
                               </h4>
                               <p className="text-[11px] text-slate-600 mt-0.5 truncate">
                                 {selectedSubjects
@@ -5398,15 +5377,6 @@ export function EntranceExamStudio({
                                   })
                                   .join(" • ") || "Enter question counts above"}
                               </p>
-                              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none mt-1.5">
-                                <input
-                                  type="checkbox"
-                                  checked={autoSyncHuggingFace}
-                                  onChange={(e) => setAutoSyncHuggingFace(e.target.checked)}
-                                  className="w-3.5 h-3.5 rounded text-[#26354B] cursor-pointer"
-                                />
-                                <span>Auto-fetch selected chapters from Hugging Face</span>
-                              </label>
                             </div>
                           </div>
 
@@ -5419,7 +5389,7 @@ export function EntranceExamStudio({
                             {isGenerating ? (
                               <>
                                 <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
-                                <span>Fetching from Hugging Face...</span>
+                                <span>Loading from Bank...</span>
                               </>
                             ) : (
                               <>
@@ -5438,14 +5408,14 @@ export function EntranceExamStudio({
                           <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
                             <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
                             <span>
-                              Pulling pure Text + LaTeX questions for your selected chapters directly from Question Bank &amp; Hugging Face (Zero AI)...
+                              Loading questions for your selected chapters directly from Super Admin Question Bank (Zero AI)...
                             </span>
                           </div>
                         )}
                       </div>
 
                       {renderInlineLoadedPaperPreview(
-                        "Pure Text + LaTeX chapter questions loaded directly from Hugging Face & Bank (Zero AI, No Watermarks)."
+                        "Verified chapter questions loaded directly from Super Admin Question Bank (Zero AI)."
                       )}
                     </div>
                   )}

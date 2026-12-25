@@ -38,6 +38,7 @@ export async function POST(req: Request) {
     let classLevelRaw = ""
     let chapterRaw = ""
     let pyqYearRaw: number | null = null
+    let pyqReferenceRaw = ""
     let isPYQ = true
     let difficultyRaw: "easy" | "medium" | "hard" = "medium"
 
@@ -58,6 +59,7 @@ export async function POST(req: Request) {
       chapterRaw = String(formData.get("chapter") || "")
       const yrNum = Number(formData.get("pyqYear") || 0)
       pyqYearRaw = yrNum >= 1999 && yrNum <= 2026 ? Math.round(yrNum) : null
+      pyqReferenceRaw = String(formData.get("pyqReference") || "").trim()
       isPYQ = formData.get("isPYQ") !== "false"
       const diffStr = String(formData.get("difficulty") || "medium")
       difficultyRaw = diffStr === "easy" || diffStr === "hard" ? diffStr : "medium"
@@ -81,11 +83,13 @@ export async function POST(req: Request) {
               ? String(body.classLevel)
               : undefined,
           chapter: !isBatchFullSet && body?.chapter ? String(body.chapter).trim() : undefined,
+          lockChapter: Boolean(!isBatchFullSet && (body?.lockChapter || body?.chapter)),
           isPYQ: body?.isPYQ !== false,
           pyqYear:
             Number(body?.pyqYear) >= 1999 && Number(body?.pyqYear) <= 2026
               ? Math.round(Number(body.pyqYear))
               : null,
+          pyqReference: body?.pyqReference ? String(body.pyqReference).trim() : undefined,
           difficulty: body?.difficulty === "easy" || body?.difficulty === "hard" ? body.difficulty : "medium",
           sourceFile: body?.sourceFile ? String(body.sourceFile) : "PDF Visual Extract",
         }
@@ -124,6 +128,7 @@ export async function POST(req: Request) {
       chapterRaw = String(body?.chapter || "")
       const yrNum = Number(body?.pyqYear || 0)
       pyqYearRaw = yrNum >= 1999 && yrNum <= 2026 ? Math.round(yrNum) : null
+      pyqReferenceRaw = String(body?.pyqReference || "").trim()
       isPYQ = body?.isPYQ !== false
       difficultyRaw = body?.difficulty === "easy" || body?.difficulty === "hard" ? body.difficulty : "medium"
     }
@@ -138,8 +143,10 @@ export async function POST(req: Request) {
       subject: isFullSet ? "AUTO" : normalizeBankSubject(subjectRaw),
       classLevel: isFullSet ? undefined : classLevelRaw === "11" || classLevelRaw === "12" ? classLevelRaw : undefined,
       chapter: isFullSet ? undefined : chapterRaw.trim() || undefined,
+      lockChapter: !isFullSet && Boolean(chapterRaw.trim()),
       isPYQ,
       pyqYear: pyqYearRaw,
+      ...(pyqReferenceRaw ? { pyqReference: pyqReferenceRaw } : {}),
       difficulty: difficultyRaw,
       sourceFile: file?.name || "Pasted Text",
     }
