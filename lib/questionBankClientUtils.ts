@@ -205,9 +205,9 @@ export function sanitizeExtractedQuestionText(text: string, hasDiagramFigure: bo
     // Remove $$...$$ or bare \begin{matrix|array}...\end{matrix|array} blocks used as ASCII art for figures/reactions
     const stripFakeMatrix = (src: string): string =>
       src.replace(
-        /(?:\$\$\s*)?\\begin\{(matrix|array)\}[\s\S]*?\\end\{\1\}(?:\s*(?:\\xrightarrow|\\xleftarrow|\\rightleftharpoons)[^\n$]*)?(?:\s*(?:\\text|\\ce)\{[^}]*\})*(?:\s*\$\$)?/gi,
+        /(?:\$\$[ \t]*)?\\begin\{(matrix|array)\}[\s\S]*?\\end\{\1\}(?:[ \t]*(?:\\xrightarrow|\\xleftarrow|\\rightleftharpoons)[^\n$]*)?(?:[ \t]*(?:\\text|\\ce)\{[^}\n$]*\})*(?:[ \t]*\$\$)?/gi,
         (match) => {
-          const looksLikeDrawing = /\\ce\{|\\Vert|\\vert|\\xrightarrow|\\xleftarrow|\\rightleftharpoons|\\quad\s*\\quad|\\\\/.test(
+          const looksLikeDrawing = /\\ce\{|\\Vert|\\vert|\\xrightarrow|\\xleftarrow|\\rightleftharpoons|\\quad[ \t]*\\quad|\\\\/.test(
             match
           )
           return looksLikeDrawing ? "" : match
@@ -215,18 +215,18 @@ export function sanitizeExtractedQuestionText(text: string, hasDiagramFigure: bo
       )
 
     cleaned = stripFakeMatrix(cleaned)
-    // Remove standalone single-line reaction-arrow equations when paired with a diagram reaction image
+    // Remove standalone single-line reaction-arrow equations when paired with a diagram reaction image.
+    // Uses a flat character-class test (zero alternation overlap) to prevent exponential backtracking (ReDoS).
     cleaned = cleaned
       .split("\n")
       .filter((line) => {
         const trimmedLine = line.trim()
         if (!trimmedLine) return true
-        const hasReactionArrow = /\\xrightarrow|\\xleftarrow|\\rightleftharpoons/.test(trimmedLine)
+        const unwrapped = trimmedLine.replace(/^\$\$?/, "").replace(/\$\$?$/, "")
+        const hasReactionArrow = /\\xrightarrow|\\xleftarrow|\\rightleftharpoons/.test(unwrapped)
         const onlyReactionLine =
           hasReactionArrow &&
-          /^(?:\$\$?)?(?:\\ce\{|\\text\{|\\xrightarrow|\\Vert|\\quad|\s|\(|\)|[A-Z0-9_^{}[\]\\\/+\-.,])+(?:\$\$?)?$/i.test(
-            trimmedLine
-          )
+          /^[A-Za-z0-9_^{}[\]\\/+\-.,()\s]+$/.test(unwrapped)
         return !onlyReactionLine
       })
       .join("\n")
@@ -581,75 +581,257 @@ export interface MergeableBankQuestion {
   stemHash?: string
 }
 
+function normalizeForSimilarity(text: string): string {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/\\(?:text|mathrm|ce|frac|dfrac|tfrac|sqrt|left|right|quad|qquad|begin|end)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function tokenJaccardSimilarity(a: string, b: string): number {
+  const toksA = new Set(a.split(" ").filter((t) => t.length >= 2 || /\d/.test(t)))
+  const toksB = new Set(b.split(" ").filter((t) => t.length >= 2 || /\d/.test(t)))
+  if (toksA.size === 0 || toksB.size === 0) return 0
+  let inter = 0
+  for (const t of toksA) {
+    if (toksB.has(t)) inter += 1
+  }
+  const union = toksA.size + toksB.size - inter
+  return union > 0 ? inter / union : 0
+}
+
+function isGenericDiagramStem(compact: string): boolean {
+  return (
+    compact.length < 36 ||
+    compact.startsWith("refertothediagrambelow") ||
+    compact.startsWith("considerthereaction") ||
+    compact.startsWith("considerthefollowingreaction") ||
+    compact.startsWith("themajorproduct") ||
+    compact.startsWith("identifytheproduct")
+  )
+}
+
+function areOptionsPlaceholderOnly(opts: string[]): boolean {
+  return opts.length === 0 || opts.every((o) => /^option\s+[a-d]$/i.test(String(o || "").trim()))
+}
+
+export function areLikelySameQuestion(a: MergeableBankQuestion, b: MergeableBankQuestion): boolean {
+  const compactA = normalizeBankStemHash(a.questionText)
+  const compactB = normalizeBankStemHash(b.questionText)
+  if (!compactA || !compactB) return false
+
+  const sameNum =
+    typeof a.questionNumber === "number" &&
+    typeof b.questionNumber === "number" &&
+    a.questionNumber === b.questionNumber
+  const diffNum =
+    typeof a.questionNumber === "number" &&
+    typeof b.questionNumber === "number" &&
+    a.questionNumber !== b.questionNumber
+  const sameSubject = normalizeBankSubject(a.subject) === normalizeBankSubject(b.subject)
+
+  const normA = normalizeForSimilarity(a.questionText)
+  const normB = normalizeForSimilarity(b.questionText)
+  const exactStem = compactA === compactB
+  const sim = exactStem ? 1 : tokenJaccardSimilarity(normA, normB)
+
+  const optsA = (a.options || []).map((o) => normalizeForSimilarity(o)).filter(Boolean)
+  const optsB = (b.options || []).map((o) => normalizeForSimilarity(o)).filter(Boolean)
+  const hasRealOptions =
+    optsA.length >= 3 &&
+    optsB.length >= 3 &&
+    !areOptionsPlaceholderOnly(a.options || []) &&
+    !areOptionsPlaceholderOnly(b.options || [])
+  const optSim = hasRealOptions ? tokenJaccardSimilarity(optsA.join(" "), optsB.join(" ")) : 0
+
+  if (isGenericDiagramStem(compactA) || isGenericDiagramStem(compactB)) {
+    if (diffNum) return false
+    if (a.questionImage && b.questionImage && a.questionImage === b.questionImage) return true
+    if (sameNum && sameSubject && sim >= 0.7) {
+      if (areOptionsPlaceholderOnly(a.options) && areOptionsPlaceholderOnly(b.options)) return true
+      const rawOptSim = tokenJaccardSimilarity(
+        normalizeForSimilarity((a.options || []).join(" ")),
+        normalizeForSimilarity((b.options || []).join(" "))
+      )
+      return rawOptSim >= 0.55 || (a.options?.length || 0) < 4 || (b.options?.length || 0) < 4
+    }
+    return false
+  }
+
+  if (exactStem) return true
+  if (sameNum && sim >= 0.65) return true
+  // Overlap Math/LaTeX stems can vary slightly in phrasing while all MCQ options stay identical
+  if (!diffNum && sameSubject && hasRealOptions && optSim >= 0.75 && sim >= 0.35) return true
+  if (!diffNum && sim >= 0.82) return true
+
+  // Prefix containment catches partial split-page fragments matched against their complete overlap copy
+  if (sameNum && Math.min(compactA.length, compactB.length) >= 28) {
+    const shorter = compactA.length <= compactB.length ? compactA : compactB
+    const longer = compactA.length <= compactB.length ? compactB : compactA
+    if (longer.startsWith(shorter.slice(0, Math.min(60, shorter.length)))) {
+      return true
+    }
+  }
+
+  return false
+}
+
 export function mergeExtractedBankQuestions<T extends MergeableBankQuestion>(
   items: T[],
   answerKeyMap?: Record<string, string>,
   subjectByQuestion?: Record<string, string>
 ): T[] {
-  const byNumber = new Map<number, T>()
+  const bucketsByNumber = new Map<number, T[]>()
   const unnumbered: T[] = []
-  const seenHashes = new Set<string>()
 
   const scoreCompleteness = (q: T) =>
     (q.questionFormat === "fib" ? 40 : (q.options?.length || 0) * 15) +
     Math.min(500, q.questionText.length) +
     (q.questionImage ? 50 : 0) +
-    ((q.optionImages?.filter(Boolean).length || 0) * 15) +
+    (q.optionImages?.filter(Boolean).length || 0) * 15 +
     (!q.answerNeedsReview ? 20 : 0)
 
-  for (const rawItem of items) {
-    let item = rawItem
-    const qKey = item.questionNumber ? String(item.questionNumber) : ""
+  const pickMerged = (existing: T, incoming: T): T => {
+    const best = scoreCompleteness(incoming) > scoreCompleteness(existing) ? incoming : existing
+    const other = best === incoming ? existing : incoming
+    return {
+      ...best,
+      ...(best.questionNumber === undefined && other.questionNumber !== undefined
+        ? { questionNumber: other.questionNumber }
+        : {}),
+      ...(!best.questionImage && other.questionImage ? { questionImage: other.questionImage } : {}),
+      ...((!best.optionImages || !best.optionImages.some(Boolean)) &&
+      other.optionImages &&
+      other.optionImages.some(Boolean)
+        ? { optionImages: other.optionImages }
+        : {}),
+    }
+  }
 
-    if (Array.isArray(item.optionImages) && item.optionImages.some(Boolean)) {
-      const cleanedOpts = (item.options || []).map((opt, idx) =>
-        sanitizeExtractedOptionText(opt, idx, Boolean(item.optionImages?.[idx]))
+  const sanitizeItem = (rawItem: T): T => {
+    if (Array.isArray(rawItem.optionImages) && rawItem.optionImages.some(Boolean)) {
+      const cleanedOpts = (rawItem.options || []).map((opt, idx) =>
+        sanitizeExtractedOptionText(opt, idx, Boolean(rawItem.optionImages?.[idx]))
       )
-      while (cleanedOpts.length < Math.min(4, item.optionImages.length)) {
+      while (cleanedOpts.length < Math.min(4, rawItem.optionImages.length)) {
         cleanedOpts.push(`Option ${["A", "B", "C", "D"][cleanedOpts.length] || cleanedOpts.length + 1}`)
       }
       const nextAns =
-        typeof item.correctAnswer === "string" && /\\begin\{minipage\}|\\includegraphics|diagram_placeholder/i.test(item.correctAnswer)
+        typeof rawItem.correctAnswer === "string" &&
+        /\\begin\{minipage\}|\\includegraphics|diagram_placeholder/i.test(rawItem.correctAnswer)
           ? cleanedOpts[0] || "Option A"
-          : item.correctAnswer
-      item = {
-        ...item,
+          : rawItem.correctAnswer
+      return {
+        ...rawItem,
         options: cleanedOpts,
         correctAnswer: nextAns,
-        questionText: sanitizeExtractedQuestionText(item.questionText, Boolean(item.questionImage)),
-      }
-    } else if (item.questionImage) {
-      item = {
-        ...item,
-        questionText: sanitizeExtractedQuestionText(item.questionText, true),
+        questionText: sanitizeExtractedQuestionText(rawItem.questionText, Boolean(rawItem.questionImage)),
       }
     }
+    if (rawItem.questionImage) {
+      return {
+        ...rawItem,
+        questionText: sanitizeExtractedQuestionText(rawItem.questionText, true),
+      }
+    }
+    return rawItem
+  }
 
-    if (qKey && subjectByQuestion?.[qKey]) {
+  const keyNums = answerKeyMap
+    ? Object.keys(answerKeyMap)
+        .map(Number)
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 300)
+    : []
+  const maxKeyNum = keyNums.length > 0 ? Math.max(...keyNums) : 0
+  // Contiguous Answer Key (e.g. 1..150, 1..180, 1..75) proves question numbers are unique per official paper
+  const isSequentialKeyedPaper =
+    keyNums.length >= 10 && maxKeyNum > 0 && keyNums.length / maxKeyNum >= 0.85
+
+  // Pass 1: group numbered items into buckets, merging overlap duplicates while keeping
+  // distinct questions that reuse the same questionNumber across subjects or chapters.
+  for (const rawItem of items) {
+    const item = sanitizeItem(rawItem)
+    if (item.questionNumber) {
+      const bucket = bucketsByNumber.get(item.questionNumber)
+      if (!bucket) {
+        bucketsByNumber.set(item.questionNumber, [item])
+      } else {
+        const isUniqueSlotInPaper =
+          isSequentialKeyedPaper && item.questionNumber >= 1 && item.questionNumber <= maxKeyNum
+        const matchIdx = bucket.findIndex(
+          (existing) =>
+            areLikelySameQuestion(existing, item) ||
+            (isUniqueSlotInPaper &&
+              (normalizeBankSubject(existing.subject) === normalizeBankSubject(item.subject) ||
+                Boolean(subjectByQuestion?.[String(item.questionNumber)])))
+        )
+        if (matchIdx >= 0) {
+          bucket[matchIdx] = pickMerged(bucket[matchIdx], item)
+        } else {
+          bucket.push(item)
+        }
+      }
+    } else {
+      unnumbered.push(item)
+    }
+  }
+
+  // Pass 2: deduplicate unnumbered overlap copies against numbered items and each other.
+  const dedupedUnnumbered: T[] = []
+  for (const item of unnumbered) {
+    let matched = false
+    for (const bucket of bucketsByNumber.values()) {
+      const matchIdx = bucket.findIndex((existing) => areLikelySameQuestion(existing, item))
+      if (matchIdx >= 0) {
+        bucket[matchIdx] = pickMerged(bucket[matchIdx], item)
+        matched = true
+        break
+      }
+    }
+    if (matched) continue
+
+    const unIdx = dedupedUnnumbered.findIndex((existing) => areLikelySameQuestion(existing, item))
+    if (unIdx >= 0) {
+      dedupedUnnumbered[unIdx] = pickMerged(dedupedUnnumbered[unIdx], item)
+    } else {
+      dedupedUnnumbered.push(item)
+    }
+  }
+
+  // Pass 3: apply sequential Answer Key & subject overrides only when questionNumber is unique
+  // (avoids corrupting Physics Q1 with Maths Q1's key in multi-subject/chapter-restarted PDFs).
+  const applyKeyOverrides = (q: T, hasCollision: boolean): T => {
+    const qKey = q.questionNumber ? String(q.questionNumber) : ""
+    if (!qKey || hasCollision) return q
+    let updated = q
+
+    if (subjectByQuestion?.[qKey]) {
       const targetSubject = normalizeBankSubject(subjectByQuestion[qKey])
-      if (item.subject !== targetSubject) {
+      if (updated.subject !== targetSubject) {
         const subChapters = CHAPTERS_DATABASE.filter((c) => c.subject === targetSubject)
         const matchingChap =
-          subChapters.find((c) => c.name.toLowerCase() === item.chapter.toLowerCase()) ||
-          subChapters.find((c) => c.grade === item.classLevel) ||
+          subChapters.find((c) => c.name.toLowerCase() === updated.chapter.toLowerCase()) ||
+          subChapters.find((c) => c.grade === updated.classLevel) ||
           subChapters[0]
-        item = {
-          ...item,
+        updated = {
+          ...updated,
           subject: targetSubject,
           ...(matchingChap ? { chapter: matchingChap.name } : {}),
         }
       }
     }
 
-    if (qKey && answerKeyMap?.[qKey]) {
+    if (answerKeyMap?.[qKey]) {
       const mapped = answerKeyMap[qKey]
-      const optIdx = item.options.length > 0 ? mapOptionLetterToIndex(mapped) : -1
-      const finalAns = optIdx >= 0 && item.options[optIdx] ? item.options[optIdx] : mapped
-      item = {
-        ...item,
+      const optIdx = updated.options.length > 0 ? mapOptionLetterToIndex(mapped) : -1
+      const finalAns = optIdx >= 0 && updated.options[optIdx] ? updated.options[optIdx] : mapped
+      updated = {
+        ...updated,
         correctAnswer: finalAns,
         answerNeedsReview: false,
-        ...(item.questionFormat === "fib"
+        ...(updated.questionFormat === "fib"
           ? {
               blanks: [
                 {
@@ -665,31 +847,24 @@ export function mergeExtractedBankQuestions<T extends MergeableBankQuestion>(
       }
     }
 
-    if (item.questionNumber) {
-      const existing = byNumber.get(item.questionNumber)
-      if (!existing || scoreCompleteness(item) > scoreCompleteness(existing)) {
-        byNumber.set(item.questionNumber, item)
-      }
-    } else {
-      const hash = item.stemHash || normalizeBankStemHash(item.questionText)
-      if (hash && !seenHashes.has(hash)) {
-        seenHashes.add(hash)
-        unnumbered.push({ ...item, stemHash: hash })
-      }
+    return updated
+  }
+
+  const numberedSorted: T[] = []
+  const sortedNums = Array.from(bucketsByNumber.keys()).sort((a, b) => a - b)
+  for (const num of sortedNums) {
+    const bucket = bucketsByNumber.get(num) || []
+    const hasCollision = bucket.length > 1
+    for (const q of bucket) {
+      numberedSorted.push(applyKeyOverrides(q, hasCollision))
     }
   }
 
-  const numberedSorted = Array.from(byNumber.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([, val]) => val)
-
   const finalList: T[] = []
-  const finalHashes = new Set<string>()
-  for (const q of [...numberedSorted, ...unnumbered]) {
+  for (const q of [...numberedSorted, ...dedupedUnnumbered]) {
     const hash = q.stemHash || normalizeBankStemHash(q.questionText)
-    if (!hash || finalHashes.has(hash)) continue
-    finalHashes.add(hash)
-    finalList.push(q)
+    if (!hash) continue
+    finalList.push(q.stemHash ? q : { ...q, stemHash: hash })
   }
   return finalList
 }

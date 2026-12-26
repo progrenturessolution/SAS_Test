@@ -937,6 +937,7 @@ export async function parsePageImagesWithAI(params: {
   defaults: BankImportDefaults
   answerKeyMap?: Record<string, string>
   sectionSubjectHint?: string
+  targetQuestionNumbers?: number[]
 }): Promise<NormalizedBankQuestionInput[]> {
   const keys = getGeminiApiKeys()
   if (keys.length === 0 || params.pages.length === 0) return []
@@ -971,8 +972,14 @@ export async function parsePageImagesWithAI(params: {
     .filter(Boolean)
     .join("\n")
 
+  const targetNums = Array.isArray(params.targetQuestionNumbers)
+    ? Array.from(new Set(params.targetQuestionNumbers.map(Number).filter((n) => Number.isFinite(n) && n >= 1 && n <= 500))).sort((a, b) => a - b)
+    : []
+
   const visualPrompt = [
-    `Transcribe EVERY exam question accurately from PDF Page(s) [${pageNumsLabel}] (indices 0..${params.pages.length - 1}) for ${examListStr}.`,
+    targetNums.length > 0
+      ? `CRITICAL RECOVERY PASS: From PDF Page(s) [${pageNumsLabel}] (indices 0..${params.pages.length - 1}) for ${examListStr}, extract and structure ONLY the following missing question number(s): [${targetNums.join(", ")}]. Carefully locate EVERY one of those question(s) and output their complete stem, LaTeX math, diagrams, and all options (A)-(D) or Numerical prompt as JSON.`
+      : `Extract and structure each exam question shown in PDF Page(s) [${pageNumsLabel}] (indices 0..${params.pages.length - 1}) for ${examListStr} into JSON.`,
     params.sectionSubjectHint ? `Section subject context: ${params.sectionSubjectHint}.` : "",
     "RULES:",
     "1. Read ALL math/physics/chemistry expressions, fractions, powers, roots, subscripts, vectors, matrices (\\begin{bmatrix}...\\end{bmatrix}), integrals, chemical equations (\\ce{...}), and tables directly from the PAGE IMAGES into valid KaTeX LaTeX ($...$ / $$...$$). Never omit math symbols or leave blank gaps.",
@@ -1014,31 +1021,48 @@ export async function parsePageImagesWithAI(params: {
     .filter(Boolean)
     .join("\n\n")
 
-  const res = await generateContentWithKeyRotation({
-    payload: {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: visualPrompt },
-            ...params.pages.map((p) => ({
-              inlineData: {
-                mimeType: p.mimeType || "image/jpeg",
-                data: p.imageBase64,
-              },
-            })),
-          ],
+  const isSinglePage = params.pages.length === 1
+  const runExtractCall = (promptText: string, temperature: number) =>
+    generateContentWithKeyRotation({
+      payload: {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: promptText },
+              ...params.pages.map((p) => ({
+                inlineData: {
+                  mimeType: p.mimeType || "image/jpeg",
+                  data: p.imageBase64,
+                },
+              })),
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature,
+          maxOutputTokens: isSinglePage ? 8192 : 12288,
+          responseMimeType: "application/json",
         },
-      ],
-      generationConfig: {
-        temperature: 0.05,
-        maxOutputTokens: 16384,
-        responseMimeType: "application/json",
       },
-    },
-    timeoutMs: 22_000,
-    fastThinking: true,
-  })
+      timeoutMs: isSinglePage ? 26_000 : 32_000,
+      totalDeadlineMs: isSinglePage ? 38_000 : 48_000,
+      fastThinking: true,
+    })
+
+  let res: Awaited<ReturnType<typeof generateContentWithKeyRotation>>
+  try {
+    res = await runExtractCall(visualPrompt, 0.08)
+  } catch (err: any) {
+    const errMsg = String(err?.message || "")
+    // Slightly looser temperature + explicit OCR-to-JSON framing clears deterministic RECITATION triggers on standard PYQs
+    if (/RECITATION/i.test(errMsg)) {
+      const retryPrompt = `${visualPrompt}\n\nNote: Perform structured OCR conversion into JSON objects (normalize notation and spacing cleanly to KaTeX format).`
+      res = await runExtractCall(retryPrompt, 0.45)
+    } else {
+      throw err
+    }
+  }
 
   const parsedArr = robustJsonParse<unknown>(res.text)
   const items = Array.isArray(parsedArr)

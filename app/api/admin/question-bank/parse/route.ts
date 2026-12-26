@@ -98,6 +98,7 @@ export async function POST(req: Request) {
           defaults: batchDefaults,
           answerKeyMap: body?.answerKeyMap && typeof body.answerKeyMap === "object" ? body.answerKeyMap : undefined,
           sectionSubjectHint: body?.sectionSubjectHint ? String(body.sectionSubjectHint) : undefined,
+          targetQuestionNumbers: Array.isArray(body?.targetQuestionNumbers) ? body.targetQuestionNumbers : undefined,
         })
 
         await connectDB()
@@ -310,8 +311,19 @@ export async function POST(req: Request) {
       questions: annotated,
     })
   } catch (err: any) {
+    const errMsg = String(err?.message || "Failed to parse Question Bank document")
+    const isRecitation = /RECITATION/i.test(errMsg)
+    const isAllKeysFailed = !isRecitation && /Gemini API key\(s\) failed/i.test(errMsg)
+    const isQuotaError = /429|quota|resource_exhausted|rate/i.test(errMsg)
     console.error("[QuestionBank][Parse] Error:", err)
-    return NextResponse.json({ error: err?.message || "Failed to parse Question Bank document" }, { status: 500 })
+    return NextResponse.json(
+      {
+        error: errMsg,
+        ...(isRecitation ? { recitationBlocked: true } : {}),
+        ...(isAllKeysFailed ? { allKeysFailed: true } : {}),
+      },
+      { status: isRecitation ? 422 : isAllKeysFailed ? (isQuotaError ? 429 : 503) : 500 }
+    )
   }
 }
 

@@ -15,6 +15,7 @@ import {
   sanitizeExtractedOptionText,
   sanitizeExtractedQuestionText,
   suggestPaperReferenceFromFilename,
+  type MergeableBankQuestion,
 } from "../lib/questionBankClientUtils"
 import {
   extractTextFromDocxBuffer,
@@ -923,4 +924,161 @@ test("buildSmartPdfExtractionWindows avoids redundant overlaps on clean pages an
     [2, 3],
     [3, 4],
   ])
+})
+
+test("sanitizeExtractedQuestionText handles long reaction lines in linear time without ReDoS", () => {
+  const repeatedReaction = `\\xrightarrow{cat} ${"\\text{a}\\ce{b}\\quad".repeat(35)} :`
+  const startMs = Date.now()
+  const out = sanitizeExtractedQuestionText(repeatedReaction, true)
+  const elapsedMs = Date.now() - startMs
+
+  assert.ok(elapsedMs < 200, `Expected linear-time sanitize (<200ms), got ${elapsedMs}ms`)
+  assert.ok(out.includes("\\xrightarrow{cat}"))
+
+  // Standalone reaction-only line is still removed when paired with a diagram image
+  const stripped = sanitizeExtractedQuestionText(
+    "Consider the reaction :\n$$ \\ce{A} \\xrightarrow{\\text{NaBH4}} \\ce{B} $$\nThe major product is :",
+    true
+  )
+  assert.ok(!stripped.includes("\\xrightarrow"))
+  assert.ok(stripped.includes("Consider the reaction :"))
+  assert.ok(stripped.includes("The major product is :"))
+
+  // Long matrix block with trailing text also completes immediately
+  const matrixInput = `\\begin{matrix} ${"\\text{a}\\ce{b}\\quad".repeat(30)} \\end{matrix} \\xrightarrow{heat} \\text{P}`
+  const matStart = Date.now()
+  const matOut = sanitizeExtractedQuestionText(matrixInput, true)
+  assert.ok(Date.now() - matStart < 200)
+  assert.ok(matOut.includes("Refer to the diagram below"))
+})
+
+test("mergeExtractedBankQuestions keeps repeated Q numbers across subjects/chapters and merges overlap copies", () => {
+  const phyQ1 = {
+    questionNumber: 1,
+    subject: "Physics",
+    classLevel: "12",
+    chapter: "Electrostatics",
+    questionFormat: "mcq_single",
+    questionText: "Two point charges of 4 microcoulomb and 9 microcoulomb are placed 10 cm apart in air.",
+    options: ["2 cm", "4 cm", "6 cm", "8 cm"],
+    correctAnswer: "4 cm",
+  }
+  const chemQ1 = {
+    questionNumber: 1,
+    subject: "Chemistry",
+    classLevel: "12",
+    chapter: "Solutions",
+    questionFormat: "mcq_single",
+    questionText: "The molarity of an aqueous solution containing 4 g of NaOH dissolved in 500 mL water is :",
+    options: ["0.1 M", "0.2 M", "0.4 M", "0.5 M"],
+    correctAnswer: "0.2 M",
+  }
+  const mathQ12Numbered = {
+    questionNumber: 12,
+    subject: "Mathematics",
+    classLevel: "12",
+    chapter: "Definite Integration",
+    questionFormat: "mcq_single",
+    questionText: "Evaluate the definite integral of \\frac{1}{2} sin x dx from 0 to pi.",
+    options: ["1", "2"],
+    correctAnswer: "1",
+  }
+  const mathQ12UnnumberedOverlap = {
+    subject: "Mathematics",
+    classLevel: "12",
+    chapter: "Definite Integration",
+    questionFormat: "mcq_single",
+    questionText: "Evaluate the definite integral of 1/2 sin x dx from 0 to pi.",
+    options: ["1", "2", "0", "-1"],
+    correctAnswer: "1",
+  }
+  const diagQ17 = {
+    questionNumber: 17,
+    subject: "Chemistry",
+    classLevel: "12",
+    chapter: "Aldehydes, Ketones and Carboxylic Acids",
+    questionFormat: "diagram",
+    questionText: "Consider the following reaction :",
+    questionImage: "data:image/jpeg;base64,AAA17",
+    options: ["Option A", "Option B", "Option C", "Option D"],
+    correctAnswer: "Option A",
+  }
+  const diagQ17OverlapNoImg = {
+    questionNumber: 17,
+    subject: "Chemistry",
+    classLevel: "12",
+    chapter: "Aldehydes, Ketones and Carboxylic Acids",
+    questionFormat: "diagram",
+    questionText: "Consider the following reaction :",
+    options: ["Option A", "Option B", "Option C", "Option D"],
+    correctAnswer: "Option A",
+  }
+  const diagQ23 = {
+    questionNumber: 23,
+    subject: "Chemistry",
+    classLevel: "12",
+    chapter: "Aldehydes, Ketones and Carboxylic Acids",
+    questionFormat: "diagram",
+    questionText: "Consider the following reaction :",
+    questionImage: "data:image/jpeg;base64,BBB23",
+    options: ["Option A", "Option B", "Option C", "Option D"],
+    correctAnswer: "Option B",
+  }
+
+  const merged = mergeExtractedBankQuestions<MergeableBankQuestion>(
+    [phyQ1, chemQ1, mathQ12Numbered, mathQ12UnnumberedOverlap, diagQ17, diagQ17OverlapNoImg, diagQ23],
+    { "1": "D" },
+    { "1": "Mathematics" }
+  )
+
+  // Expected 5 distinct questions: Physics Q1, Chemistry Q1, Maths Q12, Chemistry Q17, Chemistry Q23
+  assert.equal(merged.length, 5)
+  const q1s = merged.filter((q) => q.questionNumber === 1)
+  assert.equal(q1s.length, 2)
+  assert.equal(q1s[0].subject, "Physics")
+  assert.equal(q1s[0].correctAnswer, "4 cm") // NOT corrupted by collided key "1": "D"
+  assert.equal(q1s[1].subject, "Chemistry")
+  assert.equal(q1s[1].correctAnswer, "0.2 M")
+
+  const q12s = merged.filter((q) => q.questionNumber === 12)
+  assert.equal(q12s.length, 1)
+  assert.equal(q12s[0].options.length, 4) // Kept complete 4-option copy
+
+  const q17s = merged.filter((q) => q.questionNumber === 17)
+  assert.equal(q17s.length, 1)
+  assert.equal(q17s[0].questionImage, "data:image/jpeg;base64,AAA17")
+
+  const q23s = merged.filter((q) => q.questionNumber === 23)
+  assert.equal(q23s.length, 1)
+
+  // Sequential keyed paper (1..10) merges same-number overlap even when LaTeX phrasing differs slightly
+  const seqKeyMap: Record<string, string> = {}
+  const seqSubMap: Record<string, string> = {}
+  for (let i = 1; i <= 10; i++) {
+    seqKeyMap[String(i)] = "A"
+    seqSubMap[String(i)] = "Mathematics"
+  }
+  const mathQ7PassA: MergeableBankQuestion = {
+    questionNumber: 7,
+    subject: "Mathematics",
+    classLevel: "12",
+    chapter: "Definite Integration",
+    questionFormat: "mcq_single",
+    questionText: "Let f(x) = \\int_0^x sin t dt then value equals :",
+    options: ["0", "1", "2", "3"],
+    correctAnswer: "1",
+  }
+  const mathQ7PassB: MergeableBankQuestion = {
+    questionNumber: 7,
+    subject: "Mathematics",
+    classLevel: "12",
+    chapter: "Definite Integration",
+    questionFormat: "mcq_single",
+    questionText: "If $f(x) = \\int_{0}^{x} \\sin(t)\\,dt$, find $f'(\\pi/2)$.",
+    options: ["0", "1", "2", "3"],
+    correctAnswer: "1",
+  }
+  const seqMerged = mergeExtractedBankQuestions([mathQ7PassA, mathQ7PassB], seqKeyMap, seqSubMap)
+  assert.equal(seqMerged.length, 1)
+  assert.equal(seqMerged[0].questionNumber, 7)
 })

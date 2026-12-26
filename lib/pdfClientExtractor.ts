@@ -55,6 +55,7 @@ export interface PdfClientExtractOptions {
   pyqYear?: number | null
   pyqReference?: string
   difficulty: "easy" | "medium" | "hard"
+  parseEndpoint?: string
   onProgress?: (progress: PdfExtractProgress) => void
 }
 
@@ -64,6 +65,10 @@ export interface PdfClientExtractResult {
   detectedMeta: ReturnType<typeof extractPaperMetaFromText>
   answerKeyCount: number
   extractionMethod: string
+  failedBatchCount: number
+  lastError?: string
+  recoveredCount?: number
+  missingQuestionNumbers?: number[]
 }
 
 interface TextItemLike {
@@ -105,10 +110,23 @@ async function extractPageTextGroupedByLines(page: any): Promise<string> {
     .join("\n")
 }
 
-function isLikelyPromoOrCoverPage(pageNum: number, numPages: number, text: string): boolean {
-  if (numPages < 3) return false
+function hasMultipleMcqOptions(text: string): boolean {
+  const matches = text.match(/(?:^|\s)\(([A-Da-d])\)\s+\S/gm) || []
+  if (matches.length < 2) return false
+  const letters = new Set(matches.map((m) => m.replace(/[^A-Da-d]/g, "").toUpperCase()))
+  return letters.size >= 2
+}
+
+function isLikelyPromoOrCoverPage(
+  pageNum: number,
+  numPages: number,
+  text: string,
+  isScannedPdf = false
+): boolean {
+  if (numPages < 3 || isScannedPdf) return false
   const trimmed = text.trim()
-  const hasOptions = /(?:^|\s)\([A-Da-d]\)\s+\S/m.test(trimmed)
+  if (!trimmed) return false
+  const hasOptions = hasMultipleMcqOptions(trimmed)
   const numberedStems = trimmed.match(/^\s*(?:Q(?:uestion)?\.?\s*)?\d{1,3}\s*[.)]\s+\S+/gm) || []
   const hasAnswerKeyWord = /\banswer\s*key\b/i.test(trimmed)
 
@@ -119,16 +137,16 @@ function isLikelyPromoOrCoverPage(pageNum: number, numPages: number, text: strin
       trimmed
     )
 
-  if (pageNum === 1 && numberedStems.length === 0) return true
+  if (pageNum === 1 && trimmed.length >= 20 && numberedStems.length === 0) return true
   if (isPromoText && numberedStems.length <= 1) return true
-  if (pageNum === numPages && numberedStems.length === 0 && !hasOptions) return true
+  if (pageNum === numPages && trimmed.length >= 20 && numberedStems.length === 0 && !hasOptions) return true
   return false
 }
 
 function isLikelyAnswerKeyPage(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
-  const hasOptions = /(?:^|\s)\([A-Da-d]\)\s+\S/m.test(trimmed)
+  const hasOptions = hasMultipleMcqOptions(trimmed)
   if (hasOptions) return false
   const { answerKeyMap } = parseAnswerKeyDetailsFromText(trimmed)
   if (Object.keys(answerKeyMap).length >= 6) return true
@@ -138,7 +156,7 @@ function isLikelyAnswerKeyPage(text: string): boolean {
 function isLikelyContinuationAnswerKeyPage(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
-  if (/(?:^|\s)\([A-Da-d]\)\s+\S/m.test(trimmed)) return false
+  if (hasMultipleMcqOptions(trimmed)) return false
   const { answerKeyMap } = parseAnswerKeyDetailsFromText(`Answer Key\n${trimmed}`)
   return Object.keys(answerKeyMap).length >= 1
 }
@@ -393,9 +411,66 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function withPromiseTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function postJsonWithTimeout(
+  url: string,
+  body: unknown,
+  timeoutMs: number
+): Promise<{ ok: boolean; status: number; data: any; timedOut: boolean }> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    const rawText = await res.text()
+    let data: any = {}
+    try {
+      data = rawText ? JSON.parse(rawText) : {}
+    } catch {
+      data = {}
+    }
+    return { ok: res.ok, status: res.status, data, timedOut: false }
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      return {
+        ok: false,
+        status: 408,
+        data: { error: `Request timed out after ${Math.round(timeoutMs / 1000)}s` },
+        timedOut: true,
+      }
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function extractQuestionsFromPdfInBrowser(
   opts: PdfClientExtractOptions
 ): Promise<PdfClientExtractResult> {
+  const parseEndpoint = opts.parseEndpoint || "/api/admin/question-bank/parse"
   opts.onProgress?.({
     phase: "reading",
     completed: 0,
@@ -420,8 +495,16 @@ export async function extractQuestionsFromPdfInBrowser(
     const chunkIndices = Array.from({ length: end - start + 1 }, (_, idx) => start + idx)
     await Promise.all(
       chunkIndices.map(async (p) => {
-        const page = await pdfDoc.getPage(p)
-        pageTexts[p - 1] = await extractPageTextGroupedByLines(page)
+        try {
+          const page = await pdfDoc.getPage(p)
+          pageTexts[p - 1] = await withPromiseTimeout(
+            extractPageTextGroupedByLines(page),
+            4_500,
+            "Page text timeout"
+          )
+        } catch {
+          pageTexts[p - 1] = ""
+        }
       })
     )
   }
@@ -462,7 +545,11 @@ export async function extractQuestionsFromPdfInBrowser(
     ctx.fillStyle = "#ffffff"
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    await page.render({ canvas, viewport }).promise
+    await withPromiseTimeout(
+      page.render({ canvas, viewport }).promise,
+      15_000,
+      `PDF page ${pageNum} render timed out`
+    )
 
     // Downscale slightly for Gemini Vision transport so uploads & vision latency stay fast while preserving crisp equations
     const maxAiW = 1024
@@ -491,7 +578,11 @@ export async function extractQuestionsFromPdfInBrowser(
       if (!cachedGeom) {
         cachedGeom = (async () => {
           try {
-            const [tc, ops] = await Promise.all([page.getTextContent(), page.getOperatorList()])
+            const [tc, ops] = await withPromiseTimeout(
+              Promise.all([page.getTextContent(), page.getOperatorList()]),
+              6_000,
+              "Page geometry timeout"
+            )
             return {
               textLines: extractTextLineBoxesFromItems(tc?.items || [], viewport),
               embeddedImages: extractEmbeddedImageBoxes(ops, viewport, pdfjs.OPS),
@@ -551,24 +642,20 @@ export async function extractQuestionsFromPdfInBrowser(
         candidateKeyPages.filter((p) => p >= 1 && p <= numPages).slice(0, 4).map(renderPageToCanvasAndJpeg)
       )
       try {
-        const res = await fetch("/api/admin/question-bank/parse", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
+        const res = await postJsonWithTimeout(
+          parseEndpoint,
+          {
             action: "extract_answer_key",
             pageImages: keyPagesRendered.map((r) => ({
               pageNumber: r.pageNumber,
               imageBase64: r.imageBase64,
               mimeType: r.mimeType,
             })),
-          }),
-        })
-        if (res.ok) {
-          const data = await res.json()
-          if (data?.answerKeyMap && typeof data.answerKeyMap === "object") {
-            Object.assign(answerKeyMap, data.answerKeyMap)
-          }
+          },
+          35_000
+        )
+        if (res.ok && res.data?.answerKeyMap && typeof res.data.answerKeyMap === "object") {
+          Object.assign(answerKeyMap, res.data.answerKeyMap)
         }
       } finally {
         keyPagesRendered.forEach((r) => {
@@ -580,6 +667,8 @@ export async function extractQuestionsFromPdfInBrowser(
   }
 
   // 3. Identify active subject headings per page & select actual question pages
+  const totalDocTextChars = pageTexts.reduce((s, t) => s + t.trim().length, 0)
+  const isScannedPdf = numPages >= 2 && totalDocTextChars / numPages < 80
   const pageSubjectHints: Record<number, string> = {}
   let runningSubject: string | null = opts.uploadScope === "full_set" ? null : opts.subject
   const questionPageNums: number[] = []
@@ -621,7 +710,7 @@ export async function extractQuestionsFromPdfInBrowser(
       continue
     }
     inAnswerKeyPages = false
-    if (!isLikelyPromoOrCoverPage(p, numPages, t)) {
+    if (!isLikelyPromoOrCoverPage(p, numPages, t, isScannedPdf)) {
       questionPageNums.push(p)
     }
   }
@@ -681,8 +770,8 @@ export async function extractQuestionsFromPdfInBrowser(
     }
   }
 
-  // 5. Execute window visual extractions in parallel batches (concurrency = 6)
-  const CONCURRENCY = 6
+  // 5. Execute window visual extractions in parallel batches (concurrency = 4 avoids free-tier RPM spikes at tail batches)
+  const CONCURRENCY = 4
   const totalWindows = windows.length
   let completedWindows = 0
   let failedWindows = 0
@@ -698,8 +787,23 @@ export async function extractQuestionsFromPdfInBrowser(
 
   const parsePagesSlice = async (
     renderedSlice: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>>[],
-    slicePageNums: number[]
-  ): Promise<{ questions: ExtractedPreviewQuestion[] | null; errMsg: string }> => {
+    slicePageNums: number[],
+    sliceOpts?: {
+      maxAttempts?: number
+      requestTimeoutMs?: number
+      targetQuestionNumbers?: number[]
+    }
+  ): Promise<{
+    questions: ExtractedPreviewQuestion[] | null
+    errMsg: string
+    timedOut?: boolean
+    allKeysFailed?: boolean
+    quotaExhausted?: boolean
+    recitationBlocked?: boolean
+  }> => {
+    const maxAttempts = sliceOpts?.maxAttempts ?? 2
+    const requestTimeoutMs = sliceOpts?.requestTimeoutMs ?? 32_000
+
     const sectionHints = Array.from(
       new Set(
         slicePageNums
@@ -727,6 +831,9 @@ export async function extractQuestionsFromPdfInBrowser(
       sourceFile: opts.file.name,
       answerKeyMap,
       sectionSubjectHint,
+      ...(sliceOpts?.targetQuestionNumbers && sliceOpts.targetQuestionNumbers.length > 0
+        ? { targetQuestionNumbers: sliceOpts.targetQuestionNumbers }
+        : {}),
       pageImages: renderedSlice.map((rp) => ({
         pageNumber: rp.pageNumber,
         imageBase64: rp.imageBase64,
@@ -736,26 +843,49 @@ export async function extractQuestionsFromPdfInBrowser(
     }
 
     let attemptErr = ""
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await fetch("/api/admin/question-bank/parse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(requestBody),
-      })
-      const parsedJson = await res.json().catch(() => ({}))
-      if (res.ok) {
-        return {
-          questions: Array.isArray(parsedJson.questions) ? parsedJson.questions : [],
-          errMsg: "",
+    let lastTimedOut = false
+    let lastAllKeysFailed = false
+    let lastQuotaExhausted = false
+    let lastRecitationBlocked = false
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await postJsonWithTimeout(parseEndpoint, requestBody, requestTimeoutMs)
+        if (res.ok) {
+          return {
+            questions: Array.isArray(res.data?.questions) ? res.data.questions : [],
+            errMsg: "",
+          }
         }
+        attemptErr = res.data?.error || `HTTP ${res.status}`
+        const msgLooksLikeTimeout = /timeout|deadline|timed\s*out/i.test(attemptErr)
+        lastRecitationBlocked = Boolean(res.data?.recitationBlocked || /RECITATION/i.test(attemptErr))
+        lastTimedOut = Boolean(res.timedOut || res.status === 408 || res.status === 504 || msgLooksLikeTimeout)
+        lastAllKeysFailed =
+          !lastRecitationBlocked &&
+          Boolean(res.data?.allKeysFailed || /Gemini API key\(s\) failed/i.test(attemptErr))
+        lastQuotaExhausted = Boolean(
+          res.status === 429 || /429|quota|resource_exhausted|rate/i.test(attemptErr)
+        )
+        // If a batch hit RECITATION, timed out, or failed non-quota all-keys, stop repeating the same heavy batch
+        if (lastRecitationBlocked || lastTimedOut) break
+        if (lastAllKeysFailed && !lastQuotaExhausted) break
+        if (res.status >= 400 && res.status < 429) break
+      } catch (err: any) {
+        attemptErr = err?.message || "Network error during PDF visual extraction"
       }
-      attemptErr = parsedJson?.error || `HTTP ${res.status}`
-      if (res.status >= 400 && res.status < 429 && res.status !== 408) break
-      await sleep(700 * (attempt + 1))
+      if (attempt + 1 < maxAttempts) {
+        await sleep(lastQuotaExhausted ? 2_500 : 600 * (attempt + 1))
+      }
     }
 
-    return { questions: null, errMsg: attemptErr || "Visual page extraction failed" }
+    return {
+      questions: null,
+      errMsg: attemptErr || "Visual page extraction failed",
+      timedOut: lastTimedOut,
+      allKeysFailed: lastAllKeysFailed,
+      quotaExhausted: lastQuotaExhausted,
+      recitationBlocked: lastRecitationBlocked,
+    }
   }
 
   const cropQuestionsForSlice = async (
@@ -817,6 +947,7 @@ export async function extractQuestionsFromPdfInBrowser(
   }
 
   let cursor = 0
+  let lastProgressChangeAt = Date.now()
   const runWorker = async () => {
     while (cursor < windows.length) {
       const winIdx = cursor++
@@ -824,21 +955,35 @@ export async function extractQuestionsFromPdfInBrowser(
 
       try {
         const renderedPages = await Promise.all(winPages.map(acquireRenderedPage))
-        const firstTry = await parsePagesSlice(renderedPages, winPages)
+        const firstTry = await parsePagesSlice(renderedPages, winPages, {
+          maxAttempts: 2,
+          requestTimeoutMs: winPages.length > 1 ? 52_000 : 42_000,
+        })
         const hasNumberedText = winPages.some((p) =>
           /(?:^|\n)\s*(?:Q(?:uestion)?\.?\s*)?\d{1,3}\s*[.)]/m.test(pageTexts[p - 1] || "")
         )
 
         if (firstTry.questions && (firstTry.questions.length > 0 || !hasNumberedText)) {
           await cropQuestionsForSlice(firstTry.questions, renderedPages)
+        } else if (firstTry.allKeysFailed && !firstTry.timedOut && !firstTry.recitationBlocked) {
+          // Non-timeout/non-recitation all-keys failure (quota/invalid key/safety block): skip single-page bursts
+          failedWindows += 1
+          lastErrorMsg = firstTry.errMsg
         } else if (winPages.length > 1) {
-          // Single-page recovery fallback if a 2-page batch failed or came back unexpectedly empty
+          // Timed-out, recitation-blocked, or empty 2-page batch: split into parallel single pages
+          const singleResults = await Promise.all(
+            winPages.map((pageNum, pi) =>
+              parsePagesSlice([renderedPages[pi]], [pageNum], {
+                maxAttempts: 1,
+                requestTimeoutMs: 40_000,
+              }).then((singleRes) => ({ singleRes, pageIdx: pi }))
+            )
+          )
           let anySingleOk = false
-          for (let pi = 0; pi < winPages.length; pi++) {
-            const singleRes = await parsePagesSlice([renderedPages[pi]], [winPages[pi]])
+          for (const { singleRes, pageIdx } of singleResults) {
             if (singleRes.questions) {
               anySingleOk = true
-              await cropQuestionsForSlice(singleRes.questions, [renderedPages[pi]])
+              await cropQuestionsForSlice(singleRes.questions, [renderedPages[pageIdx]])
             } else {
               lastErrorMsg = singleRes.errMsg
             }
@@ -856,6 +1001,7 @@ export async function extractQuestionsFromPdfInBrowser(
       } finally {
         await Promise.all(winPages.map(releaseRenderedPage))
         completedWindows += 1
+        lastProgressChangeAt = Date.now()
         opts.onProgress?.({
           phase: "extracting",
           completed: completedWindows,
@@ -866,9 +1012,26 @@ export async function extractQuestionsFromPdfInBrowser(
     }
   }
 
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, Math.max(1, totalWindows)) }, () => runWorker())
-  )
+  // Heartbeat keeps progress alive when only 1-2 heavy batches remain at the tail
+  const heartbeat = setInterval(() => {
+    if (completedWindows < totalWindows && Date.now() - lastProgressChangeAt >= 4_000) {
+      const waitSec = Math.floor((Date.now() - lastProgressChangeAt) / 1000)
+      opts.onProgress?.({
+        phase: "extracting",
+        completed: completedWindows,
+        total: totalWindows,
+        message: `Fast extracting pages (${completedWindows}/${totalWindows} batches, ${allExtracted.length} found · finishing remaining ${totalWindows - completedWindows} · ${waitSec}s)...`,
+      })
+    }
+  }, 1_000)
+
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, Math.max(1, totalWindows)) }, () => runWorker())
+    )
+  } finally {
+    clearInterval(heartbeat)
+  }
 
   if (allExtracted.length === 0 && failedWindows === totalWindows) {
     throw new Error(lastErrorMsg || "Failed to extract questions visually from PDF.")
@@ -881,11 +1044,136 @@ export async function extractQuestionsFromPdfInBrowser(
     message: "Merging cross-page questions & Answer Key...",
   })
 
-  const merged = mergeExtractedBankQuestions(
+  let merged = mergeExtractedBankQuestions(
     allExtracted,
     answerKeyMap,
     opts.uploadScope === "full_set" ? subjectByQuestion : undefined
   )
+
+  // 6. Targeted gap recovery pass: detect any skipped question numbers (e.g. Q139-Q142 dropped by a dense batch)
+  //    using page text stems + Answer Key numbers and re-extract ONLY those exact questions per single page.
+  const pageByQuestionNumber = new Map<number, number>()
+  const stemQuestionNumbers = new Set<number>()
+  for (const p of targetPages) {
+    const txt = pageTexts[p - 1] || ""
+    const stemRe = /(?:^|\n)\s*Q(?:uestion)?\.?\s*(\d{1,3})\s*[.)]|(?:^|\n)\s*(\d{1,3})\s*\.\s+[A-Z]/gm
+    let m: RegExpExecArray | null
+    while ((m = stemRe.exec(txt)) !== null) {
+      const qn = Number(m[1] || m[2])
+      if (qn >= 1 && qn <= 300) {
+        stemQuestionNumbers.add(qn)
+        if (!pageByQuestionNumber.has(qn)) {
+          pageByQuestionNumber.set(qn, p)
+        }
+      }
+    }
+  }
+
+  const expectedNumSet = new Set<number>(stemQuestionNumbers)
+  const keyNums = Object.keys(answerKeyMap)
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 300)
+  // Only trust Answer Key numbering as expected set when keys look sequential/substantial (>= 10 items)
+  if (keyNums.length >= 10) {
+    for (const kn of keyNums) expectedNumSet.add(kn)
+  }
+
+  const expectedNumsSorted = Array.from(expectedNumSet).sort((a, b) => a - b)
+  const getPresentNumbers = (list: ExtractedPreviewQuestion[]) =>
+    new Set(
+      list
+        .map((q) => q.questionNumber)
+        .filter((n): n is number => typeof n === "number" && n >= 1 && n <= 300)
+    )
+
+  const initialPresent = getPresentNumbers(merged)
+  const missingNums = expectedNumsSorted.filter((n) => !initialPresent.has(n))
+  let recoveredCount = 0
+
+  if (missingNums.length > 0 && missingNums.length <= 60 && failedWindows < totalWindows) {
+    const resolvePageForMissing = (qn: number): number | null => {
+      const direct = pageByQuestionNumber.get(qn)
+      if (direct) return direct
+      for (let dist = 1; dist <= 5; dist++) {
+        const prevP = pageByQuestionNumber.get(qn - dist)
+        if (prevP) return prevP
+        const nextP = pageByQuestionNumber.get(qn + dist)
+        if (nextP) return nextP
+      }
+      return null
+    }
+
+    const missingByPage = new Map<number, number[]>()
+    for (const qn of missingNums) {
+      const pageNum = resolvePageForMissing(qn)
+      if (!pageNum) continue
+      const arr = missingByPage.get(pageNum) || []
+      arr.push(qn)
+      missingByPage.set(pageNum, arr)
+    }
+
+    const recoveryEntries = Array.from(missingByPage.entries())
+      .sort((a, b) => a[0] - b[0])
+      .slice(0, 8)
+
+    if (recoveryEntries.length > 0) {
+      const previewLabel = missingNums
+        .slice(0, 8)
+        .map((n) => `Q${n}`)
+        .join(", ")
+      opts.onProgress?.({
+        phase: "extracting",
+        completed: totalWindows,
+        total: totalWindows,
+        message: `Recovering ${missingNums.length} skipped question(s) (${previewLabel}${missingNums.length > 8 ? "..." : ""})...`,
+      })
+
+      const beforeCount = merged.length
+      let recCursor = 0
+      const runRecoveryWorker = async () => {
+        while (recCursor < recoveryEntries.length) {
+          const [pageNum, qNums] = recoveryEntries[recCursor++]
+          let rendered: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>> | null = null
+          try {
+            rendered = await renderPageToCanvasAndJpeg(pageNum)
+            const recRes = await parsePagesSlice([rendered], [pageNum], {
+              maxAttempts: 1,
+              requestTimeoutMs: 40_000,
+              targetQuestionNumbers: qNums,
+            })
+            if (recRes.questions && recRes.questions.length > 0) {
+              await cropQuestionsForSlice(recRes.questions, [rendered])
+            }
+          } catch {
+            // Best-effort gap recovery; keep all previously extracted questions intact
+          } finally {
+            if (rendered?.canvas) {
+              rendered.canvas.width = 0
+              rendered.canvas.height = 0
+            }
+          }
+        }
+      }
+
+      await Promise.all(
+        Array.from({ length: Math.min(3, recoveryEntries.length) }, () => runRecoveryWorker())
+      )
+
+      merged = mergeExtractedBankQuestions(
+        allExtracted,
+        answerKeyMap,
+        opts.uploadScope === "full_set" ? subjectByQuestion : undefined
+      )
+      recoveredCount = Math.max(0, merged.length - beforeCount)
+    }
+  }
+
+  const finalPresent = getPresentNumbers(merged)
+  const stillMissingNums =
+    expectedNumsSorted.length > 0
+      ? expectedNumsSorted.filter((n) => !finalPresent.has(n))
+      : []
+
   const duplicateCount = merged.filter((q) => Boolean(q.alreadyExists)).length
 
   try {
@@ -900,5 +1188,9 @@ export async function extractQuestionsFromPdfInBrowser(
     detectedMeta,
     answerKeyCount: Object.keys(answerKeyMap).length,
     extractionMethod: `Visual PDF + Auto Answer-Key (${numPages} pages, ${Object.keys(answerKeyMap).length} keys merged)`,
+    failedBatchCount: failedWindows,
+    ...(recoveredCount > 0 ? { recoveredCount } : {}),
+    ...(stillMissingNums.length > 0 ? { missingQuestionNumbers: stillMissingNums } : {}),
+    ...(lastErrorMsg ? { lastError: lastErrorMsg } : {}),
   }
 }

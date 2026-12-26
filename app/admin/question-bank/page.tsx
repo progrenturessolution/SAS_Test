@@ -532,11 +532,30 @@ function SuperAdminQuestionBankInner() {
               if (!q.alreadyExists) newIndices.add(idx)
             })
             setPreviewSelected(newIndices)
-            toast.success(
-              `Extracted ${extracted.length} question(s) visually${
-                pdfRes.answerKeyCount > 0 ? ` (${pdfRes.answerKeyCount} answers auto-merged)` : ""
-              }${pdfRes.duplicateCount > 0 ? ` · ${pdfRes.duplicateCount} already in bank` : ""}!`
-            )
+            const missingList = Array.isArray(pdfRes.missingQuestionNumbers)
+              ? pdfRes.missingQuestionNumbers
+              : []
+            const missingNote =
+              missingList.length > 0
+                ? ` · Missing: ${missingList
+                    .slice(0, 8)
+                    .map((n) => `Q${n}`)
+                    .join(", ")}${missingList.length > 8 ? ` +${missingList.length - 8} more` : ""}`
+                : ""
+            const summaryMsg = `Extracted ${extracted.length} question(s) visually${
+              pdfRes.recoveredCount ? ` (${pdfRes.recoveredCount} skipped Q recovered)` : ""
+            }${
+              pdfRes.answerKeyCount > 0 ? ` (${pdfRes.answerKeyCount} answers auto-merged)` : ""
+            }${pdfRes.duplicateCount > 0 ? ` · ${pdfRes.duplicateCount} already in bank` : ""}${
+              pdfRes.failedBatchCount > 0
+                ? ` · ${pdfRes.failedBatchCount} batch skipped (${pdfRes.lastError ? pdfRes.lastError.slice(0, 90) : "timeout"})`
+                : ""
+            }${missingNote}!`
+            if (missingList.length > 0) {
+              toast.warning(summaryMsg)
+            } else {
+              toast.success(summaryMsg)
+            }
             return
           }
         } catch (clientErr) {
@@ -1753,11 +1772,23 @@ function SuperAdminQuestionBankInner() {
                   {/* Subject breakdown filter tabs + review filter in preview */}
                   {(() => {
                     const counts: Record<string, number> = {}
+                    const subNumFreq = new Map<string, number>()
                     let needsReviewCount = 0
+                    let unnumberedCount = 0
                     for (const it of previewItems) {
                       counts[it.subject] = (counts[it.subject] || 0) + 1
                       if (it.answerNeedsReview) needsReviewCount += 1
+                      if (it.questionNumber) {
+                        const k = `${it.subject}::${it.questionNumber}`
+                        subNumFreq.set(k, (subNumFreq.get(k) || 0) + 1)
+                      } else {
+                        unnumberedCount += 1
+                      }
                     }
+                    let dupQNumCount = 0
+                    subNumFreq.forEach((v) => {
+                      if (v > 1) dupQNumCount += v
+                    })
                     const subjectsPresent = Object.keys(counts)
                     if (subjectsPresent.length === 0) return null
                     return (
@@ -1793,6 +1824,16 @@ function SuperAdminQuestionBankInner() {
                             {sub} ({counts[sub]})
                           </button>
                         ))}
+                        {dupQNumCount > 0 && (
+                          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            Duplicate Q# ({dupQNumCount})
+                          </span>
+                        )}
+                        {unnumberedCount > 0 && (
+                          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            No Q# ({unnumberedCount})
+                          </span>
+                        )}
                         {needsReviewCount > 0 && (
                           <button
                             type="button"

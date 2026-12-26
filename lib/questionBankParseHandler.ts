@@ -131,6 +131,9 @@ export async function executeQuestionBankParseRequest(
         answerKeyMap:
           body?.answerKeyMap && typeof body.answerKeyMap === "object" ? body.answerKeyMap : undefined,
         sectionSubjectHint: body?.sectionSubjectHint ? String(body.sectionSubjectHint) : undefined,
+        targetQuestionNumbers: Array.isArray(body?.targetQuestionNumbers)
+          ? body.targetQuestionNumbers
+          : undefined,
       })
 
       let existingHashes = new Set<string>()

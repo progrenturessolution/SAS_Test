@@ -54,10 +54,18 @@ export async function POST(req: Request) {
       },
     })
   } catch (err: any) {
+    const errMsg = String(err?.message || "Failed to extract questions from uploaded paper")
+    const isRecitation = /RECITATION/i.test(errMsg)
+    const isAllKeysFailed = !isRecitation && /Gemini API key\(s\) failed/i.test(errMsg)
+    const isQuotaError = /429|quota|resource_exhausted|rate/i.test(errMsg)
     console.error("[EntrancePaper][Parse] Error:", err)
     return NextResponse.json(
-      { error: err?.message || "Failed to extract questions from uploaded paper" },
-      { status: 500 }
+      {
+        error: errMsg,
+        ...(isRecitation ? { recitationBlocked: true } : {}),
+        ...(isAllKeysFailed ? { allKeysFailed: true } : {}),
+      },
+      { status: isRecitation ? 422 : isAllKeysFailed ? (isQuotaError ? 429 : 503) : 500 }
     )
   }
 }

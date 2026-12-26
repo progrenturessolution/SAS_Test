@@ -183,7 +183,17 @@ export interface GeminiCallOptions {
   payload: GeminiCallPayload
   models?: string[]
   timeoutMs?: number
+  totalDeadlineMs?: number
   fastThinking?: boolean
+}
+
+function safeParseJsonText(rawText: string): any {
+  if (!rawText) return {}
+  try {
+    return JSON.parse(rawText)
+  } catch {
+    return {}
+  }
 }
 
 export interface GeminiCallResult {
@@ -207,6 +217,8 @@ export async function generateContentWithKeyRotation(
   const baseModels = options.models && options.models.length > 0 ? options.models : DEFAULT_GEMINI_MODELS
   const models = sortGeminiModelsByHealth(baseModels)
   const timeoutMs = options.timeoutMs || 25000
+  const totalDeadlineMs = options.totalDeadlineMs ?? Math.max(timeoutMs * Math.min(keys.length, 3), 45_000)
+  const overallDeadlineAt = Date.now() + totalDeadlineMs
 
   // Determine starting key using round-robin pointer
   const startIndex = currentKeyPointer % keys.length
@@ -214,22 +226,40 @@ export async function generateContentWithKeyRotation(
 
   let lastErrorMessage = ""
 
-  // Iterate through all available keys starting from startIndex
-  for (let attempt = 0; attempt < keys.length; attempt++) {
-    const keyIndex = (startIndex + attempt) % keys.length
-    const apiKey = keys[keyIndex]
-    const maskedKey = apiKey.length > 12 
-      ? `${apiKey.substring(0, 6)}...${apiKey.substring(apiKey.length - 4)}` 
-      : "***"
+  // Iterate models outer, keys inner (matching lib/ai/geminiClient.ts) so a 429 on one model
+  // rotates across all keys AND still falls back to remaining healthy models instead of breaking early.
+  modelLoop: for (const model of models) {
+    if (Date.now() + 2500 >= overallDeadlineAt) {
+      lastErrorMessage = lastErrorMessage || `Overall request deadline (${totalDeadlineMs}ms) reached`
+      break
+    }
 
-    for (const model of models) {
+    for (let attempt = 0; attempt < keys.length; attempt++) {
+      if (Date.now() + 2500 >= overallDeadlineAt) {
+        lastErrorMessage = lastErrorMessage || `Overall request deadline (${totalDeadlineMs}ms) reached`
+        break modelLoop
+      }
+
+      const keyIndex = (startIndex + attempt) % keys.length
+      const apiKey = keys[keyIndex]
+      const maskedKey = apiKey.length > 12
+        ? `${apiKey.substring(0, 6)}...${apiKey.substring(apiKey.length - 4)}`
+        : "***"
+
       if (isGeminiKeyModelCoolingDown(apiKey, model) && hasAnyHealthyKeyModel(keys, models)) {
         continue
       }
+      let lastEffectiveTimeoutMs = timeoutMs
       try {
         const executeCall = async (useFastThinking: boolean) => {
+          const remainingMs = overallDeadlineAt - Date.now()
+          if (remainingMs < 2500) {
+            throw Object.assign(new Error(`Deadline exceeded after ${totalDeadlineMs}ms`), { name: "AbortError" })
+          }
+          const effectiveTimeoutMs = Math.min(timeoutMs, remainingMs)
+          lastEffectiveTimeoutMs = effectiveTimeoutMs
           const controller = new AbortController()
-          const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+          const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs)
           const tc =
             useFastThinking && !unsupportedThinkingModels.has(model.toLowerCase())
               ? buildGeminiThinkingConfig(model)
@@ -255,7 +285,15 @@ export async function generateContentWithKeyRotation(
                 body: JSON.stringify(requestPayload),
               }
             )
-            return response
+            // Keep the AbortController active while reading the streaming body so stalled responses abort cleanly
+            const rawBody = await response.text()
+            return {
+              ok: response.ok,
+              status: response.status,
+              statusText: response.statusText,
+              rawBody,
+              effectiveTimeoutMs,
+            }
           } finally {
             clearTimeout(timeoutId)
           }
@@ -263,7 +301,7 @@ export async function generateContentWithKeyRotation(
 
         let res = await executeCall(Boolean(options.fastThinking))
         if (!res.ok && res.status === 400 && options.fastThinking) {
-          const errProbe = await res.json().catch(() => ({}))
+          const errProbe = safeParseJsonText(res.rawBody)
           const probeMsg = redactSecrets(errProbe?.error?.message || "")
           if (/thinking|thinking_budget|thinking_level|includethoughts/i.test(probeMsg)) {
             unsupportedThinkingModels.add(model.toLowerCase())
@@ -276,7 +314,7 @@ export async function generateContentWithKeyRotation(
         }
 
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}))
+          const errData = safeParseJsonText(res.rawBody)
           const errorMsg = redactSecrets(errData?.error?.message || `HTTP ${res.status} ${res.statusText}`)
           lastErrorMessage = errorMsg
           console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${maskedKey}) on ${model} failed: ${errorMsg}`)
@@ -285,11 +323,21 @@ export async function generateContentWithKeyRotation(
           if (isPermanentGeminiKeyError(res.status, errorMsg)) {
             console.warn(`[GeminiPool] Key ${keyIndex + 1} (${maskedKey}) is permanently invalid/disabled (${errorMsg}). Removing from active pool.`)
             markGeminiKeyDisabled(apiKey)
-            break // Switch to next key immediately
+            continue // Try next key on the same model
           }
 
-          // If rate limit (429), quota exceeded, or auth error on this key, switch to NEXT key
-          const isKeyExhausted = 
+          // Model unavailable (404) or globally overloaded (503 high demand) — switch straight to next fallback model
+          if (res.status === 404) {
+            markGeminiModelOverloaded(model, 300_000)
+            break
+          }
+          if (res.status === 503 && errorMsg.toLowerCase().includes("demand")) {
+            markGeminiModelOverloaded(model, 60_000)
+            break
+          }
+
+          // If rate limit (429), quota exceeded, or auth error on this key/model pair, cool it down and try next key
+          const isKeyExhausted =
             res.status === 429 ||
             res.status === 403 ||
             errorMsg.toLowerCase().includes("quota") ||
@@ -297,24 +345,17 @@ export async function generateContentWithKeyRotation(
             errorMsg.toLowerCase().includes("api_key")
 
           if (isKeyExhausted) {
-            markGeminiKeyModelRateLimited(apiKey, model, 25_000)
-            console.warn(`[GeminiPool] Key ${keyIndex + 1} quota limit hit (${res.status}). Switching to next key in pool...`)
-            break // Break model loop, proceed immediately to NEXT key in pool!
+            const isHardQuota = /exceeded your current quota|billing|daily/i.test(errorMsg)
+            markGeminiKeyModelRateLimited(apiKey, model, isHardQuota ? 120_000 : 25_000)
+            console.warn(`[GeminiPool] Key ${keyIndex + 1} quota limit hit (${res.status}) on ${model}. Rotating key...`)
+            continue
           }
 
-          if (res.status === 404) {
-            markGeminiModelOverloaded(model, 300_000)
-          }
-
-          if (res.status === 503 && errorMsg.toLowerCase().includes("demand")) {
-            markGeminiModelOverloaded(model, 60_000)
-          }
-
-          // For 503 (high demand on specific model) or 500, try next fallback model on same key
+          // For transient 500/502/504, try next key on this model
           continue
         }
 
-        const data = await res.json()
+        const data = safeParseJsonText(res.rawBody)
         const candidate = data.candidates?.[0]
         const text = String(candidate?.content?.parts?.map((p: any) => p?.text || "").join("") || "").trim()
 
@@ -332,18 +373,26 @@ export async function generateContentWithKeyRotation(
         const reason = candidate?.finishReason || data?.promptFeedback?.blockReason || "EMPTY_RESPONSE"
         lastErrorMessage = `Empty text from ${model} (${reason})`
         console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${maskedKey}) on ${model}: ${lastErrorMessage}`)
+        // On RECITATION, try the next fallback model instead of aborting the whole pool immediately;
+        // on hard SAFETY / PROHIBITED_CONTENT blocks, stop without wasting remaining keys/models.
+        if (reason === "RECITATION") {
+          break
+        }
+        if (reason === "SAFETY" || reason === "PROHIBITED_CONTENT") {
+          break modelLoop
+        }
       } catch (err: any) {
         const isTimeout = err?.name === "AbortError"
         if (isTimeout) {
           markGeminiKeyModelRateLimited(apiKey, model, 15_000)
         }
         lastErrorMessage = redactSecrets(
-          isTimeout ? `Timeout after ${timeoutMs}ms` : (err?.message || "Network request failed")
+          isTimeout ? `Timeout after ${lastEffectiveTimeoutMs}ms` : (err?.message || "Network request failed")
         )
         console.warn(`[GeminiPool] Key ${keyIndex + 1}/${keys.length} (${model}) threw error: ${lastErrorMessage}`)
-        
-        // On timeout or network error, skip remaining models for this key to prevent cascading delays, switch to next key immediately
-        break
+
+        // Rotate to the next key on this model; if all keys fail/time out, modelLoop advances to fallback models
+        continue
       }
     }
   }
