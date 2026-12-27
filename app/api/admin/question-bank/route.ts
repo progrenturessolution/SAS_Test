@@ -403,6 +403,7 @@ export async function POST(req: Request) {
       pyqYear: body?.defaults?.pyqYear ? Number(body.defaults.pyqYear) : null,
       ...(rawDefaultRef ? { pyqReference: rawDefaultRef } : {}),
       sourceFile: body?.sourceFile ? String(body.sourceFile) : undefined,
+      preferItemMetadata: Boolean(body?.preferItemMetadata || body?.defaults?.preferItemMetadata),
     }
 
     const normalized = rawItems

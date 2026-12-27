@@ -531,8 +531,8 @@ export async function extractQuestionsFromPdfInBrowser(
   }> => {
     const page = await pdfDoc.getPage(pageNum)
     const baseViewport = page.getViewport({ scale: 1 })
-    const targetCropWidth = 1280
-    const scale = Math.min(2.2, Math.max(1.2, targetCropWidth / Math.max(200, baseViewport.width)))
+    const targetCropWidth = 1680
+    const scale = Math.min(2.8, Math.max(1.5, targetCropWidth / Math.max(200, baseViewport.width)))
     const viewport = page.getViewport({ scale })
 
     const canvas = document.createElement("canvas")
@@ -551,8 +551,8 @@ export async function extractQuestionsFromPdfInBrowser(
       `PDF page ${pageNum} render timed out`
     )
 
-    // Downscale slightly for Gemini Vision transport so uploads & vision latency stay fast while preserving crisp equations
-    const maxAiW = 1024
+    // Keep high-resolution sharp strokes so thin '+' vs '-', subscripts, bars, and exponents remain crisp for Vision OCR
+    const maxAiW = 1560
     let dataUrl = ""
     if (canvas.width > maxAiW) {
       const aiCanvas = document.createElement("canvas")
@@ -563,13 +563,13 @@ export async function extractQuestionsFromPdfInBrowser(
         aiCtx.fillStyle = "#ffffff"
         aiCtx.fillRect(0, 0, aiCanvas.width, aiCanvas.height)
         aiCtx.drawImage(canvas, 0, 0, aiCanvas.width, aiCanvas.height)
-        dataUrl = aiCanvas.toDataURL("image/jpeg", 0.78)
+        dataUrl = aiCanvas.toDataURL("image/jpeg", 0.9)
         aiCanvas.width = 0
         aiCanvas.height = 0
       }
     }
     if (!dataUrl) {
-      dataUrl = canvas.toDataURL("image/jpeg", 0.78)
+      dataUrl = canvas.toDataURL("image/jpeg", 0.9)
     }
 
     // Extract PDF text/image geometry lazily only if Gemini detects a diagram on this page
@@ -1050,13 +1050,13 @@ export async function extractQuestionsFromPdfInBrowser(
     opts.uploadScope === "full_set" ? subjectByQuestion : undefined
   )
 
-  // 6. Targeted gap recovery pass: detect any skipped question numbers (e.g. Q139-Q142 dropped by a dense batch)
-  //    using page text stems + Answer Key numbers and re-extract ONLY those exact questions per single page.
+  // 6. Targeted gap recovery pass: detect any skipped question numbers (e.g. Q139-Q150 dropped by a dense/timed-out/blocked batch)
+  //    using page text stems + Answer Key range, and re-extract those exact questions (splitting further to 1-2 Qs per call if needed).
   const pageByQuestionNumber = new Map<number, number>()
   const stemQuestionNumbers = new Set<number>()
   for (const p of targetPages) {
-    const txt = pageTexts[p - 1] || ""
-    const stemRe = /(?:^|\n)\s*Q(?:uestion)?\.?\s*(\d{1,3})\s*[.)]|(?:^|\n)\s*(\d{1,3})\s*\.\s+[A-Z]/gm
+    const txt = (pageTexts[p - 1] || "").replace(/\u00a0/g, " ")
+    const stemRe = /(?:^|\n|\s)Q(?:uestion)?\.?\s*(\d{1,3})\s*[.)]|(?:^|\n)\s*(\d{1,3})\s*\.\s+[A-Z]/gm
     let m: RegExpExecArray | null
     while ((m = stemRe.exec(txt)) !== null) {
       const qn = Number(m[1] || m[2])
@@ -1073,9 +1073,16 @@ export async function extractQuestionsFromPdfInBrowser(
   const keyNums = Object.keys(answerKeyMap)
     .map(Number)
     .filter((n) => Number.isFinite(n) && n >= 1 && n <= 300)
-  // Only trust Answer Key numbering as expected set when keys look sequential/substantial (>= 10 items)
+  // Trust Answer Key numbering (and fill internal sequence gaps like Scan QR items) when substantial
   if (keyNums.length >= 10) {
     for (const kn of keyNums) expectedNumSet.add(kn)
+    if (keyNums.length >= 20) {
+      const minKey = Math.min(...keyNums)
+      const maxKey = Math.max(...keyNums)
+      if (minKey === 1 && maxKey <= 250 && maxKey - keyNums.length <= 20) {
+        for (let n = 1; n <= maxKey; n++) expectedNumSet.add(n)
+      }
+    }
   }
 
   const expectedNumsSorted = Array.from(expectedNumSet).sort((a, b) => a - b)
@@ -1090,11 +1097,11 @@ export async function extractQuestionsFromPdfInBrowser(
   const missingNums = expectedNumsSorted.filter((n) => !initialPresent.has(n))
   let recoveredCount = 0
 
-  if (missingNums.length > 0 && missingNums.length <= 60 && failedWindows < totalWindows) {
+  if (missingNums.length > 0 && missingNums.length <= 80 && failedWindows < totalWindows) {
     const resolvePageForMissing = (qn: number): number | null => {
       const direct = pageByQuestionNumber.get(qn)
       if (direct) return direct
-      for (let dist = 1; dist <= 5; dist++) {
+      for (let dist = 1; dist <= 8; dist++) {
         const prevP = pageByQuestionNumber.get(qn - dist)
         if (prevP) return prevP
         const nextP = pageByQuestionNumber.get(qn + dist)
@@ -1114,7 +1121,7 @@ export async function extractQuestionsFromPdfInBrowser(
 
     const recoveryEntries = Array.from(missingByPage.entries())
       .sort((a, b) => a[0] - b[0])
-      .slice(0, 8)
+      .slice(0, 16)
 
     if (recoveryEntries.length > 0) {
       const previewLabel = missingNums
@@ -1129,27 +1136,82 @@ export async function extractQuestionsFromPdfInBrowser(
       })
 
       const beforeCount = merged.length
+      const targetPageSet = new Set(targetPages)
       let recCursor = 0
       const runRecoveryWorker = async () => {
         while (recCursor < recoveryEntries.length) {
           const [pageNum, qNums] = recoveryEntries[recCursor++]
-          let rendered: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>> | null = null
+          const nextPage = pageNum + 1
+          const hasNextPage = targetPageSet.has(nextPage)
+          const renderedPair: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>>[] = []
           try {
-            rendered = await renderPageToCanvasAndJpeg(pageNum)
-            const recRes = await parsePagesSlice([rendered], [pageNum], {
-              maxAttempts: 1,
-              requestTimeoutMs: 40_000,
+            const p1 = await renderPageToCanvasAndJpeg(pageNum)
+            renderedPair.push(p1)
+
+            // First try recovering all missing Q#s on this page in one focused request
+            const recRes = await parsePagesSlice([p1], [pageNum], {
+              maxAttempts: 2,
+              requestTimeoutMs: 42_000,
               targetQuestionNumbers: qNums,
             })
+            const foundOnTry1 = new Set<number>()
             if (recRes.questions && recRes.questions.length > 0) {
-              await cropQuestionsForSlice(recRes.questions, [rendered])
+              for (const rq of recRes.questions) {
+                if (typeof rq.questionNumber === "number") foundOnTry1.add(rq.questionNumber)
+              }
+              await cropQuestionsForSlice(recRes.questions, [p1])
+            }
+
+            // Any still-missing Q#s on this page -> retry individually (or with next page if likely split across break)
+            const stillLeft = qNums.filter((n) => !foundOnTry1.has(n))
+            if (stillLeft.length > 0 && stillLeft.length <= 10) {
+              let p2: Awaited<ReturnType<typeof renderPageToCanvasAndJpeg>> | null = null
+              if (hasNextPage) {
+                try {
+                  p2 = await renderPageToCanvasAndJpeg(nextPage)
+                  renderedPair.push(p2)
+                } catch {
+                  p2 = null
+                }
+              }
+
+              for (let i = 0; i < stillLeft.length; i += 2) {
+                const subBatch = stillLeft.slice(i, i + 2)
+                const subRes = await parsePagesSlice([p1], [pageNum], {
+                  maxAttempts: 1,
+                  requestTimeoutMs: 36_000,
+                  targetQuestionNumbers: subBatch,
+                })
+                const subFound = new Set<number>()
+                if (subRes.questions && subRes.questions.length > 0) {
+                  for (const rq of subRes.questions) {
+                    if (typeof rq.questionNumber === "number") subFound.add(rq.questionNumber)
+                  }
+                  await cropQuestionsForSlice(subRes.questions, [p1])
+                }
+
+                // If a single question still came back missing and spills across a page break, check [pageNum, pageNum + 1]
+                const unrecovered = subBatch.filter((n) => !subFound.has(n))
+                if (unrecovered.length > 0 && p2) {
+                  const bridgeRes = await parsePagesSlice([p1, p2], [pageNum, nextPage], {
+                    maxAttempts: 1,
+                    requestTimeoutMs: 42_000,
+                    targetQuestionNumbers: unrecovered,
+                  })
+                  if (bridgeRes.questions && bridgeRes.questions.length > 0) {
+                    await cropQuestionsForSlice(bridgeRes.questions, [p1, p2])
+                  }
+                }
+              }
             }
           } catch {
             // Best-effort gap recovery; keep all previously extracted questions intact
           } finally {
-            if (rendered?.canvas) {
-              rendered.canvas.width = 0
-              rendered.canvas.height = 0
+            for (const r of renderedPair) {
+              if (r?.canvas) {
+                r.canvas.width = 0
+                r.canvas.height = 0
+              }
             }
           }
         }

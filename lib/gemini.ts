@@ -397,5 +397,8 @@ export async function generateContentWithKeyRotation(
     }
   }
 
+  if (/RECITATION/i.test(lastErrorMessage)) {
+    throw new Error(`Gemini blocked this batch with RECITATION (${lastErrorMessage})`)
+  }
   throw new Error(`All ${keys.length} Gemini API key(s) failed. Last error: ${lastErrorMessage}`)
 }

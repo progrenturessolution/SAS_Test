@@ -1082,3 +1082,136 @@ test("mergeExtractedBankQuestions keeps repeated Q numbers across subjects/chapt
   assert.equal(seqMerged.length, 1)
   assert.equal(seqMerged[0].questionNumber, 7)
 })
+
+test("JSON structured import preserves item metadata, aligns chapter aliases/grades, and marks empty answers Pending Review", () => {
+  const jsonDefaults = {
+    examTargets: ["NEET"],
+    subject: "AUTO",
+    isPYQ: true,
+    pyqYear: 2024,
+    pyqReference: "Stale Modal Filename",
+    preferItemMetadata: true,
+  }
+
+  const missingAns = normalizeImportedBankItem(
+    {
+      questionNumber: 78,
+      examTargets: ["MHT_CET"],
+      subject: "Mathematics",
+      classLevel: "12",
+      chapter: "Relations and Functions",
+      isPYQ: true,
+      pyqYear: 2025,
+      pyqReference: "MHT CET 2025 25th April Evening Shift",
+      questionText: "Find the value of the improper integral over the symmetric interval.",
+      options: ["8/3", "-8/3", "2/3", "-2/3"],
+      correctAnswer: "",
+      marks: 2,
+      negativeMark: 0,
+      answerNeedsReview: true,
+      explanation: "Key says Scan QR.",
+    },
+    jsonDefaults
+  )
+
+  assert.ok(missingAns)
+  assert.equal(missingAns.correctAnswer, "Pending Review")
+  assert.equal(missingAns.answerNeedsReview, true)
+  assert.deepEqual(missingAns.examTargets, ["MHT_CET"])
+  assert.equal(missingAns.pyqYear, 2025)
+  assert.equal(missingAns.pyqReference, "MHT CET 2025 25th April Evening Shift")
+  assert.equal(missingAns.marks, 2)
+  assert.equal(missingAns.negativeMark, 0)
+  assert.equal(missingAns.chapter, "Functions")
+  assert.equal(missingAns.classLevel, "11")
+  assert.equal(isBankOptionMarkedCorrect(missingAns, "8/3", 0), false)
+
+  const chemAlias = normalizeImportedBankItem(
+    {
+      questionNumber: 31,
+      subject: "Chemistry",
+      chapter: "Elements of Groups 1 and 2",
+      questionText: "Colour of alkaline earth metals in liquid ammonia?",
+      options: ["Crimson red", "Orange", "Deep blue black", "Faint green"],
+      correctAnswer: "C",
+      marks: 1,
+      negativeMark: 0,
+    },
+    jsonDefaults
+  )
+  assert.ok(chemAlias)
+  assert.equal(chemAlias.chapter, "Elements of Group 1 and 2")
+  assert.equal(chemAlias.classLevel, "11")
+  assert.equal(chemAlias.correctAnswer, "Deep blue black")
+
+  const phyAlias = normalizeImportedBankItem(
+    {
+      questionNumber: 115,
+      subject: "Physics",
+      chapter: "Work, Energy and Power",
+      questionText: "Calculate work done and power for constant force vector.",
+      options: ["20 J, 10 W", "15 J, 7.5 W", "13 J, 6.5 W", "10 J, 5 W"],
+      correctAnswer: "B",
+      marks: 1,
+      negativeMark: 0,
+    },
+    jsonDefaults
+  )
+  assert.ok(phyAlias)
+  assert.equal(phyAlias.chapter, "Laws of Motion")
+  assert.equal(phyAlias.classLevel, "11")
+
+  const probGrade = normalizeImportedBankItem(
+    {
+      questionNumber: 52,
+      subject: "Mathematics",
+      chapter: "Probability",
+      classLevel: "12",
+      questionText: "Find conditional probability that patient has disease d2.",
+      options: ["1/4", "1/2", "1/5", "1/7"],
+      correctAnswer: "A",
+      marks: 2,
+      negativeMark: 0,
+    },
+    jsonDefaults
+  )
+  assert.ok(probGrade)
+  assert.equal(probGrade.chapter, "Probability")
+  assert.equal(probGrade.classLevel, "11")
+})
+
+test("parseAnswerKeyDetailsFromText keeps valid keys on rows containing multiple Scan QR, Bonus, or Dropped markers", () => {
+  const pages = [
+    `Answer Key
+Mathematics
+76. A 77. C 78. Scan QR 79. B 80. C
+91. Scan QR 92. A 93. C 94. A 95. Scan QR
+96. D 97. Bonus 98. B 99. Dropped 100. A
+Physics
+136. A 137. C 138. Scan QR 139. C 140. D`,
+  ].join("\f")
+
+  const { answerKeyMap, subjectByQuestion } = parseAnswerKeyDetailsFromText(pages)
+  assert.equal(answerKeyMap["76"], "A")
+  assert.equal(answerKeyMap["77"], "C")
+  assert.equal(answerKeyMap["78"], undefined)
+  assert.equal(answerKeyMap["79"], "B")
+  assert.equal(answerKeyMap["80"], "C")
+  assert.equal(answerKeyMap["91"], undefined)
+  assert.equal(answerKeyMap["92"], "A")
+  assert.equal(answerKeyMap["93"], "C")
+  assert.equal(answerKeyMap["94"], "A")
+  assert.equal(answerKeyMap["95"], undefined)
+  assert.equal(answerKeyMap["96"], "D")
+  assert.equal(answerKeyMap["97"], undefined)
+  assert.equal(answerKeyMap["98"], "B")
+  assert.equal(answerKeyMap["99"], undefined)
+  assert.equal(answerKeyMap["100"], "A")
+  assert.equal(answerKeyMap["136"], "A")
+  assert.equal(answerKeyMap["137"], "C")
+  assert.equal(answerKeyMap["138"], undefined)
+  assert.equal(answerKeyMap["139"], "C")
+  assert.equal(answerKeyMap["140"], "D")
+  assert.equal(subjectByQuestion["92"], "Mathematics")
+  assert.equal(subjectByQuestion["139"], "Physics")
+})

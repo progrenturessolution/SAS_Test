@@ -1,7 +1,12 @@
 import http from "node:http"
+import fs from "node:fs"
+import path from "node:path"
+import { createRequire } from "node:module"
 import next from "next"
 import { Server as SocketIOServer } from "socket.io"
 import { jwtVerify } from "jose"
+
+const require = createRequire(import.meta.url)
 
 const SUPPORT_SOCKET_PATH = "/api/socket/io"
 const SUPPORT_ADMIN_ROOM = "support:admins"
@@ -73,11 +78,33 @@ function computePresenceSnapshot(io) {
   return { adminOnlineCount, onlineInstituteIds }
 }
 
+// Detect if native SWC binary is blocked (e.g. Windows Application Control) and fall back to installed WASM + Webpack
+let useTurbopack = dev
+if (dev) {
+  let nativeSwcAvailable = true
+  try {
+    require("@next/swc-win32-x64-msvc")
+  } catch {
+    nativeSwcAvailable = false
+  }
+  if (!nativeSwcAvailable) {
+    const wasmDir = path.join(process.cwd(), "node_modules", "@next", "swc-wasm-nodejs")
+    if (fs.existsSync(path.join(wasmDir, "wasm.js"))) {
+      if (!process.env.NEXT_TEST_WASM_DIR) {
+        process.env.NEXT_TEST_WASM_DIR = wasmDir
+      }
+      useTurbopack = false
+      console.warn("> Native SWC unavailable; using @next/swc-wasm-nodejs + webpack fallback.")
+    }
+  }
+}
+
 const app = next({
   dev,
   hostname: hostname === "0.0.0.0" ? "localhost" : hostname,
   port,
-  turbopack: dev,
+  turbopack: useTurbopack,
+  ...(dev && !useTurbopack ? { webpack: true } : {}),
 })
 
 const handle = app.getRequestHandler()

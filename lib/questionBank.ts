@@ -62,6 +62,7 @@ export interface BankImportDefaults {
   pyqReference?: string
   difficulty?: CanonicalDifficulty
   sourceFile?: string
+  preferItemMetadata?: boolean
 }
 
 export interface NormalizedBankQuestionInput {
@@ -229,6 +230,7 @@ const CHAPTER_ALIAS_MAP: Record<string, string> = {
   "communication systems": "Electromagnetic Waves and Communication System",
   "electromagnetic waves": "Electromagnetic Waves and Communication System",
   "work power and energy": "Laws of Motion",
+  "work energy and power": "Laws of Motion",
   "motion in a straight line": "Motion in a Plane",
   // Chemistry
   "chemical bonding and molecular structure": "Chemical Bonding",
@@ -236,6 +238,7 @@ const CHAPTER_ALIAS_MAP: Record<string, string> = {
   "periodic table and periodicity": "Modern Periodic Table",
   "classification of elements and periodicity": "Modern Periodic Table",
   "s block elements": "Elements of Group 1 and 2",
+  "elements of groups 1 and 2": "Elements of Group 1 and 2",
   "hydrogen": "Elements of Group 1 and 2",
   "p block elements": "Elements of Groups 16, 17 and 18",
   "d and f block elements": "Transition and Inner Transition Elements",
@@ -271,6 +274,7 @@ const CHAPTER_ALIAS_MAP: Record<string, string> = {
   "complex numbers": "Complex Numbers",
   "quadratic equation and inequalities": "Complex Numbers",
   "permutations and combinations": "Permutations and Combination",
+  "relations and functions": "Functions",
   "binomial theorem": "Methods of Induction and Binomial Theorem",
   "mathematical induction": "Methods of Induction and Binomial Theorem",
   "mathematical reasoning": "Mathematical Logic",
@@ -285,11 +289,18 @@ export function resolveBankChapter(
   rawChapter: string | undefined,
   subject: string,
   examTarget?: string,
-  preferredClass?: string
+  preferredClass?: string,
+  opts?: { alignGradeToChapter?: boolean }
 ): { chapter: string; classLevel: string } {
   const normSub = normalizeBankSubject(subject)
   const subChapters = CHAPTERS_DATABASE.filter((c) => c.subject === normSub)
   const cleanRaw = String(rawChapter || "").trim()
+  const pickGrade = (matchedGrade: string) =>
+    opts?.alignGradeToChapter
+      ? matchedGrade
+      : preferredClass === "11" || preferredClass === "12"
+        ? preferredClass
+        : matchedGrade
 
   if (cleanRaw) {
     const cleanLower = cleanRaw.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()
@@ -301,14 +312,14 @@ export function resolveBankChapter(
       if (aliasedCh) {
         return {
           chapter: aliasedCh.name,
-          classLevel: preferredClass === "11" || preferredClass === "12" ? preferredClass : aliasedCh.grade,
+          classLevel: pickGrade(aliasedCh.grade),
         }
       }
     }
     // 1. Exact case-insensitive match
     const exact = subChapters.find((c) => c.name.toLowerCase() === cleanRaw.toLowerCase())
     if (exact) {
-      return { chapter: exact.name, classLevel: preferredClass === "11" || preferredClass === "12" ? preferredClass : exact.grade }
+      return { chapter: exact.name, classLevel: pickGrade(exact.grade) }
     }
     // 2. Token inclusion match
     const partial = subChapters.find((c) => {
@@ -316,14 +327,14 @@ export function resolveBankChapter(
       return chNorm.includes(cleanLower) || cleanLower.includes(chNorm)
     })
     if (partial) {
-      return { chapter: partial.name, classLevel: preferredClass === "11" || preferredClass === "12" ? preferredClass : partial.grade }
+      return { chapter: partial.name, classLevel: pickGrade(partial.grade) }
     }
     // 3. Subtopic match
     const bySubtopic = subChapters.find((c) =>
       (c.subtopics || []).some((st) => st.toLowerCase().includes(cleanLower) || cleanLower.includes(st.toLowerCase()))
     )
     if (bySubtopic) {
-      return { chapter: bySubtopic.name, classLevel: preferredClass === "11" || preferredClass === "12" ? preferredClass : bySubtopic.grade }
+      return { chapter: bySubtopic.name, classLevel: pickGrade(bySubtopic.grade) }
     }
     // Preserve custom chapter name cleanly if valid
     return {
@@ -537,7 +548,8 @@ export function normalizeImportedBankItem(
     resolvedChapterInput,
     subject,
     examTargets[0],
-    rawClass === "11" || rawClass === "12" ? rawClass : defaults.classLevel
+    rawClass === "11" || rawClass === "12" ? rawClass : defaults.classLevel,
+    defaults.preferItemMetadata && !defaults.lockChapter ? { alignGradeToChapter: true } : undefined
   )
 
   const lockAsPractice = defaults.isPYQ === false && raw.isPYQ !== true
@@ -554,12 +566,15 @@ export function normalizeImportedBankItem(
     : raw.isPYQ !== undefined
       ? Boolean(raw.isPYQ)
       : validYear !== null || Boolean(defaults.isPYQ)
+  const rawRefTrimmed = String(raw.pyqReference || "").trim()
   const pyqReference = String(
-    defaults.pyqReference ||
-      (isPYQ
-        ? raw.pyqReference ||
-          (validYear ? `${examTargets[0].replace("_", " ")} ${validYear}` : `${examTargets[0].replace("_", " ")} PYQ`)
-        : "")
+    defaults.preferItemMetadata && isPYQ && rawRefTrimmed
+      ? rawRefTrimmed
+      : defaults.pyqReference ||
+        (isPYQ
+          ? rawRefTrimmed ||
+            (validYear ? `${examTargets[0].replace("_", " ")} ${validYear}` : `${examTargets[0].replace("_", " ")} PYQ`)
+          : "")
   ).trim()
 
   const rawDifficulty = String(raw.difficulty ?? defaults.difficulty ?? "medium").toLowerCase().trim()
@@ -766,7 +781,7 @@ export function normalizeImportedBankItem(
     options,
     ...(hasOptionImages ? { optionImages } : {}),
     ...(hasOptionDiagramBoxes ? { optionDiagramBoxes: validOptionDiagramBoxes, optionDiagramPageIndex } : {}),
-    correctAnswer: answerMissing ? (options[0] || "Pending Review") : correctAnswer,
+    correctAnswer: answerMissing ? "Pending Review" : correctAnswer,
     ...(fibBlanks ? { blanks: fibBlanks, caseInsensitive: true } : {}),
     explanation: explanation || (isPYQ && validYear ? `Standard ${pyqReference} solution.` : "Concept verified solution."),
     marks,
@@ -983,6 +998,7 @@ export async function parsePageImagesWithAI(params: {
     params.sectionSubjectHint ? `Section subject context: ${params.sectionSubjectHint}.` : "",
     "RULES:",
     "1. Read ALL math/physics/chemistry expressions, fractions, powers, roots, subscripts, vectors, matrices (\\begin{bmatrix}...\\end{bmatrix}), integrals, chemical equations (\\ce{...}), and tables directly from the PAGE IMAGES into valid KaTeX LaTeX ($...$ / $$...$$). Never omit math symbols or leave blank gaps.",
+    "1b. SIGN & SYMBOL FIDELITY: Double-check every '+' vs '-' sign (especially in fractions, exponents like ^{-1}/^{-4}, equations, and options), '<' vs '>' vs '\\le' vs '\\ge', '\\times' vs 'x', '\\log' vs '\\ln', vector bars/arrows/hats (\\bar{a}, \\vec{F}, \\hat{i}), Greek letters (\\alpha,\\beta,\\gamma,\\varepsilon,\\mu,\\Omega,\\Delta,\\pi,\\theta,\\lambda,\\phi,\\omega), degree/angstrom (^\\circ, \\overset{\\circ}{\\mathrm{A}}), and ion charges/subscripts (\\mathrm{SO_4^{2-}}, \\mathrm{Mn^{2+}}).",
     "2. Format Match List-I / List-II tables cleanly as Markdown tables inside questionText.",
     "3. Never use **bold** Markdown stars (write plain labels like 'Statement I :'). Ignore watermarks ('ExamGOAL'), QR codes, and promo banners.",
     "4. Output ONLY complete questions whose stem + all options (or Numerical prompt) appear clearly in the images. Always preserve exact \"questionNumber\".",
@@ -1052,13 +1068,13 @@ export async function parsePageImagesWithAI(params: {
 
   let res: Awaited<ReturnType<typeof generateContentWithKeyRotation>>
   try {
-    res = await runExtractCall(visualPrompt, 0.08)
+    res = await runExtractCall(visualPrompt, 0.2)
   } catch (err: any) {
     const errMsg = String(err?.message || "")
-    // Slightly looser temperature + explicit OCR-to-JSON framing clears deterministic RECITATION triggers on standard PYQs
+    // Higher temperature + structured OCR framing clears transient RECITATION triggers on standard notation
     if (/RECITATION/i.test(errMsg)) {
-      const retryPrompt = `${visualPrompt}\n\nNote: Perform structured OCR conversion into JSON objects (normalize notation and spacing cleanly to KaTeX format).`
-      res = await runExtractCall(retryPrompt, 0.45)
+      const retryPrompt = `${visualPrompt}\n\nNote: Convert each visible prompt, formula, and option directly into clean KaTeX JSON objects.`
+      res = await runExtractCall(retryPrompt, 0.55)
     } else {
       throw err
     }

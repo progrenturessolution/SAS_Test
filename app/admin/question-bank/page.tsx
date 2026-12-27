@@ -24,6 +24,7 @@ import {
   ImagePlus,
   Eraser,
   ArrowLeftRight,
+  Copy,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Toaster } from "@/components/ui/toaster"
@@ -147,6 +148,45 @@ interface BankQuestionRow {
 
 const SUBJECT_OPTIONS: CompetitiveSubject[] = ["Physics", "Chemistry", "Mathematics", "Biology"]
 
+const CHATGPT_JSON_PROMPT = `Read the attached PYQ question paper PDF visually page by page (do NOT rely only on plain text extraction because math/chemistry formulas may be vector graphics or images).
+
+Extract ALL questions from the PDF in order (every single subject and every question, without skipping any) into a single strictly valid, downloadable JSON file.
+
+Strict rules:
+1. Keep exact question wording and all options verbatim — do NOT paraphrase, shorten, or skip any question.
+2. Wrap all math, physics, and chemistry formulas in $...$ using KaTeX-compatible LaTeX, and double-escape every backslash in JSON (e.g. \\\\frac, \\\\mathrm, \\\\text, \\\\times, \\\\sqrt, \\\\rightarrow).
+3. Match every question strictly to the official Answer Key inside the PDF (do NOT guess answers). Set "correctAnswer" to the option letter ("A", "B", "C", or "D") for MCQs, or the exact numerical value string for numerical questions (with "questionFormat": "fib").
+4. If an answer key entry is missing / says "Scan QR" / "Bonus" / "Dropped", set "answerNeedsReview": true and leave "correctAnswer": "" (or add your solved suggestion in "explanation").
+5. Detect the exam automatically into "examTargets": ["MHT_CET"] or ["JEE_MAIN"] or ["JEE_ADVANCED"] or ["NEET"]. Detect "pyqYear" (integer) and "pyqReference" (exact paper + date + shift name from the PDF cover/footer).
+6. Set exact "subject" ("Physics", "Chemistry", "Mathematics", or "Biology"), accurate "classLevel" ("11" or "12"), and standard NCERT/HSC "chapter" name.
+7. Set marking scheme per exam:
+   - MHT_CET: Mathematics marks=2, Physics/Chemistry/Biology marks=1, negativeMark=0
+   - JEE_MAIN / JEE_ADVANCED / NEET: marks=4, negativeMark=1 (unless PDF states otherwise)
+8. For any question containing a diagram/figure, set "questionFormat": "diagram" and keep exact text. If the 4 options themselves are diagrams, set "options": ["Option A", "Option B", "Option C", "Option D"].
+9. Before outputting, verify the JSON count equals the exact total number of questions in the PDF with no duplicates or missing numbers, and validate that the JSON parses cleanly.
+
+Use this exact schema for every item:
+{
+  "questionNumber": 1,
+  "examTargets": ["MHT_CET"],
+  "subject": "Chemistry",
+  "classLevel": "12",
+  "chapter": "Chapter Name",
+  "isPYQ": true,
+  "pyqYear": 2025,
+  "pyqReference": "Exact Paper Title Date Shift",
+  "questionFormat": "mcq_single",
+  "difficulty": "medium",
+  "questionText": "...",
+  "options": ["...", "...", "...", "..."],
+  "correctAnswer": "A",
+  "marks": 1,
+  "negativeMark": 0,
+  "answerNeedsReview": false
+}
+
+Output ONLY the downloadable valid JSON array (no extra text). If the output is too long for one response, use Python/Code Interpreter to write the complete JSON to a .json file and give me the download link.`
+
 const FORMAT_OPTIONS = [
   { value: "mcq_single", label: "MCQ (Single Correct)" },
   { value: "mcq_multi", label: "MCQ (Multiple Correct)" },
@@ -238,6 +278,7 @@ function SuperAdminQuestionBankInner() {
   // Upload / Parse Modal
   const [showImportModal, setShowImportModal] = useState(initialOpenUpload)
   const importFileRef = useRef<HTMLInputElement>(null)
+  const importScrollRef = useRef<HTMLDivElement>(null)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importRawText, setImportRawText] = useState("")
   const [importExamTargets, setImportExamTargets] = useState<string[]>(
@@ -268,7 +309,14 @@ function SuperAdminQuestionBankInner() {
   const [previewItems, setPreviewItems] = useState<BankQuestionRow[]>([])
   const [previewSubjectFilter, setPreviewSubjectFilter] = useState<string>("all")
   const [previewOnlyReview, setPreviewOnlyReview] = useState(false)
+  const [previewFromJson, setPreviewFromJson] = useState(false)
+  const [jsonMetaSummary, setJsonMetaSummary] = useState<{
+    count: number
+    subjects: string[]
+    needsReview: number
+  } | null>(null)
   const [previewSelected, setPreviewSelected] = useState<Set<number>>(new Set())
+  const [pendingAnswerTick, setPendingAnswerTick] = useState<{ previewIdx: number; optIdx: number } | null>(null)
   const [savingImport, setSavingImport] = useState(false)
   const [editingPreviewIndex, setEditingPreviewIndex] = useState<number | null>(null)
 
@@ -415,6 +463,17 @@ function SuperAdminQuestionBankInner() {
     )
   }
 
+  const previewNeedsReviewCount = useMemo(
+    () => previewItems.filter((it) => Boolean(it.answerNeedsReview)).length,
+    [previewItems]
+  )
+
+  const togglePreviewOnlyReview = () => {
+    setPendingAnswerTick(null)
+    setPreviewOnlyReview((prev) => !prev)
+    importScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
   const resetImportModal = () => {
     setImportFile(null)
     setImportRawText("")
@@ -422,14 +481,97 @@ function SuperAdminQuestionBankInner() {
     setPreviewItems([])
     setPreviewSubjectFilter("all")
     setPreviewOnlyReview(false)
+    setPreviewFromJson(false)
+    setJsonMetaSummary(null)
     setPreviewSelected(new Set())
+    setPendingAnswerTick(null)
     setParseMethodLabel("")
     if (importFileRef.current) importFileRef.current.value = ""
   }
 
-  const handleSelectImportFile = (file: File | null) => {
+  const handleCopyChatGptPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(CHATGPT_JSON_PROMPT)
+      toast.success("ChatGPT JSON prompt copied! Attach your PDF in ChatGPT and paste it.")
+    } catch {
+      toast.error("Could not copy to clipboard — please allow clipboard access.")
+    }
+  }
+
+  const handleSelectImportFile = async (file: File | null) => {
     setImportFile(file)
+    setJsonMetaSummary(null)
     if (!file) return
+
+    if (file.name.toLowerCase().endsWith(".json")) {
+      try {
+        const text = await file.text()
+        const parsed = JSON.parse(text)
+        const arr: Array<Record<string, unknown>> = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === "object" && Array.isArray((parsed as any).questions)
+            ? (parsed as any).questions
+            : []
+        if (arr.length === 0) {
+          toast.error("JSON file has no questions array.")
+          return
+        }
+        const first = arr[0] || {}
+        const subjectsFound = Array.from(
+          new Set(arr.map((q) => String(q?.subject || "").trim()).filter(Boolean))
+        )
+        const examsFound = Array.from(
+          new Set(
+            arr.flatMap((q) =>
+              Array.isArray(q?.examTargets)
+                ? q.examTargets.map((e) => String(e || "").trim()).filter(Boolean)
+                : []
+            )
+          )
+        )
+        const validExamIds = examsFound.filter((e) => EXAM_TARGETS.some((t) => t.id === e))
+        if (validExamIds.length > 0) setImportExamTargets(validExamIds)
+
+        if (subjectsFound.length > 1) {
+          setUploadScope("full_set")
+        } else if (subjectsFound.length === 1 && SUBJECT_OPTIONS.includes(subjectsFound[0] as CompetitiveSubject)) {
+          setUploadScope("subject_wise")
+          setImportSubject(subjectsFound[0] as CompetitiveSubject)
+        }
+
+        const yrVal = Number(first.pyqYear ?? first.year ?? 0)
+        const hasPyqFlag = arr.some((q) => q?.isPYQ === true) || (yrVal >= 1999 && yrVal <= 2026)
+        setImportIsPYQ(hasPyqFlag)
+        if (yrVal >= 1999 && yrVal <= 2026) setImportPyqYear(String(Math.round(yrVal)))
+
+        const refStr = String(first.pyqReference || "").trim()
+        if (refStr) {
+          setImportPyqReference(refStr)
+        } else {
+          setImportPyqReference(
+            suggestPaperReferenceFromFilename(
+              file.name,
+              validExamIds.length > 0 ? validExamIds : importExamTargets,
+              yrVal >= 1999 && yrVal <= 2026 ? yrVal : null
+            )
+          )
+        }
+
+        const needsReview = arr.filter(
+          (q) => Boolean(q?.answerNeedsReview) || !String(q?.correctAnswer ?? "").trim()
+        ).length
+        setJsonMetaSummary({ count: arr.length, subjects: subjectsFound, needsReview })
+        toast.success(
+          `JSON ready: ${arr.length} questions detected${refStr ? ` (${refStr})` : ""}${
+            needsReview > 0 ? ` · ${needsReview} flagged for review` : ""
+          }`
+        )
+      } catch (err: any) {
+        toast.error(`Invalid JSON file: ${err?.message || "syntax error"}. Check escaped LaTeX backslashes.`)
+      }
+      return
+    }
+
     const meta = extractPaperMetaFromText(file.name)
     if (meta.examTarget && (!importExamTargets.length || importExamTargets.length === 1)) {
       setImportExamTargets([meta.examTarget])
@@ -526,6 +668,7 @@ function SuperAdminQuestionBankInner() {
             setPreviewItems(extracted)
             setPreviewSubjectFilter("all")
             setPreviewOnlyReview(false)
+            setPendingAnswerTick(null)
             setParseMethodLabel(pdfRes.extractionMethod)
             const newIndices = new Set<number>()
             extracted.forEach((q, idx) => {
@@ -587,17 +730,24 @@ function SuperAdminQuestionBankInner() {
       if (!res.ok) throw new Error(data.error || "Failed to parse questions")
 
       const extracted: BankQuestionRow[] = Array.isArray(data.questions) ? data.questions : []
+      const isJsonFile = Boolean(importFile && importFile.name.toLowerCase().endsWith(".json"))
       setPreviewItems(extracted)
       setPreviewSubjectFilter("all")
       setPreviewOnlyReview(false)
+      setPreviewFromJson(isJsonFile)
+      setPendingAnswerTick(null)
       setParseMethodLabel(data.extractionMethod || "")
       const newIndices = new Set<number>()
       extracted.forEach((q, idx) => {
         if (!q.alreadyExists) newIndices.add(idx)
       })
       setPreviewSelected(newIndices)
+      const reviewNote =
+        Number(data.needsReviewCount || 0) > 0 ? ` · ${data.needsReviewCount} need answer review` : ""
       toast.success(
-        `Extracted ${extracted.length} question(s)${data.duplicateCount > 0 ? ` (${data.duplicateCount} already in bank)` : ""}!`
+        `Extracted ${extracted.length} question(s)${isJsonFile ? " from JSON" : ""}${reviewNote}${
+          data.duplicateCount > 0 ? ` (${data.duplicateCount} already in bank)` : ""
+        }!`
       )
     } catch (err: any) {
       toast.error(err?.message || "Failed to parse document")
@@ -608,15 +758,40 @@ function SuperAdminQuestionBankInner() {
   }
 
   const handlePreviewSelectCorrectOption = (previewIdx: number, optIdx: number) => {
-    setPreviewItems((prev) =>
-      prev.map((q, i) => {
-        if (i !== previewIdx) return q
-        const label = `Option ${["A", "B", "C", "D"][optIdx] || optIdx + 1}`
-        const optText = String(q.options?.[optIdx] || "").trim()
-        const nextAnswer = optText || label
-        return { ...q, correctAnswer: nextAnswer, answerNeedsReview: false }
-      })
+    const targetQ = previewItems[previewIdx]
+    if (!targetQ) return
+    const optText = String(targetQ.options?.[optIdx] || "")
+    if (isBankOptionMarkedCorrect(targetQ, optText, optIdx)) {
+      if (pendingAnswerTick?.previewIdx === previewIdx) setPendingAnswerTick(null)
+      return
+    }
+    setPendingAnswerTick({ previewIdx, optIdx })
+  }
+
+  const confirmPendingAnswerTick = () => {
+    if (!pendingAnswerTick) return
+    const { previewIdx, optIdx } = pendingAnswerTick
+    const targetQ = previewItems[previewIdx]
+    if (!targetQ) {
+      setPendingAnswerTick(null)
+      return
+    }
+    const letter = ["A", "B", "C", "D"][optIdx] || String(optIdx + 1)
+    const label = `Option ${letter}`
+    const optText = String(targetQ.options?.[optIdx] || "").trim()
+    const nextAnswer = optText || label
+    const nextItems = previewItems.map((q, i) =>
+      i === previewIdx ? { ...q, correctAnswer: nextAnswer, answerNeedsReview: false } : q
     )
+    const remainingReview = nextItems.filter((it) => Boolean(it.answerNeedsReview)).length
+    setPreviewItems(nextItems)
+    setPendingAnswerTick(null)
+    if (previewOnlyReview && remainingReview === 0) {
+      setPreviewOnlyReview(false)
+      toast.success(`Q${targetQ.questionNumber || previewIdx + 1} set to Option ${letter} · All flagged answers reviewed!`)
+    } else {
+      toast.success(`Q${targetQ.questionNumber || previewIdx + 1} answer confirmed as Option ${letter}`)
+    }
   }
 
   const handlePreviewRemoveItem = (previewIdx: number) => {
@@ -628,6 +803,12 @@ function SuperAdminQuestionBankInner() {
         else if (selectedIdx > previewIdx) next.add(selectedIdx - 1)
       })
       return next
+    })
+    setPendingAnswerTick((prev) => {
+      if (!prev) return null
+      if (prev.previewIdx === previewIdx) return null
+      if (prev.previewIdx > previewIdx) return { ...prev, previewIdx: prev.previewIdx - 1 }
+      return prev
     })
     toast.success("Removed question from upload preview")
   }
@@ -740,6 +921,10 @@ function SuperAdminQuestionBankInner() {
   }
 
   const handleSavePreviewToBank = async () => {
+    if (pendingAnswerTick !== null) {
+      toast.warning("Please confirm or cancel the pending answer selection before saving.")
+      return
+    }
     const selectedQuestions = previewItems.filter((_, idx) => previewSelected.has(idx))
     if (selectedQuestions.length === 0) {
       toast.error("Select at least one question to import.")
@@ -765,6 +950,7 @@ function SuperAdminQuestionBankInner() {
         body: JSON.stringify({
           questions: selectedQuestions,
           sourceFile: importFile?.name || "Pasted Import",
+          preferItemMetadata: previewFromJson,
           defaults: {
             examTargets: importExamTargets,
             subject: uploadScope === "full_set" ? "AUTO" : importSubject,
@@ -938,7 +1124,7 @@ function SuperAdminQuestionBankInner() {
             className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Upload size={13} />
-            <span>Upload PYQ PDF</span>
+            <span>Upload PYQ / JSON</span>
           </button>
         </div>
       </div>
@@ -1456,7 +1642,7 @@ function SuperAdminQuestionBankInner() {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+            <div ref={importScrollRef} className="p-6 overflow-y-auto space-y-5 flex-1">
               {previewItems.length === 0 ? (
                 <>
                   {/* Upload Scope Selector: Subject-wise vs Full Question Set */}
@@ -1665,17 +1851,19 @@ function SuperAdminQuestionBankInner() {
                       </>
                     )}
 
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700 block mb-1">PDF / Word Extraction Mode</label>
-                      <select
-                        value={importParseMode}
-                        onChange={(e) => setImportParseMode(e.target.value as "smart_ai" | "pattern")}
-                        className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
-                      >
-                        <option value="smart_ai">Smart AI Extractor (Best for PDF/Word &amp; LaTeX)</option>
-                        <option value="pattern">Fast Pattern Parser (Clean Q1/A/B/C/D files)</option>
-                      </select>
-                    </div>
+                    {!(importFile && importFile.name.toLowerCase().endsWith(".json")) && (
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 block mb-1">PDF / Word Extraction Mode</label>
+                        <select
+                          value={importParseMode}
+                          onChange={(e) => setImportParseMode(e.target.value as "smart_ai" | "pattern")}
+                          className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
+                        >
+                          <option value="smart_ai">Smart AI Extractor (Best for PDF/Word &amp; LaTeX)</option>
+                          <option value="pattern">Fast Pattern Parser (Clean Q1/A/B/C/D files)</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {/* File Upload Box */}
@@ -1684,7 +1872,9 @@ function SuperAdminQuestionBankInner() {
                       ref={importFileRef}
                       type="file"
                       accept=".pdf,.docx,.xlsx,.xls,.csv,.json,.txt"
-                      onChange={(e) => handleSelectImportFile(e.target.files?.[0] || null)}
+                      onChange={(e) => {
+                        void handleSelectImportFile(e.target.files?.[0] || null)
+                      }}
                       className="hidden"
                     />
                     <div className="w-11 h-11 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mx-auto">
@@ -1692,13 +1882,23 @@ function SuperAdminQuestionBankInner() {
                     </div>
                     <div>
                       <p className="text-xs sm:text-sm font-semibold text-slate-800">
-                        {importFile ? importFile.name : "Select PDF, Word (.docx), Excel/CSV, or JSON file"}
+                        {importFile ? importFile.name : "Select JSON (Recommended), PDF, Word (.docx), or Excel/CSV"}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Supports text &amp; scanned PDFs, MS Word `.docx` files, spreadsheets, and structured JSON arrays.
+                        Direct <strong>.json</strong> import skips AI OCR completely (exact LaTeX, answers &amp; diagrams in 1 second).
                       </p>
+                      {jsonMetaSummary && (
+                        <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                          <CheckCircle2 size={12} />
+                          <span>
+                            {jsonMetaSummary.count} questions ready
+                            {jsonMetaSummary.subjects.length > 0 ? ` · ${jsonMetaSummary.subjects.join(", ")}` : ""}
+                            {jsonMetaSummary.needsReview > 0 ? ` · ${jsonMetaSummary.needsReview} need answer review` : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => importFileRef.current?.click()}
@@ -1706,11 +1906,19 @@ function SuperAdminQuestionBankInner() {
                       >
                         Choose File
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyChatGptPrompt}
+                        className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-[#324158] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy size={13} /> Copy ChatGPT Prompt
+                      </button>
                       {importFile && (
                         <button
                           type="button"
                           onClick={() => {
                             setImportFile(null)
+                            setJsonMetaSummary(null)
                             if (importFileRef.current) importFileRef.current.value = ""
                           }}
                           className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
@@ -1837,7 +2045,7 @@ function SuperAdminQuestionBankInner() {
                         {needsReviewCount > 0 && (
                           <button
                             type="button"
-                            onClick={() => setPreviewOnlyReview((p) => !p)}
+                            onClick={togglePreviewOnlyReview}
                             className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
                               previewOnlyReview
                                 ? "bg-rose-600 text-white border-rose-600"
@@ -1905,7 +2113,7 @@ function SuperAdminQuestionBankInner() {
                               )}
                               {q.answerNeedsReview && (
                                 <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                                  Check Answer
+                                  {q.correctAnswer === "Pending Review" ? "Pending Review" : "Check Answer"}
                                 </span>
                               )}
                             </div>
@@ -1961,24 +2169,30 @@ function SuperAdminQuestionBankInner() {
                                   const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
                                   const optImg = q.optionImages?.[oi]
                                   const isAns = isBankOptionMarkedCorrect(q, opt, oi)
+                                  const isPendingTick =
+                                    pendingAnswerTick?.previewIdx === idx && pendingAnswerTick?.optIdx === oi
                                   const showOptText = !optImg || !/^Option\s+[A-D]$/i.test(opt.trim())
                                   return (
                                     <button
                                       key={oi}
                                       type="button"
                                       onClick={() => handlePreviewSelectCorrectOption(idx, oi)}
-                                      title="Click to mark this option as the correct answer"
+                                      title="Click to select this option, then confirm to save"
                                       className={`text-left px-2.5 py-2 rounded-lg border flex items-start gap-2 transition-all cursor-pointer ${
-                                        isAns
-                                          ? "bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold ring-1 ring-emerald-300/60"
-                                          : "bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-white"
+                                        isPendingTick
+                                          ? "bg-amber-50 border-amber-400 text-amber-950 font-semibold ring-1 ring-amber-300/70"
+                                          : isAns
+                                            ? "bg-emerald-50 border-emerald-400 text-emerald-950 font-semibold ring-1 ring-emerald-300/60"
+                                            : "bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-white"
                                       }`}
                                     >
                                       <span
                                         className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold shrink-0 ${
-                                          isAns
-                                            ? "bg-emerald-600 text-white"
-                                            : "bg-white border border-slate-200 text-slate-600"
+                                          isPendingTick
+                                            ? "bg-amber-500 text-white"
+                                            : isAns
+                                              ? "bg-emerald-600 text-white"
+                                              : "bg-white border border-slate-200 text-slate-600"
                                         }`}
                                       >
                                         {isAns ? <Check size={12} /> : label}
@@ -1997,9 +2211,38 @@ function SuperAdminQuestionBankInner() {
                                   )
                                 })}
                               </div>
-                              <p className="text-[10px] text-slate-400">
-                                Click an option to tick correct answer, or use Edit / Fix to change images, swap options, or clean text.
-                              </p>
+                              {pendingAnswerTick?.previewIdx === idx ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                                  <span>
+                                    Set{" "}
+                                    <strong>
+                                      Option {["A", "B", "C", "D"][pendingAnswerTick.optIdx] || pendingAnswerTick.optIdx + 1}
+                                    </strong>{" "}
+                                    as the correct answer for{" "}
+                                    <strong>{q.questionNumber ? `Q${q.questionNumber}` : `#${idx + 1}`}</strong>?
+                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPendingAnswerTick(null)}
+                                      className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={confirmPendingAnswerTick}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Check size={12} /> Confirm Answer
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="text-[10px] text-slate-400">
+                                  Click an option and confirm to change the correct answer, or use Edit / Fix to update images, swap options, or clean text.
+                                </p>
+                              )}
                             </div>
                           ) : (
                             <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -2021,7 +2264,22 @@ function SuperAdminQuestionBankInner() {
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/70">
+            <div className="px-6 py-4 border-t border-slate-100 flex flex-wrap items-center justify-end gap-3 bg-slate-50/70">
+              {previewItems.length > 0 && previewNeedsReviewCount > 0 && (
+                <button
+                  type="button"
+                  onClick={togglePreviewOnlyReview}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
+                    previewOnlyReview
+                      ? "bg-rose-600 text-white border-rose-600 hover:bg-rose-700"
+                      : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                  }`}
+                >
+                  {previewOnlyReview
+                    ? `Show All (${previewItems.length})`
+                    : `Check Answer (${previewNeedsReviewCount})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowImportModal(false)}

@@ -163,15 +163,31 @@ export async function POST(req: Request) {
 
       if (fileNameLower.endsWith(".json")) {
         usedExtractionMethod = "JSON Structured Import"
-        const jsonVal = JSON.parse(buffer.toString("utf8"))
+        let jsonVal: unknown
+        try {
+          jsonVal = JSON.parse(buffer.toString("utf8"))
+        } catch (parseErr: any) {
+          return NextResponse.json(
+            {
+              error: `Invalid JSON file (${parseErr?.message || "syntax error"}). Make sure LaTeX backslashes are double-escaped (e.g. \\\\frac, \\\\mathrm).`,
+            },
+            { status: 400 }
+          )
+        }
         const arr = Array.isArray(jsonVal)
           ? jsonVal
-          : jsonVal && Array.isArray(jsonVal.questions)
-            ? jsonVal.questions
+          : jsonVal && typeof jsonVal === "object" && Array.isArray((jsonVal as any).questions)
+            ? (jsonVal as any).questions
             : []
+        const jsonDefaults: BankImportDefaults = {
+          ...defaults,
+          preferItemMetadata: true,
+        }
         extractedItems = arr
           .map((item: unknown) =>
-            item && typeof item === "object" ? normalizeImportedBankItem(item as Record<string, unknown>, defaults) : null
+            item && typeof item === "object"
+              ? normalizeImportedBankItem(item as Record<string, unknown>, jsonDefaults)
+              : null
           )
           .filter((x: NormalizedBankQuestionInput | null): x is NormalizedBankQuestionInput => x !== null)
       } else if (fileNameLower.endsWith(".xlsx") || fileNameLower.endsWith(".xls") || fileNameLower.endsWith(".csv")) {

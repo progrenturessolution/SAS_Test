@@ -493,7 +493,9 @@ export function parseAnswerKeyDetailsFromText(text: string): {
       for (let k = matchedSpans.length - 1; k >= 0; k--) {
         residual = residual.slice(0, matchedSpans[k].start) + " " + residual.slice(matchedSpans[k].end)
       }
-      const leftoverLetters = residual.replace(/\b(?:answer\s*key|ans(?:wer)?|key)\b/gi, "").replace(/[^a-zA-Z]/g, "")
+      const leftoverLetters = residual
+        .replace(/\b(?:answer\s*key|ans(?:wer)?|key|scan\s*qr|bonus|dropped|cancelled|canceled|grace|n\/?a|nil)\b/gi, "")
+        .replace(/[^a-zA-Z]/g, "")
       if (leftoverLetters.length > 6) continue
 
       validKeyLines += 1
