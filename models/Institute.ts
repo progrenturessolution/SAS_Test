@@ -64,7 +64,7 @@ const InstituteSchema = new Schema<IInstitute>(
       maxDepartments: { type: Number, default: 10 },
       examTypes: {
         type: [String],
-        default: ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"],
+        default: ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM"],
       },
       customQuestionTypes: {
         type: [String],

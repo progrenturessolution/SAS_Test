@@ -69,7 +69,7 @@ const EXAM_ACCESS_OPTIONS = [
   {
     value: "COMPETITIVE",
     label: "Competitive Test",
-    description: "Access to AI Competitive Test Studio (NEET, JEE, MHT-CET, etc.)",
+    description: "Access to AI Competitive Test Studio (NEET, JEE, MHT CET PCM/PCB, etc.)",
   },
   {
     value: "OTHER",
@@ -86,7 +86,7 @@ const EXAM_ACCESS_OPTIONS = [
 function normalizeExamTypes(rawTypes: string[] = [], features?: any): string[] {
   const result: string[] = []
   const hasComp = rawTypes.some((t) =>
-    ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(String(t).toUpperCase())
+    ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(String(t).toUpperCase())
   )
   const hasOther = rawTypes.some((t) => ["OTHER", "OTHER_EXAMS"].includes(String(t).toUpperCase()))
   const hasAspirants = features?.aspirantsManagement === false

@@ -366,7 +366,7 @@ export function resolveTenantFeatureAccess(params: {
   const orgHasCompetitive =
     !expired &&
     rawExamTypes.some((t) =>
-      ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
+      ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(t)
     ) &&
     features.neetJeeGenerator !== false
 

@@ -1,6 +1,6 @@
 import { CHAPTERS_DATABASE, EXAM_TARGETS } from "@/lib/curriculumData"
 
-const VALID_EXAM_TARGETS = new Set(["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"])
+const VALID_EXAM_TARGETS = new Set(["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"])
 
 export function normalizeExamTargetValue(raw: string): string {
   const upper = String(raw || "")
@@ -11,7 +11,9 @@ export function normalizeExamTargetValue(raw: string): string {
   if (upper.includes("NEET")) return "NEET"
   if (upper.includes("JEE_ADV") || upper.includes("IIT")) return "JEE_ADVANCED"
   if (upper.includes("JEE")) return "JEE_MAIN"
-  if (upper.includes("MHT") || upper.includes("CET")) return "MHT_CET"
+  if (upper.includes("MHT") || upper.includes("CET")) {
+    return upper.includes("PCB") ? "MHT_CET_PCB" : "MHT_CET"
+  }
   if (upper.includes("CBSE") || upper.includes("BOARD") || upper.includes("NCERT")) return "CBSE_BOARD"
   return VALID_EXAM_TARGETS.has(upper) ? upper : "NEET"
 }
@@ -57,6 +59,7 @@ export function inferExplicitExamFromPaperText(text?: string): string | null {
   if (/\bjee[\s_-]*mains?\b|2025-jee-mains-question|grafite-jee-mains|jee-main-2025|soughed\/jee-main/i.test(s)) {
     return "JEE_MAIN"
   }
+  if (/\bmht[\s_-]*cet[\s_-]*(?:\(|–|-|\s)*pcb\b/i.test(s)) return "MHT_CET_PCB"
   if (/\bmht[\s_-]*cet\b/i.test(s)) return "MHT_CET"
   if (/\b(?:cbse|ncert|board)\b/i.test(s)) return "CBSE_BOARD"
   return null
@@ -352,6 +355,7 @@ export function extractPaperMetaFromText(text: string): {
   if (lower.includes("jee advanced") || lower.includes("jee (adv")) examTarget = "JEE_ADVANCED"
   else if (lower.includes("jee main")) examTarget = "JEE_MAIN"
   else if (lower.includes("neet")) examTarget = "NEET"
+  else if (/\bmht[\s_-]*cet[\s_-]*(?:\(|–|-|\s)*pcb\b/i.test(sample)) examTarget = "MHT_CET_PCB"
   else if (lower.includes("mht-cet") || lower.includes("mht cet")) examTarget = "MHT_CET"
 
   const pyqYear = extractPyqYearFromText(sample)

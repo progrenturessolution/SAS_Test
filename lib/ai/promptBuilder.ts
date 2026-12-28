@@ -166,8 +166,11 @@ function getExamProfileGuidance(examTarget?: string, subject = ""): string {
           : "",
       ].filter(Boolean).join("\n")
     case "MHT_CET":
+    case "MHT_CET_PCB":
       return [
-        "Exam Profile (MHT-CET Pattern): Maharashtra HSC + NCERT aligned fast-solving speed-and-accuracy exam. Direct to two-step conceptual + numerical items solvable in 45-75 seconds without overly convoluted multi-part ambiguity.",
+        examTarget === "MHT_CET_PCB"
+          ? "Exam Profile (MHT CET PCB Pattern): Maharashtra HSC + NCERT aligned fast-solving speed-and-accuracy medical/pharmacy entrance exam (Physics, Chemistry, Biology). Direct to two-step conceptual + numerical items solvable in 45-75 seconds without overly convoluted multi-part ambiguity."
+          : "Exam Profile (MHT CET PCM Pattern): Maharashtra HSC + NCERT aligned fast-solving speed-and-accuracy engineering entrance exam (Physics, Chemistry, Mathematics). Direct to two-step conceptual + numerical items solvable in 45-75 seconds without overly convoluted multi-part ambiguity.",
         isChem
           ? "MHT-CET Chemistry Focus: Textbook-standard named reactions & reagent schemes (e.g., Benzene + Conc. HNO₃ with Conc. H₂SO₄ at 333 K, CH₃CH₂I + aq. KOH -> ethanol + KI, Williamson synthesis, Grignard, Haloalkanes/Arenes, Alcohols/Phenols/Ethers), hybridization/IUPAC chains, first-order half-life, Raoult/osmotic colligative numericals, transition & coordination complexes, and solubility comparisons."
           : "",

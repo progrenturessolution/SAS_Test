@@ -139,7 +139,7 @@ export async function POST(req: Request) {
       maxStudents = 100,
       maxExams = 20,
       maxDepartments = 10,
-      examTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"],
+      examTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM"],
       customQuestionTypes = ["mcq", "assertion", "truefalse", "descriptive", "fillblanks", "coding"],
       features = { neetJeeGenerator: true, aiProctoring: true, pdfImport: true },
       validUntil,
@@ -194,7 +194,7 @@ export async function POST(req: Request) {
     const hasCompetitive =
       !isCollege &&
       rawIncomingTypes.some((t: string) =>
-        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(String(t).toUpperCase())
+        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(String(t).toUpperCase())
       )
     const hasOther =
       !isCollege &&
@@ -205,7 +205,7 @@ export async function POST(req: Request) {
 
     const finalExamTypes: string[] = ["EXAM", "CUSTOM"]
     if (hasCompetitive) {
-      finalExamTypes.push("COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD")
+      finalExamTypes.push("COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD")
     }
     if (hasOther) {
       finalExamTypes.push("OTHER", "OTHER_EXAMS")

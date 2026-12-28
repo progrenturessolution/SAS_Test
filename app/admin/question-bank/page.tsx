@@ -157,10 +157,11 @@ Strict rules:
 2. Wrap all math, physics, and chemistry formulas in $...$ using KaTeX-compatible LaTeX, and double-escape every backslash in JSON (e.g. \\\\frac, \\\\mathrm, \\\\text, \\\\times, \\\\sqrt, \\\\rightarrow).
 3. Match every question strictly to the official Answer Key inside the PDF (do NOT guess answers). Set "correctAnswer" to the option letter ("A", "B", "C", or "D") for MCQs, or the exact numerical value string for numerical questions (with "questionFormat": "fib").
 4. If an answer key entry is missing / says "Scan QR" / "Bonus" / "Dropped", set "answerNeedsReview": true and leave "correctAnswer": "" (or add your solved suggestion in "explanation").
-5. Detect the exam automatically into "examTargets": ["MHT_CET"] or ["JEE_MAIN"] or ["JEE_ADVANCED"] or ["NEET"]. Detect "pyqYear" (integer) and "pyqReference" (exact paper + date + shift name from the PDF cover/footer).
+5. Detect the exam automatically into "examTargets": ["MHT_CET"] (PCM), ["MHT_CET_PCB"] (PCB), ["JEE_MAIN"], ["JEE_ADVANCED"], or ["NEET"]. Detect "pyqYear" (integer) and "pyqReference" (exact paper + date + shift name from the PDF cover/footer).
 6. Set exact "subject" ("Physics", "Chemistry", "Mathematics", or "Biology"), accurate "classLevel" ("11" or "12"), and standard NCERT/HSC "chapter" name.
 7. Set marking scheme per exam:
-   - MHT_CET: Mathematics marks=2, Physics/Chemistry/Biology marks=1, negativeMark=0
+   - MHT_CET (PCM): Mathematics marks=2, Physics/Chemistry marks=1, negativeMark=0
+   - MHT_CET_PCB (PCB): Physics/Chemistry/Biology marks=1, negativeMark=0
    - JEE_MAIN / JEE_ADVANCED / NEET: marks=4, negativeMark=1 (unless PDF states otherwise)
 8. For any question containing a diagram/figure, set "questionFormat": "diagram" and keep exact text. If the 4 options themselves are diagrams, set "options": ["Option A", "Option B", "Option C", "Option D"].
 9. Before outputting, verify the JSON count equals the exact total number of questions in the PDF with no duplicates or missing numbers, and validate that the JSON parses cleanly.
@@ -468,6 +469,26 @@ function SuperAdminQuestionBankInner() {
     () => previewItems.filter((it) => Boolean(it.answerNeedsReview)).length,
     [previewItems]
   )
+
+  const previewPaperMeta = useMemo(() => {
+    const firstPyq = previewItems.find((it) => it.pyqReference?.trim())
+    const title =
+      (previewFromJson ? firstPyq?.pyqReference?.trim() : "") ||
+      importPyqReference.trim() ||
+      firstPyq?.pyqReference?.trim() ||
+      ""
+    const year =
+      (previewFromJson ? firstPyq?.pyqYear : null) ||
+      (importIsPYQ && importPyqYear ? Number(importPyqYear) : null) ||
+      firstPyq?.pyqYear ||
+      null
+    const examId =
+      (previewFromJson ? firstPyq?.examTargets?.[0] : "") ||
+      importExamTargets[0] ||
+      ""
+    const examTitle = EXAM_TARGETS.find((ex) => ex.id === examId)?.title || ""
+    return { title, year, examTitle }
+  }, [previewItems, previewFromJson, importPyqReference, importIsPYQ, importPyqYear, importExamTargets])
 
   const togglePreviewOnlyReview = () => {
     setPendingAnswerTick(null)
@@ -1126,7 +1147,7 @@ function SuperAdminQuestionBankInner() {
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Upload previous year PDFs or add single questions for{" "}
-            <strong className="text-slate-700">NEET, JEE Main, JEE Advanced, MHT-CET &amp; Board</strong>.
+            <strong className="text-slate-700">NEET, JEE Main, JEE Advanced, MHT CET PCM, MHT CET PCB &amp; Board</strong>.
           </p>
         </div>
 
@@ -1646,13 +1667,31 @@ function SuperAdminQuestionBankInner() {
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
+              <div className="min-w-0">
                 <h2 className="text-base font-bold text-slate-900">
                   Implement PYQ Set or Chapter Questions
                 </h2>
-                <p className="text-xs text-slate-500">
-                  1. Choose Exam &amp; Year → 2. Upload Paper (PDF / Word / Excel / JSON) → 3. Save directly to Question Bank.
-                </p>
+                {previewPaperMeta.title ? (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-xs font-semibold text-[#324158] break-words">
+                      {previewPaperMeta.title}
+                    </span>
+                    {previewPaperMeta.examTitle && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#eaf0f8] text-[#2D3A4A] text-[10px] font-bold">
+                        {previewPaperMeta.examTitle}
+                      </span>
+                    )}
+                    {previewPaperMeta.year && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                        {previewPaperMeta.year}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    1. Choose Exam &amp; Year → 2. Upload Paper (PDF / Word / Excel / JSON) → 3. Save directly to Question Bank.
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -1865,7 +1904,7 @@ function SuperAdminQuestionBankInner() {
                             type="text"
                             value={importPyqReference}
                             onChange={(e) => setImportPyqReference(e.target.value)}
-                            placeholder="e.g. MHT-CET 2025 (19 Apr Shift 1)"
+                            placeholder="e.g. MHT CET PCM 2025 (19 Apr Shift 1)"
                             className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-white"
                           />
                         </div>
@@ -1967,7 +2006,24 @@ function SuperAdminQuestionBankInner() {
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#eaf0f8] border border-[#cbd5e1] rounded-2xl p-3.5">
-                    <div className="text-xs text-[#324158]">
+                    <div className="text-xs text-[#324158] min-w-0">
+                      {previewPaperMeta.title && (
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="text-sm font-extrabold text-slate-900 break-words">
+                            {previewPaperMeta.title}
+                          </span>
+                          {previewPaperMeta.examTitle && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#2D3A4A] text-white text-[10px] font-bold">
+                              {previewPaperMeta.examTitle}
+                            </span>
+                          )}
+                          {previewPaperMeta.year && (
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-slate-300 text-[#324158] text-[10px] font-bold">
+                              {previewPaperMeta.year}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <span className="font-bold">Parsed {previewItems.length} Questions</span>
                       {parseMethodLabel ? <span className="text-slate-600"> via {parseMethodLabel}</span> : null}
                       <span className="block text-[11px] text-slate-600 mt-0.5">
@@ -2539,7 +2595,7 @@ function SuperAdminQuestionBankInner() {
                       onChange={(e) =>
                         setModalQuestion((prev) => (prev ? { ...prev, pyqReference: e.target.value } : prev))
                       }
-                      placeholder="e.g. MHT-CET 2025 (19 Apr Shift 1)"
+                      placeholder="e.g. MHT CET PCM 2025 (19 Apr Shift 1)"
                       className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                     />
                   </div>

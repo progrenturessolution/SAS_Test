@@ -485,7 +485,7 @@ export const getSynchronizedConfigs = (exam: ExamTarget, subjects: CompetitiveSu
   let c11Weight = 20
   let c12Weight = 80
 
-  if (exam === "MHT_CET") {
+  if (exam === "MHT_CET" || exam === "MHT_CET_PCB") {
     c11Weight = 20
     c12Weight = 80
     subjects.forEach((sub) => {
@@ -787,7 +787,7 @@ export function EntranceExamStudio({
         const exam = data.exam
         setEditingExamId(exam._id)
         if (exam.title) setExamTitle(exam.title)
-        if (exam.examType && ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET"].includes(exam.examType)) {
+        if (exam.examType && ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB"].includes(exam.examType)) {
           setSelectedExam(exam.examType as ExamTarget)
         }
         if (exam.subject) {
@@ -1627,7 +1627,9 @@ export function EntranceExamStudio({
   const examOverviewName = useMemo(() => {
     switch (selectedExam) {
       case "MHT_CET":
-        return "MHT-CET"
+        return "MHT CET PCM"
+      case "MHT_CET_PCB":
+        return "MHT CET PCB"
       case "JEE_MAIN":
         return "JEE Main"
       case "JEE_ADVANCED":
@@ -2194,6 +2196,10 @@ export function EntranceExamStudio({
         { id: "mcq", weight: 0.84 },
         { id: "diagram", weight: 0.16 },
       ],
+      MHT_CET_PCB: [
+        { id: "mcq", weight: 0.84 },
+        { id: "diagram", weight: 0.16 },
+      ],
       JEE_MAIN: [
         { id: "mcq", weight: 0.68 },
         { id: "assertion", weight: 0.16 },
@@ -2254,7 +2260,7 @@ export function EntranceExamStudio({
       return next
     })
     setDifficulty("balanced")
-    if (selectedExam === "MHT_CET") {
+    if (selectedExam === "MHT_CET" || selectedExam === "MHT_CET_PCB") {
       setNegativeMarkingEnabled(false)
     }
     toast.success(`Applied recommended ${currentExamMeta.title} practice pattern`)

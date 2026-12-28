@@ -46,10 +46,10 @@ export async function POST(req: Request) {
         }
         const allowedExamTypes = Array.isArray(inst?.limits?.examTypes)
           ? inst.limits.examTypes.map((type: string) => String(type).trim().toUpperCase())
-          : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "OTHER"]
+          : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM", "OTHER"]
 
         const hasCompetitiveAccess = allowedExamTypes.some((type: string) =>
-          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "OTHER", "OTHER_EXAMS"].includes(type)
+          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "OTHER", "OTHER_EXAMS"].includes(type)
         )
         if (!hasCompetitiveAccess) {
           return NextResponse.json(

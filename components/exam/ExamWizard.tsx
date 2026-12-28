@@ -4563,7 +4563,7 @@ export default function ExamWizard({ editId }: { editId?: string } = {}) {
           router.replace(`/admin/other-exams?edit=${activeEditId}`)
           return
         }
-        if (["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "COMPETITIVE", "CUET", "NDA", "BITSAT"].includes(examTypeStr)) {
+        if (["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "COMPETITIVE", "CUET", "NDA", "BITSAT"].includes(examTypeStr)) {
           router.replace(`/admin/ai-generator?edit=${activeEditId}`)
           return
         }

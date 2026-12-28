@@ -557,7 +557,7 @@ function UploadedPapersPageInner() {
         key={cardKey}
         className={`rounded-2xl p-4 sm:p-5 transition-all duration-500 flex flex-col justify-between gap-3.5 ${
           isHighlighted
-            ? "bg-blue-50/45 border-2 border-[#2D3A4A] ring-4 ring-blue-400/50 shadow-lg shadow-blue-200/70 scale-[1.01]"
+            ? "bg-emerald-50/55 border-2 border-emerald-500 ring-4 ring-emerald-400/45 shadow-lg shadow-emerald-200/70 scale-[1.01]"
             : "bg-white border border-slate-200/90 shadow-xs hover:shadow-sm"
         }`}
       >
@@ -565,7 +565,7 @@ function UploadedPapersPageInner() {
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {isHighlighted && (
-                <span className="px-2 py-0.5 rounded-full bg-[#2D3A4A] text-white text-[10px] font-bold animate-pulse">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold animate-pulse">
                   Just Uploaded
                 </span>
               )}

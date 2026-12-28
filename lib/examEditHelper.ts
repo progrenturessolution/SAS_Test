@@ -5,6 +5,7 @@ const ENTRANCE_EXAM_TYPES = new Set([
   "JEE_MAIN",
   "JEE_ADVANCED",
   "MHT_CET",
+  "MHT_CET_PCB",
   "CBSE_BOARD",
   "COMPETITIVE",
   "CUET",

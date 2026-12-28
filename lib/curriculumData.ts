@@ -1,4 +1,4 @@
-export type ExamTarget = "NEET" | "JEE_MAIN" | "JEE_ADVANCED" | "MHT_CET" | "CBSE_BOARD"
+export type ExamTarget = "NEET" | "JEE_MAIN" | "JEE_ADVANCED" | "MHT_CET" | "MHT_CET_PCB" | "CBSE_BOARD"
 
 export type GradeLevel = "11" | "12"
 
@@ -33,9 +33,9 @@ export interface ExamMetadata {
   officialSyllabusUrl: string
 }
 
-const ALL_EXAMS: ExamTarget[] = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"]
+const ALL_EXAMS: ExamTarget[] = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"]
 const PCM_EXAMS: ExamTarget[] = ["JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"]
-const PCB_EXAMS: ExamTarget[] = ["NEET", "MHT_CET", "CBSE_BOARD"]
+const PCB_EXAMS: ExamTarget[] = ["NEET", "MHT_CET_PCB", "CBSE_BOARD"]
 
 export const EXAM_TARGETS: ExamMetadata[] = [
   {
@@ -85,16 +85,31 @@ export const EXAM_TARGETS: ExamMetadata[] = [
   },
   {
     id: "MHT_CET",
-    title: "MHT-CET",
-    subtitle: "Maharashtra Common Entrance Test (PCM / PCB)",
-    badge: "State CET",
+    title: "MHT CET PCM",
+    subtitle: "Maharashtra Common Entrance Test (Physics, Chemistry, Mathematics)",
+    badge: "State CET · PCM",
     color: "from-amber-500 to-orange-700",
     accentColor: "amber",
-    subjects: ["Physics", "Chemistry", "Mathematics", "Biology"],
+    subjects: ["Physics", "Chemistry", "Mathematics"],
     defaultMarksPerQuestion: 2,
     defaultNegativeMarks: 0,
     supportsNumerical: false,
-    description: "Maharashtra State Board + NCERT aligned entrance pattern. Math carries 2 marks/Q, Physics/Chem/Bio 1 mark/Q, No negative marking.",
+    description: "Maharashtra State Board + NCERT aligned PCM entrance pattern. Math carries 2 marks/Q, Physics/Chemistry 1 mark/Q, No negative marking.",
+    syllabusYear: 2026,
+    officialSyllabusUrl: "https://cetcell.mahacet.org/syllabus-and-marking-scheme/",
+  },
+  {
+    id: "MHT_CET_PCB",
+    title: "MHT CET PCB",
+    subtitle: "Maharashtra Common Entrance Test (Physics, Chemistry, Biology)",
+    badge: "State CET · PCB",
+    color: "from-orange-500 to-rose-700",
+    accentColor: "amber",
+    subjects: ["Physics", "Chemistry", "Biology"],
+    defaultMarksPerQuestion: 1,
+    defaultNegativeMarks: 0,
+    supportsNumerical: false,
+    description: "Maharashtra State Board + NCERT aligned PCB entrance pattern. Physics/Chemistry/Biology carry 1 mark/Q (100 Bio + 50 Phy + 50 Chem), No negative marking.",
     syllabusYear: 2026,
     officialSyllabusUrl: "https://cetcell.mahacet.org/syllabus-and-marking-scheme/",
   },

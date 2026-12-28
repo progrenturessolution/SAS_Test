@@ -236,15 +236,15 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       const institute = await Institute.findById(session.instituteId).select("limits").lean()
       const allowedExamTypes = Array.isArray(institute?.limits?.examTypes)
         ? institute.limits.examTypes.map((type) => String(type).trim().toUpperCase())
-        : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "OTHER", "OTHER_EXAMS"]
+        : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM", "OTHER", "OTHER_EXAMS"]
       const examType = String(body.examType).trim().toUpperCase()
 
-      const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
+      const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
       const isStandardExam = ["CUSTOM", "EXAM", "DEPARTMENTAL"].includes(examType) || examType.startsWith("DEPARTMENTAL_")
       const isOtherExam = ["OTHER", "OTHER_EXAMS"].includes(examType)
 
       const hasCompAccess = allowedExamTypes.some((t) =>
-        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
+        ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(t)
       )
       // Standard Exams section is always enabled for all organizations
       const hasExamAccess = true

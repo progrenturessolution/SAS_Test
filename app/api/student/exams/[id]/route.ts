@@ -126,7 +126,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     const examType = String(body.examType || existingExam.examType || "NEET").trim().toUpperCase()
-    const allowedEntranceTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"]
+    const allowedEntranceTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM"]
     const normalizedExamType = allowedEntranceTypes.includes(examType) ? examType : "CUSTOM"
 
     let normalizedSections = existingExam.sections

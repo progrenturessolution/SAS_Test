@@ -137,7 +137,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       if (Array.isArray(body.limits.examTypes)) {
         const incomingTypes = body.limits.examTypes
         hasComp = incomingTypes.some((t: string) =>
-          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(String(t).toUpperCase())
+          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(String(t).toUpperCase())
         )
         const hasExam = incomingTypes.some((t: string) =>
           ["EXAM", "CUSTOM"].includes(String(t).toUpperCase())
@@ -151,7 +151,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
         finalExamTypes = ["EXAM", "CUSTOM"]
         if (hasComp) {
-          finalExamTypes.push("COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD")
+          finalExamTypes.push("COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD")
         }
         if (hasOther) {
           finalExamTypes.push("OTHER", "OTHER_EXAMS")

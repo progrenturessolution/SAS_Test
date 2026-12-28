@@ -153,16 +153,16 @@ export async function POST(req: Request) {
       const examType = String(body.examType || "CUSTOM").trim().toUpperCase()
       const allowedExamTypes = Array.isArray(institute.limits?.examTypes)
         ? institute.limits.examTypes.map((type) => String(type).trim().toUpperCase())
-        : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM", "EXAM", "COMPETITIVE", "OTHER", "OTHER_EXAMS"]
+        : ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM", "EXAM", "COMPETITIVE", "OTHER", "OTHER_EXAMS"]
 
-      const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
+      const isCompetitive = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "COMPETITIVE"].includes(examType)
       const isStandardExam = ["CUSTOM", "EXAM", "DEPARTMENTAL"].includes(examType)
       const isOtherExam = ["OTHER", "OTHER_EXAMS"].includes(examType)
 
       const hasCompAccess =
         !isCollegeOrg &&
         allowedExamTypes.some((t) =>
-          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD"].includes(t)
+          ["COMPETITIVE", "NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD"].includes(t)
         ) &&
         institute.limits?.features?.neetJeeGenerator !== false
       const hasExamAccess = true

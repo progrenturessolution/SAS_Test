@@ -162,7 +162,7 @@ export async function POST(req: Request) {
 
     const body = await req.json()
     const examType = String(body.examType || "NEET").trim().toUpperCase()
-    const allowedEntranceTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "CBSE_BOARD", "CUSTOM"]
+    const allowedEntranceTypes = ["NEET", "JEE_MAIN", "JEE_ADVANCED", "MHT_CET", "MHT_CET_PCB", "CBSE_BOARD", "CUSTOM"]
     const normalizedExamType = allowedEntranceTypes.includes(examType) ? examType : "CUSTOM"
 
     // Atomically claim one self-practice exam slot so concurrent submits cannot bypass admin quota

@@ -10,8 +10,10 @@ import {
   refineDiagramBox,
 } from "../lib/pdfDiagramUtils"
 import {
+  doesShiftReferenceBelongToExam,
   extractPaperMetaFromText,
   isBankOptionMarkedCorrect,
+  normalizeExamTargetValue,
   sanitizeExtractedOptionText,
   sanitizeExtractedQuestionText,
   suggestPaperReferenceFromFilename,
@@ -1214,4 +1216,19 @@ Physics
   assert.equal(answerKeyMap["140"], "D")
   assert.equal(subjectByQuestion["92"], "Mathematics")
   assert.equal(subjectByQuestion["139"], "Physics")
+})
+
+test("MHT CET PCM and MHT CET PCB normalize, detect metadata, and isolate paper ownership cleanly", () => {
+  assert.equal(normalizeExamTargetValue("MHT CET PCM"), "MHT_CET")
+  assert.equal(normalizeExamTargetValue("MHT-CET"), "MHT_CET")
+  assert.equal(normalizeExamTargetValue("MHT CET PCB"), "MHT_CET_PCB")
+  assert.equal(normalizeExamTargetValue("MHT_CET_PCB"), "MHT_CET_PCB")
+
+  assert.equal(extractPaperMetaFromText("MHT CET PCB 2025 10th April Shift 1.pdf").examTarget, "MHT_CET_PCB")
+  assert.equal(extractPaperMetaFromText("MHT CET 2025 25th April Evening Shift.pdf").examTarget, "MHT_CET")
+
+  assert.equal(doesShiftReferenceBelongToExam("MHT_CET", "MHT CET 2025 25th April Evening Shift"), true)
+  assert.equal(doesShiftReferenceBelongToExam("MHT_CET_PCB", "MHT CET 2025 25th April Evening Shift"), false)
+  assert.equal(doesShiftReferenceBelongToExam("MHT_CET_PCB", "MHT CET PCB 2025 Shift 1"), true)
+  assert.equal(doesShiftReferenceBelongToExam("MHT_CET", "MHT CET PCB 2025 Shift 1"), false)
 })
