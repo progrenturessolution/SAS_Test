@@ -1,7 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   FileText,
   Upload,
@@ -89,12 +90,22 @@ function sortPaperQuestions(list: PaperQuestionItem[]): PaperQuestionItem[] {
   })
 }
 
-export default function UploadedPapersPage() {
+function UploadedPapersPageInner() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const highlightParam = searchParams.get("highlight") || ""
+  const highlightYearParam = searchParams.get("highlightYear") || ""
+  const savedCountParam = searchParams.get("savedCount")
+  const skippedDuplicatesParam = searchParams.get("skippedDuplicates")
+
   const [papers, setPapers] = useState<UploadedPaperSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [totalPyqQuestions, setTotalPyqQuestions] = useState(0)
   const [legacyHfCount, setLegacyHfCount] = useState(0)
   const [purgingHf, setPurgingHf] = useState(false)
+  const [highlightedPaperKey, setHighlightedPaperKey] = useState<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handledHighlightRef = useRef<string | null>(null)
 
   // Filters & View Mode
   const [search, setSearch] = useState("")
@@ -315,6 +326,58 @@ export default function UploadedPapersPage() {
     void loadUploadedPapers()
   }, [loadUploadedPapers])
 
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (loading || !highlightParam || papers.length === 0) return
+    const token = `${highlightParam.toLowerCase()}::${highlightYearParam}`
+    if (handledHighlightRef.current === token) return
+
+    const normTarget = highlightParam.trim().toLowerCase()
+    const matched =
+      papers.find(
+        (p) =>
+          p.pyqReference.trim().toLowerCase() === normTarget &&
+          (!highlightYearParam || String(p.pyqYear ?? "") === highlightYearParam)
+      ) || papers.find((p) => p.pyqReference.trim().toLowerCase() === normTarget)
+
+    if (!matched) return
+    handledHighlightRef.current = token
+    const matchedKey = `${matched.pyqReference}::${matched.pyqYear ?? "na"}`
+    const cardDomId = `paper-card-${matched.pyqReference.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${matched.pyqYear ?? "na"}`
+
+    setActivePaper(null)
+    setSearch("")
+    setExamFilter("")
+    setYearFilter("")
+    setHighlightedPaperKey(matchedKey)
+
+    if (savedCountParam !== null) {
+      const skipped = Number(skippedDuplicatesParam || 0)
+      toast.success(
+        `Saved ${savedCountParam} question(s) to "${matched.pyqReference}"${
+          skipped > 0 ? ` (${skipped} duplicates skipped)` : ""
+        }!`
+      )
+    }
+
+    window.setTimeout(() => {
+      document.getElementById(cardDomId)?.scrollIntoView({ behavior: "smooth", block: "center" })
+    }, 120)
+
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedPaperKey(null)
+      highlightTimerRef.current = null
+    }, 6000)
+
+    router.replace("/admin/uploaded-papers", { scroll: false })
+  }, [loading, highlightParam, highlightYearParam, savedCountParam, skippedDuplicatesParam, papers, router])
+
   const availableYears = useMemo(() => {
     const yrs = new Set<number>()
     for (const p of papers) {
@@ -477,6 +540,10 @@ export default function UploadedPapersPage() {
     if (paper.pyqYear) viewParams.set("pyqYear", String(paper.pyqYear))
     viewParams.set("pyqReference", paper.pyqReference)
 
+    const cardKey = `${paper.pyqReference}::${paper.pyqYear ?? "na"}`
+    const cardDomId = `paper-card-${paper.pyqReference.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${paper.pyqYear ?? "na"}`
+    const isHighlighted = highlightedPaperKey === cardKey
+
     const subjectOrder = ["Physics", "Chemistry", "Mathematics", "Biology"]
     const orderedSubjects = [...paper.subjects].sort(
       (a, b) =>
@@ -486,12 +553,22 @@ export default function UploadedPapersPage() {
 
     return (
       <div
-        key={`${paper.pyqReference}::${paper.pyqYear ?? "na"}`}
-        className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs hover:shadow-sm transition-all flex flex-col justify-between gap-3.5"
+        id={cardDomId}
+        key={cardKey}
+        className={`rounded-2xl p-4 sm:p-5 transition-all duration-500 flex flex-col justify-between gap-3.5 ${
+          isHighlighted
+            ? "bg-blue-50/45 border-2 border-[#2D3A4A] ring-4 ring-blue-400/50 shadow-lg shadow-blue-200/70 scale-[1.01]"
+            : "bg-white border border-slate-200/90 shadow-xs hover:shadow-sm"
+        }`}
       >
         <div className="space-y-2.5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
+              {isHighlighted && (
+                <span className="px-2 py-0.5 rounded-full bg-[#2D3A4A] text-white text-[10px] font-bold animate-pulse">
+                  Just Uploaded
+                </span>
+              )}
               {paper.examTargets.map((ex) => (
                 <span
                   key={ex}
@@ -1285,6 +1362,14 @@ export default function UploadedPapersPage() {
         />
       )}
     </div>
+  )
+}
+
+export default function UploadedPapersPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Loading Uploaded Papers...</div>}>
+      <UploadedPapersPageInner />
+    </Suspense>
   )
 }
 

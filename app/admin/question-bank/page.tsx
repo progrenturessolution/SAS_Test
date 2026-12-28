@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   BookOpen,
   Upload,
@@ -198,6 +198,7 @@ const FORMAT_OPTIONS = [
 ]
 
 function SuperAdminQuestionBankInner() {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const initialExamParam = searchParams.get("exam") || ""
   const initialYearParam = searchParams.get("pyqYear") || ""
@@ -966,6 +967,16 @@ function SuperAdminQuestionBankInner() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to save questions")
 
+      const firstSavedPyq = selectedQuestions.find((q) => q.isPYQ || Boolean(q.pyqReference?.trim()))
+      const effectiveIsPyq = previewFromJson
+        ? Boolean(firstSavedPyq?.isPYQ ?? importIsPYQ)
+        : importIsPYQ
+      const targetPaperRef =
+        (previewFromJson && firstSavedPyq?.pyqReference?.trim()) || resolvedPaperRef
+      const targetPaperYear =
+        (previewFromJson && firstSavedPyq?.pyqYear) ||
+        (importIsPYQ && importPyqYear ? Number(importPyqYear) : null)
+
       toast.success(
         `Saved ${data.insertedCount} question(s) to Question Bank${
           data.skippedDuplicates > 0 ? ` (${data.skippedDuplicates} duplicates skipped)` : ""
@@ -973,6 +984,16 @@ function SuperAdminQuestionBankInner() {
       )
       setShowImportModal(false)
       resetImportModal()
+
+      if (effectiveIsPyq && targetPaperRef) {
+        const qp = new URLSearchParams()
+        qp.set("highlight", targetPaperRef)
+        if (targetPaperYear) qp.set("highlightYear", String(targetPaperYear))
+        if (data.insertedCount !== undefined) qp.set("savedCount", String(data.insertedCount))
+        if (data.skippedDuplicates > 0) qp.set("skippedDuplicates", String(data.skippedDuplicates))
+        router.push(`/admin/uploaded-papers?${qp.toString()}`)
+        return
+      }
       loadBank(1)
     } catch (err: any) {
       toast.error(err?.message || "Failed to save imported questions")
