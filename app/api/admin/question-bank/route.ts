@@ -491,7 +491,10 @@ export async function PUT(req: Request) {
     if (Array.isArray(body?.optionImages)) {
       existing.optionImages = body.optionImages.map((u: unknown) => String(u ?? "").trim())
     }
-    if (body?.correctAnswer !== undefined) existing.correctAnswer = body.correctAnswer
+    if (body?.correctAnswer !== undefined) {
+      existing.correctAnswer = body.correctAnswer
+      existing.markModified("correctAnswer")
+    }
     if (body?.explanation !== undefined) existing.explanation = String(body.explanation || "")
     if (body?.questionImage !== undefined) existing.questionImage = String(body.questionImage || "").trim() || undefined
     if (body?.marks !== undefined) existing.marks = Math.max(1, Number(body.marks) || 4)

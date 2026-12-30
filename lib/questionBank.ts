@@ -705,6 +705,14 @@ export function normalizeImportedBankItem(
     ? correctAnswer.length === 0
     : !String(correctAnswer || "").trim()
 
+  if (
+    Array.isArray(correctAnswer) &&
+    correctAnswer.length >= 2 &&
+    (questionFormat === "mcq_single" || questionFormat === "diagram" || questionFormat === "assertion")
+  ) {
+    questionFormat = "mcq_multi"
+  }
+
   const marks = Math.max(1, Number(raw.marks) || 4)
   const negativeMark = questionFormat === "descriptive" ? 0 : Math.max(0, Number(raw.negativeMark ?? 1) || 0)
   const explanation = stripMarkdownBoldStars(String(raw.explanation ?? raw.solution ?? "").trim())

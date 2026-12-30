@@ -34,6 +34,12 @@ import {
   PrintableExamPaper,
   type GeneratedCompetitiveQuestion,
 } from "@/components/admin/PrintableExamPaper"
+import {
+  QuestionBankUploadModal,
+  type UploadModalSavedMeta,
+} from "@/components/admin/QuestionBankUploadModal"
+
+const DEFAULT_UPLOAD_EXAMS = ["MHT_CET"]
 
 interface UploadedPaperSummary {
   pyqReference: string
@@ -104,6 +110,8 @@ function UploadedPapersPageInner() {
   const [legacyHfCount, setLegacyHfCount] = useState(0)
   const [purgingHf, setPurgingHf] = useState(false)
   const [highlightedPaperKey, setHighlightedPaperKey] = useState<string | null>(null)
+  const [showUploadModal, setShowUploadModal] = useState(false)
+  const [pendingHighlight, setPendingHighlight] = useState<UploadModalSavedMeta | null>(null)
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const handledHighlightRef = useRef<string | null>(null)
 
@@ -377,6 +385,48 @@ function UploadedPapersPageInner() {
 
     router.replace("/admin/uploaded-papers", { scroll: false })
   }, [loading, highlightParam, highlightYearParam, savedCountParam, skippedDuplicatesParam, papers, router])
+
+  useEffect(() => {
+    if (loading || !pendingHighlight || papers.length === 0) return
+    const normTarget = pendingHighlight.paperRef.trim().toLowerCase()
+    const matched =
+      papers.find(
+        (p) =>
+          p.pyqReference.trim().toLowerCase() === normTarget &&
+          (!pendingHighlight.paperYear || p.pyqYear === pendingHighlight.paperYear)
+      ) || papers.find((p) => p.pyqReference.trim().toLowerCase() === normTarget)
+
+    if (!matched) return
+    const matchedKey = `${matched.pyqReference}::${matched.pyqYear ?? "na"}`
+    const cardDomId = `paper-card-${matched.pyqReference.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${matched.pyqYear ?? "na"}`
+
+    setActivePaper(null)
+    setSearch("")
+    setExamFilter("")
+    setYearFilter("")
+    setHighlightedPaperKey(matchedKey)
+    setPendingHighlight(null)
+
+    window.setTimeout(() => {
+      document.getElementById(cardDomId)?.scrollIntoView({ behavior: "smooth", block: "center" })
+    }, 120)
+
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedPaperKey(null)
+      highlightTimerRef.current = null
+    }, 6000)
+  }, [loading, pendingHighlight, papers])
+
+  const handleUploadSaved = useCallback(
+    (meta: UploadModalSavedMeta) => {
+      if (meta.isPyq && meta.paperRef) {
+        setPendingHighlight(meta)
+      }
+      void loadUploadedPapers()
+    },
+    [loadUploadedPapers]
+  )
 
   const availableYears = useMemo(() => {
     const yrs = new Set<number>()
@@ -1021,13 +1071,14 @@ function UploadedPapersPageInner() {
             </div>
 
             <div className="flex flex-nowrap items-center gap-2 shrink-0">
-              <Link
-                href="/admin/question-bank?upload=1"
-                className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              <button
+                type="button"
+                onClick={() => setShowUploadModal(true)}
+                className="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white bg-[#2D3A4A] hover:bg-[#1E293B] shadow-xs transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Upload size={13} />
-                <span>Upload PYQ PDF</span>
-              </Link>
+                <span>Upload PYQ / JSON</span>
+              </button>
             </div>
           </div>
 
@@ -1199,15 +1250,16 @@ function UploadedPapersPageInner() {
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             {papers.length === 0
-              ? "Upload a previous year paper PDF from PYQ & Question Bank — every paper you import will show up cleanly here year-wise."
+              ? "Click Upload PYQ / JSON to upload a previous year paper (JSON or PDF) — every paper you import will show up cleanly here year-wise."
               : "Try clearing your search or exam/year filter."}
           </p>
-          <Link
-            href="/admin/question-bank?upload=1"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2D3A4A] text-white text-xs font-semibold hover:bg-[#1E293B]"
+          <button
+            type="button"
+            onClick={() => setShowUploadModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2D3A4A] text-white text-xs font-semibold hover:bg-[#1E293B] cursor-pointer"
           >
-            <Upload size={14} /> Upload Paper PDF
-          </Link>
+            <Upload size={14} /> Upload PYQ / JSON
+          </button>
         </div>
       ) : groupMode === "year" ? (
         <div className="space-y-6">
@@ -1361,6 +1413,15 @@ function UploadedPapersPageInner() {
           instituteName="PYQ Question Bank"
         />
       )}
+
+      <QuestionBankUploadModal
+        isOpen={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+        onSaved={handleUploadSaved}
+        initialExamTargets={DEFAULT_UPLOAD_EXAMS}
+        initialScope="full_set"
+        initialIsPYQ={true}
+      />
     </div>
   )
 }

@@ -1232,3 +1232,62 @@ test("MHT CET PCM and MHT CET PCB normalize, detect metadata, and isolate paper 
   assert.equal(doesShiftReferenceBelongToExam("MHT_CET_PCB", "MHT CET PCB 2025 Shift 1"), true)
   assert.equal(doesShiftReferenceBelongToExam("MHT_CET", "MHT CET PCB 2025 Shift 1"), false)
 })
+
+test("normalizeImportedBankItem preserves multiple correct answers (including options with commas) and upgrades format to mcq_multi", () => {
+  const defaults = {
+    examTargets: ["MHT_CET"],
+    subject: "Physics",
+    isPYQ: true,
+    pyqYear: 2025,
+    pyqReference: "MHT CET 2025 Shift 1",
+    preferItemMetadata: true,
+  }
+
+  const multiText = normalizeImportedBankItem(
+    {
+      questionNumber: 12,
+      subject: "Physics",
+      chapter: "Current Electricity",
+      questionFormat: "mcq_single",
+      questionText: "Find the valid pairs of (resistance, current).",
+      options: ["(1.5, 12)", "(2.0, 8)", "(3.0, 6)", "(4.0, 2)"],
+      correctAnswer: ["(1.5, 12)", "(3.0, 6)"],
+      marks: 2,
+      negativeMark: 0,
+    },
+    defaults
+  )
+  assert.ok(multiText)
+  assert.equal(multiText.questionFormat, "mcq_multi")
+  assert.equal(multiText.type, "mcq_multi")
+  assert.deepEqual(multiText.correctAnswer, ["(1.5, 12)", "(3.0, 6)"])
+  assert.equal(isBankOptionMarkedCorrect(multiText, multiText.options[0], 0), true)
+  assert.equal(isBankOptionMarkedCorrect(multiText, multiText.options[1], 1), false)
+  assert.equal(isBankOptionMarkedCorrect(multiText, multiText.options[2], 2), true)
+  assert.equal(isBankOptionMarkedCorrect(multiText, multiText.options[3], 3), false)
+
+  const multiDiagram = normalizeImportedBankItem(
+    {
+      questionNumber: 15,
+      subject: "Chemistry",
+      chapter: "Aldehydes, Ketones and Carboxylic Acids",
+      questionFormat: "diagram",
+      questionText: "Which of the following structures match?",
+      questionImage: "data:image/png;base64,abc123",
+      options: ["Option A", "Option B", "Option C", "Option D"],
+      optionImages: ["data:image/png;base64,o1", "data:image/png;base64,o2", "data:image/png;base64,o3", "data:image/png;base64,o4"],
+      correctAnswer: ["Option B", "Option D"],
+      marks: 1,
+      negativeMark: 0,
+    },
+    defaults
+  )
+  assert.ok(multiDiagram)
+  assert.equal(multiDiagram.questionFormat, "mcq_multi")
+  assert.equal(multiDiagram.type, "mcq_multi")
+  assert.equal(multiDiagram.questionImage, "data:image/png;base64,abc123")
+  assert.equal(multiDiagram.optionImages?.length, 4)
+  assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[1], 1), true)
+  assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[3], 3), true)
+  assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[0], 0), false)
+})

@@ -251,7 +251,7 @@ export function cleanDiagramPixelsAndGetTrim(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  opts?: { snappedToEmbedded?: boolean }
+  opts?: { snappedToEmbedded?: boolean; preserveWatermark?: boolean }
 ): DiagramCleanResult {
   if (!rgba || width < 4 || height < 4 || rgba.length < width * height * 4) {
     return { cleanedApplied: false, coreInkCount: 0, trimBox: null }
@@ -279,7 +279,7 @@ export function cleanDiagramPixelsAndGetTrim(
   }
 
   // Only scrub watermarks on light/white-background diagrams (never continuous-tone photos/dark figs)
-  const shouldCleanWatermark = brightCount / totalPixels >= 0.65
+  const shouldCleanWatermark = !opts?.preserveWatermark && brightCount / totalPixels >= 0.65
   if (shouldCleanWatermark) {
     for (let i = 0; i < rgba.length; i += 4) {
       const r = rgba[i]

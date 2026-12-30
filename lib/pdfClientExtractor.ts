@@ -354,7 +354,10 @@ function cropDiagramFromCanvas(
 
   try {
     const imgData = workCtx.getImageData(0, 0, sw, sh)
-    const cleanRes = cleanDiagramPixelsAndGetTrim(imgData.data, sw, sh, { snappedToEmbedded })
+    const cleanRes = cleanDiagramPixelsAndGetTrim(imgData.data, sw, sh, {
+      snappedToEmbedded,
+      preserveWatermark: true,
+    })
     if (!cleanRes.trimBox || cleanRes.coreInkCount < 8) {
       workCanvas.width = 0
       workCanvas.height = 0
