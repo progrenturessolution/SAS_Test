@@ -582,7 +582,7 @@ export function EntranceExamStudio({
   })
 
   // Blueprint Format Matrix & Per-Subject Distribution
-  const [generationMode, setGenerationMode] = useState<"manual" | "auto" | "bank">("manual")
+  const [generationMode, setGenerationMode] = useState<"manual" | "auto" | "bank">("bank")
   const [bankFilterMode, setBankFilterMode] = useState<"all" | "pyq_only" | "practice_only">("all")
   const [bankFillShortfallWithAi, setBankFillShortfallWithAi] = useState<boolean>(false)
   const [bankSubMode, setBankSubMode] = useState<"shift_paper" | "chapter_wise">("shift_paper")
@@ -650,8 +650,8 @@ export function EntranceExamStudio({
   const [questionCount, setQuestionCount] = useState<number>(0)
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "balanced" | "hard">("balanced")
   const [pattern, setPattern] = useState<"mcq_single" | "assertion_reason" | "mixed">("mixed")
-  const [focusPYQ, setFocusPYQ] = useState(true)
-  const [selectedPyqYears, setSelectedPyqYears] = useState<string[]>([...PYQ_YEAR_OPTIONS])
+  const [focusPYQ, setFocusPYQ] = useState(false)
+  const [selectedPyqYears, setSelectedPyqYears] = useState<string[]>([])
 
   // Step 2: Negative Marking States (Customizable in Blueprint Step)
   const [negativeMarkingEnabled, setNegativeMarkingEnabled] = useState<boolean>(false)
@@ -1075,11 +1075,12 @@ export function EntranceExamStudio({
             setSubjectTypeDist(savedGeneratorSetup.subjectTypeDist)
           }
           if (
-            savedGeneratorSetup.generationMode === "auto" ||
             savedGeneratorSetup.generationMode === "manual" ||
             savedGeneratorSetup.generationMode === "bank"
           ) {
             setGenerationMode(savedGeneratorSetup.generationMode)
+          } else if (savedGeneratorSetup.generationMode === "auto") {
+            setGenerationMode("manual")
           }
           if (
             savedGeneratorSetup.bankFilterMode === "all" ||
@@ -1110,7 +1111,9 @@ export function EntranceExamStudio({
             setFocusPYQ(savedGeneratorSetup.focusPYQ)
           }
           if (Array.isArray(savedGeneratorSetup.pyqYears)) {
-            setSelectedPyqYears(normalizePyqYears(savedGeneratorSetup.pyqYears))
+            setSelectedPyqYears(
+              normalizePyqYears(savedGeneratorSetup.pyqYears).filter((y) => Number(y) >= 2015)
+            )
           }
           if (
             savedGeneratorSetup.timingMode === "section_wise" ||
@@ -4405,22 +4408,6 @@ export function EntranceExamStudio({
                 </span>
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] text-[11px] sm:text-xs font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-              <span>NCERT Aligned</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[11px] sm:text-xs font-medium">
-              <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>
-                {!focusPYQ
-                  ? "Concept Practice"
-                  : selectedPyqYears.length === PYQ_YEAR_OPTIONS.length
-                    ? "1999–2026 PYQ Bank"
-                    : selectedPyqYears.length > 0
-                      ? `PYQ: ${selectedPyqYears.length} Yr${selectedPyqYears.length > 1 ? "s" : ""}`
-                      : "Select PYQ Years"}
-              </span>
-            </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px] sm:text-xs font-medium">
               <Layers className="w-3.5 h-3.5 text-slate-600" />
               <span>Zero Repetition</span>
@@ -4672,39 +4659,13 @@ export function EntranceExamStudio({
                 </button>
               </div>
 
-              {/* ─── Top Mode Toggle Cards (3 Modes: Manual AI, Auto AI, PYQ & Question Bank) ─── */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {/* ─── Top Mode Toggle Cards (2 Modes: PYQ & Question Bank, Create with AI) ─── */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {(
                   [
                     {
-                      id: "manual",
-                      title: "Create with Questions",
-                      subtitle: "Pick chapters, types & marks (AI).",
-                      icon: <Edit3 className="w-3.5 h-3.5" />,
-                      disabled: false,
-                    },
-                    {
-                      id: "auto",
-                      title: "Auto Generate Test",
-                      subtitle:
-                        isGenerating && generationMode === "auto"
-                          ? "Generating questions..."
-                          : "Auto-pick syllabus & generate via AI.",
-                      icon:
-                        isGenerating && generationMode === "auto" ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="w-3.5 h-3.5" />
-                        ),
-                      disabled: isGenerating,
-                    },
-                    {
                       id: "bank",
                       title: "PYQ & Question Bank",
-                      subtitle:
-                        isGenerating && generationMode === "bank"
-                          ? "Loading from Question Bank..."
-                          : "Instant pick from 1999–2026 PYQ & Chapter Bank.",
                       icon:
                         isGenerating && generationMode === "bank" ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4712,6 +4673,12 @@ export function EntranceExamStudio({
                           <BookOpen className="w-3.5 h-3.5" />
                         ),
                       disabled: isGenerating,
+                    },
+                    {
+                      id: "manual",
+                      title: "Create with AI",
+                      icon: <Edit3 className="w-3.5 h-3.5" />,
+                      disabled: false,
                     },
                   ] as const
                 ).map((modeCard) => {
@@ -4738,17 +4705,12 @@ export function EntranceExamStudio({
                         >
                           {modeCard.icon}
                         </div>
-                        <div className="min-w-0">
-                          <div
-                            className={`text-xs sm:text-[13px] font-semibold leading-tight ${
-                              isActive ? "text-slate-900" : "text-slate-700"
-                            }`}
-                          >
-                            {modeCard.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 leading-snug mt-0.5 truncate">
-                            {modeCard.subtitle}
-                          </div>
+                        <div
+                          className={`text-xs sm:text-[13px] font-semibold leading-tight truncate ${
+                            isActive ? "text-slate-900" : "text-slate-700"
+                          }`}
+                        >
+                          {modeCard.title}
                         </div>
                       </div>
 
@@ -5037,10 +4999,10 @@ export function EntranceExamStudio({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setGenerationMode("auto")}
+                                onClick={() => setGenerationMode("manual")}
                                 className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-[#26354B] border border-slate-300 text-[11px] font-semibold cursor-pointer"
                               >
-                                Auto Generate
+                                Create with AI
                               </button>
                             </div>
                           </div>
@@ -6147,6 +6109,9 @@ export function EntranceExamStudio({
                 </div>
 
                 {/* PYQ Year-Wise Multi-Select Filter */}
+                {(() => {
+                  const filterYearOptions = PYQ_YEAR_OPTIONS.filter((y) => Number(y) >= 2015)
+                  return (
                 <div className="mt-4 pt-4 border-t border-slate-100 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -6165,8 +6130,8 @@ export function EntranceExamStudio({
                       >
                         {!focusPYQ
                           ? "PYQ Filter Off"
-                          : selectedPyqYears.length === PYQ_YEAR_OPTIONS.length
-                            ? "All 28 Years (1999–2026)"
+                          : selectedPyqYears.length === filterYearOptions.length
+                            ? `All ${filterYearOptions.length} Years (2015–2026)`
                             : selectedPyqYears.length > 0
                               ? `${selectedPyqYears.length} Selected`
                               : "0 Selected"}
@@ -6178,17 +6143,17 @@ export function EntranceExamStudio({
                         type="button"
                         onClick={() => {
                           setFocusPYQ(true)
-                          setSelectedPyqYears([...PYQ_YEAR_OPTIONS])
+                          setSelectedPyqYears([...filterYearOptions])
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
                       >
-                        All (1999–2026)
+                        All (2015–2026)
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           setFocusPYQ(true)
-                          setSelectedPyqYears([...PYQ_YEAR_OPTIONS.slice(0, 10)])
+                          setSelectedPyqYears([...filterYearOptions.slice(0, 10)])
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
                       >
@@ -6198,7 +6163,7 @@ export function EntranceExamStudio({
                         type="button"
                         onClick={() => {
                           setFocusPYQ(true)
-                          setSelectedPyqYears([...PYQ_YEAR_OPTIONS.slice(0, 5)])
+                          setSelectedPyqYears([...filterYearOptions.slice(0, 5)])
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
                       >
@@ -6208,7 +6173,7 @@ export function EntranceExamStudio({
                         type="button"
                         onClick={() => {
                           setFocusPYQ(true)
-                          setSelectedPyqYears([...PYQ_YEAR_OPTIONS.slice(0, 3)])
+                          setSelectedPyqYears([...filterYearOptions.slice(0, 3)])
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
                       >
@@ -6216,7 +6181,10 @@ export function EntranceExamStudio({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSelectedPyqYears([])}
+                        onClick={() => {
+                          setFocusPYQ(false)
+                          setSelectedPyqYears([])
+                        }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-[11px] font-semibold text-slate-500 cursor-pointer transition-colors"
                       >
                         Clear
@@ -6225,7 +6193,7 @@ export function EntranceExamStudio({
                   </div>
 
                   <div className="max-h-36 overflow-y-auto pr-1 flex flex-wrap gap-1.5">
-                    {PYQ_YEAR_OPTIONS.map((yr) => {
+                    {filterYearOptions.map((yr) => {
                       const isSelected = focusPYQ && selectedPyqYears.includes(yr)
                       return (
                         <button
@@ -6270,6 +6238,8 @@ export function EntranceExamStudio({
                     </p>
                   )}
                 </div>
+                  )
+                })()}
               </div>
 
               {/* ─── CARD 3: CHAPTER & SYLLABUS SELECTION ─── */}
@@ -8901,10 +8871,12 @@ export function EntranceExamStudio({
                   {focusPYQ && selectedPyqYears.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => setSelectedPyqYears([...PYQ_YEAR_OPTIONS])}
+                      onClick={() =>
+                        setSelectedPyqYears(PYQ_YEAR_OPTIONS.filter((y) => Number(y) >= 2015))
+                      }
                       className="px-2.5 py-1 rounded-lg bg-[#26354B] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                     >
-                      Select All 10 Yrs
+                      Select All (2015–2026)
                     </button>
                   )}
                 </div>
