@@ -17,6 +17,7 @@ import { toast } from "sonner"
 import { CHAPTERS_DATABASE, EXAM_TARGETS, type CompetitiveSubject } from "@/lib/curriculumData"
 import { PYQ_YEAR_OPTIONS } from "@/lib/pyqYears"
 import {
+  extractMetadataFromJsonPayload,
   extractPaperMetaFromText,
   isBankOptionMarkedCorrect,
   suggestPaperReferenceFromFilename,
@@ -261,67 +262,38 @@ export function QuestionBankUploadModal({
       try {
         const text = await file.text()
         const parsed = JSON.parse(text)
-        const arr: Array<Record<string, unknown>> = Array.isArray(parsed)
-          ? parsed
-          : parsed && typeof parsed === "object" && Array.isArray((parsed as any).questions)
-            ? (parsed as any).questions
-            : []
-        if (arr.length === 0) {
+        const meta = extractMetadataFromJsonPayload(parsed, file.name)
+        if (meta.questions.length === 0) {
           toast.error("JSON file has no questions array.")
           return
         }
-        const first = arr[0] || {}
-        const subjectsFound = Array.from(
-          new Set(arr.map((q) => String(q?.subject || "").trim()).filter(Boolean))
-        )
-        const examsFound = Array.from(
-          new Set(
-            arr.flatMap((q) =>
-              Array.isArray(q?.examTargets)
-                ? q.examTargets.map((e) => String(e || "").trim()).filter(Boolean)
-                : []
-            )
-          )
-        )
-        const validExamIds = examsFound.filter((e) => EXAM_TARGETS.some((t) => t.id === e))
-        if (validExamIds.length > 0) setImportExamTargets(validExamIds)
+        if (meta.examTargets.length > 0) setImportExamTargets(meta.examTargets)
 
-        if (subjectsFound.length > 1) {
+        if (meta.subjects.length > 1) {
           setUploadScope("full_set")
         } else if (
-          subjectsFound.length === 1 &&
-          SUBJECT_OPTIONS.includes(subjectsFound[0] as CompetitiveSubject)
+          meta.subjects.length === 1 &&
+          SUBJECT_OPTIONS.includes(meta.subjects[0] as CompetitiveSubject)
         ) {
           setUploadScope("subject_wise")
-          setImportSubject(subjectsFound[0] as CompetitiveSubject)
+          setImportSubject(meta.subjects[0] as CompetitiveSubject)
         }
 
-        const yrVal = Number(first.pyqYear ?? first.year ?? 0)
-        const hasPyqFlag = arr.some((q) => q?.isPYQ === true) || (yrVal >= 1999 && yrVal <= 2026)
-        setImportIsPYQ(hasPyqFlag)
-        if (yrVal >= 1999 && yrVal <= 2026) setImportPyqYear(String(Math.round(yrVal)))
-
-        const refStr = String(first.pyqReference || "").trim()
-        if (refStr) {
-          setImportPyqReference(refStr)
-        } else {
-          setImportPyqReference(
-            suggestPaperReferenceFromFilename(
-              file.name,
-              validExamIds.length > 0 ? validExamIds : importExamTargets,
-              yrVal >= 1999 && yrVal <= 2026 ? yrVal : null
-            )
-          )
+        if (meta.isPYQ !== null) setImportIsPYQ(meta.isPYQ)
+        if (meta.pyqYear !== null) setImportPyqYear(String(meta.pyqYear))
+        if (meta.pyqReference) {
+          setImportPyqReference(meta.pyqReference)
         }
 
-        const needsReview = arr.filter(
-          (q) => Boolean(q?.answerNeedsReview) || !String(q?.correctAnswer ?? "").trim()
-        ).length
-        setJsonMetaSummary({ count: arr.length, subjects: subjectsFound, needsReview })
+        setJsonMetaSummary({
+          count: meta.questions.length,
+          subjects: meta.subjects,
+          needsReview: meta.needsReview,
+        })
         toast.success(
-          `JSON ready: ${arr.length} questions detected${refStr ? ` (${refStr})` : ""}${
-            needsReview > 0 ? ` · ${needsReview} flagged for review` : ""
-          }`
+          `JSON ready: ${meta.questions.length} questions detected${
+            meta.pyqReference ? ` (${meta.pyqReference})` : ""
+          }${meta.needsReview > 0 ? ` · ${meta.needsReview} flagged for review` : ""}`
         )
       } catch (err: any) {
         toast.error(`Invalid JSON file: ${err?.message || "syntax error"}. Check escaped LaTeX backslashes.`)

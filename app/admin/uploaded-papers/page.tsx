@@ -1,7 +1,6 @@
 "use client"
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
   FileText,
@@ -38,6 +37,11 @@ import {
   QuestionBankUploadModal,
   type UploadModalSavedMeta,
 } from "@/components/admin/QuestionBankUploadModal"
+import {
+  type BankQuestionRow,
+  QuestionBankQuestionEditorModal,
+  normalizeQuestionBeforeSave,
+} from "@/components/admin/QuestionBankQuestionEditorModal"
 
 const DEFAULT_UPLOAD_EXAMS = ["MHT_CET"]
 
@@ -145,6 +149,10 @@ function UploadedPapersPageInner() {
     examTargets: string[]
   } | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
+
+  // In-page Single Question Edit Modal
+  const [editingQuestion, setEditingQuestion] = useState<BankQuestionRow | null>(null)
+  const [savingQuestionEdit, setSavingQuestionEdit] = useState(false)
 
   const fetchPaperQuestionsList = useCallback(async (paper: UploadedPaperSummary) => {
     const params = new URLSearchParams()
@@ -292,6 +300,78 @@ function UploadedPapersPageInner() {
       toast.error(err?.message || "Failed to export paper")
     } finally {
       setDownloadingPaperKey(null)
+    }
+  }
+
+  const openQuestionEditor = (q: PaperQuestionItem) => {
+    setEditingQuestion({
+      ...q,
+      examTargets: Array.isArray(q.examTargets) ? [...q.examTargets] : [],
+      options: Array.isArray(q.options) ? [...q.options] : [],
+      optionImages: Array.isArray(q.optionImages) ? [...q.optionImages] : undefined,
+      correctAnswer: Array.isArray(q.correctAnswer) ? [...q.correctAnswer] : q.correctAnswer,
+      blanks: Array.isArray(q.blanks)
+        ? q.blanks.map((b, idx) => ({
+            ...b,
+            id: typeof b.id === "number" ? b.id : idx + 1,
+          }))
+        : undefined,
+    })
+  }
+
+  const handleSaveEditedQuestion = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingQuestion || !editingQuestion._id) return
+
+    const check = normalizeQuestionBeforeSave(editingQuestion)
+    if (!check.ok) {
+      toast.error(check.error)
+      return
+    }
+    const questionToSave = check.question
+
+    setSavingQuestionEdit(true)
+    try {
+      const res = await fetch("/api/admin/question-bank", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ id: questionToSave._id, ...questionToSave }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to update question")
+
+      const updated: PaperQuestionItem = data.item
+        ? {
+            ...data.item,
+            _id: String(data.item._id || questionToSave._id),
+          }
+        : ({
+            ...questionToSave,
+            _id: String(questionToSave._id),
+          } as PaperQuestionItem)
+
+      const staysInActivePaper = Boolean(
+        activePaper &&
+          updated.isPYQ &&
+          updated.pyqReference === activePaper.pyqReference &&
+          (updated.pyqYear ?? null) === (activePaper.pyqYear ?? null)
+      )
+
+      setPaperQuestions((prev) =>
+        staysInActivePaper
+          ? sortPaperQuestions(prev.map((item) => (item._id === updated._id ? updated : item)))
+          : prev.filter((item) => item._id !== updated._id)
+      )
+      setEditingQuestion(null)
+      toast.success(
+        staysInActivePaper ? "Question updated!" : "Question updated and moved out of this paper."
+      )
+      void loadUploadedPapers()
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update question")
+    } finally {
+      setSavingQuestionEdit(false)
     }
   }
 
@@ -937,10 +1017,6 @@ function UploadedPapersPageInner() {
             <div className="space-y-3.5">
               {filteredPaperQuestions.map((q, idx) => {
                 const displayNum = q.questionNumber ?? idx + 1
-                const viewEditParams = new URLSearchParams()
-                if (activePaper.examTargets[0]) viewEditParams.set("exam", activePaper.examTargets[0])
-                if (activePaper.pyqYear) viewEditParams.set("pyqYear", String(activePaper.pyqYear))
-                viewEditParams.set("pyqReference", activePaper.pyqReference)
 
                 return (
                   <div
@@ -965,13 +1041,14 @@ function UploadedPapersPageInner() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <Link
-                          href={`/admin/question-bank?${viewEditParams.toString()}`}
-                          title="Edit in Question Bank"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#324158] hover:bg-slate-100"
+                        <button
+                          type="button"
+                          onClick={() => openQuestionEditor(q)}
+                          title="Edit Question"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#324158] hover:bg-slate-100 cursor-pointer"
                         >
                           <Edit3 size={14} />
-                        </Link>
+                        </button>
                         {q._id && (
                           <button
                             type="button"
@@ -1421,6 +1498,15 @@ function UploadedPapersPageInner() {
         initialExamTargets={DEFAULT_UPLOAD_EXAMS}
         initialScope="full_set"
         initialIsPYQ={true}
+      />
+
+      <QuestionBankQuestionEditorModal
+        question={editingQuestion}
+        mode="edit"
+        saving={savingQuestionEdit}
+        onClose={() => setEditingQuestion(null)}
+        onChange={setEditingQuestion}
+        onSubmit={handleSaveEditedQuestion}
       />
 
       <style>{`

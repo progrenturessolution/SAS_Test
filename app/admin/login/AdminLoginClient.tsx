@@ -97,8 +97,8 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
       </div>
 
       {/* Main Content Showcase */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[1176px] flex-1 items-center justify-center px-6 py-10 sm:px-10 lg:px-0 lg:py-16">
-        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1fr)_525px] lg:gap-12">
+      <main className="relative z-10 mx-auto flex w-full max-w-[1240px] flex-1 items-center justify-center px-6 py-10 sm:px-10 lg:px-8 lg:py-16">
+        <div className="grid w-full grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1fr)_540px] lg:gap-14">
           {/* Left Column: Brand & Platform Value Proposition (Desktop) */}
           <div className="hidden lg:block">
             {/* Logo: Progrentures TestroLab */}
@@ -148,7 +148,7 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
           </div>
 
           {/* Right Column: Clean White Login Card */}
-          <div className="mx-auto w-full max-w-[440px] rounded-2xl border border-[#edf0f4] bg-white p-7 shadow-[0_15px_40px_-12px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.03)] sm:p-9 lg:mx-0">
+          <div className="mx-auto w-full max-w-[500px] rounded-2xl border border-[#edf0f4] bg-white p-7 shadow-[0_15px_40px_-12px_rgba(0,0,0,0.08),0_0_0_1px_rgba(0,0,0,0.03)] sm:p-10 lg:mx-0">
             {/* Mobile & Tablet Brand Logo */}
             <div className="lg:hidden mb-6 flex justify-center">
               <Link href="/" className="inline-block">
@@ -219,13 +219,26 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
                   ? "Department Login"
                   : "Organization Login"}
             </h2>
-            <p className="mt-1.5 mb-5 min-h-[38px] text-[12px] leading-relaxed text-[#64748b]">
-              {isDepartmentPortal
-                ? "Sign in with your Department HOD or Coordinator credentials."
-                : isInstitute
-                  ? "Sign in with your Organization, Team Member, or College Admin credentials."
-                  : "Sign in with your Platform Super Admin credentials."}
-            </p>
+            {isAdminPortal ? (
+              <p className="mt-1.5 mb-5 min-h-[39px] text-[12px] leading-relaxed text-[#64748b]">
+                Sign in with your Platform Super Admin credentials.
+              </p>
+            ) : (
+              <div className="mt-1.5 mb-5 grid text-[12px] leading-relaxed text-[#64748b]">
+                <p
+                  aria-hidden={!isInstitute}
+                  className={`col-start-1 row-start-1 ${isInstitute ? "" : "invisible pointer-events-none select-none"}`}
+                >
+                  Sign in with your Organization, Team Member, or College Admin credentials.
+                </p>
+                <p
+                  aria-hidden={!isDepartmentPortal}
+                  className={`col-start-1 row-start-1 ${isDepartmentPortal ? "" : "invisible pointer-events-none select-none"}`}
+                >
+                  Sign in with your Department HOD or Coordinator credentials.
+                </p>
+              </div>
+            )}
 
             {/* Error Message */}
             {error && (
@@ -306,48 +319,65 @@ export default function AdminLoginClient({ portalType }: AdminLoginClientProps) 
             </form>
 
             {/* Bottom Contact / Portal Note */}
-            <div className="mt-6 flex min-h-[56px] items-center border-t border-gray-100 pt-4 text-left text-[12px] leading-relaxed text-[#64748b]">
-              {isDepartmentPortal ? (
-                <span>
-                  Managed by your College Admin? Contact your College HOD / Admin to reset department credentials.
-                </span>
-              ) : isAdminPortal ? (
-                <span>
-                  Looking for Organization or Department login?{" "}
-                  <Link
-                    href="/institute/login"
-                    className="font-bold text-[#324158] hover:underline"
-                  >
-                    Open Portal Login
-                  </Link>
-                </span>
-              ) : (
-                <span className="block space-y-2">
-                  <span className="block">
-                    Coaching student?{" "}
+            <div className="mt-6 border-t border-gray-100 pt-4 text-left text-[12px] leading-relaxed text-[#64748b]">
+              {isAdminPortal ? (
+                <div className="flex min-h-[56px] items-center">
+                  <span>
+                    Looking for Organization or Department login?{" "}
                     <Link
-                      href="/student/login"
+                      href="/institute/login"
                       className="font-bold text-[#324158] hover:underline"
                     >
-                      Sign in to Student Portal
+                      Open Portal Login
                     </Link>
                   </span>
-                  <span className="block">
-                    Want to register a new organization or college?{" "}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.open(
-                          "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
-                          "_blank"
-                        )
-                      }
-                      className="font-bold text-[#324158] hover:underline cursor-pointer"
-                    >
-                      Contact Platform Admin
-                    </button>
-                  </span>
-                </span>
+                </div>
+              ) : (
+                <div className="grid">
+                  <div
+                    aria-hidden={!isDepartmentPortal}
+                    className={`col-start-1 row-start-1 flex items-center ${
+                      isDepartmentPortal ? "" : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <span>
+                      Managed by your College Admin? Contact your College HOD / Admin to reset department credentials.
+                    </span>
+                  </div>
+                  <div
+                    aria-hidden={!isInstitute}
+                    className={`col-start-1 row-start-1 space-y-2 ${
+                      isInstitute ? "" : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <span className="block">
+                      Coaching student?{" "}
+                      <Link
+                        href="/student/login"
+                        tabIndex={isInstitute ? undefined : -1}
+                        className="font-bold text-[#324158] hover:underline"
+                      >
+                        Sign in to Student Portal
+                      </Link>
+                    </span>
+                    <span className="block">
+                      Want to register a new organization or college?{" "}
+                      <button
+                        type="button"
+                        tabIndex={isInstitute ? undefined : -1}
+                        onClick={() =>
+                          window.open(
+                            "https://wa.me/919309470958?text=Hello%20Progrentures,%20we%20want%20to%20onboard%20our%20organization%20on%20Testro%20Lab.",
+                            "_blank"
+                          )
+                        }
+                        className="font-bold text-[#324158] hover:underline cursor-pointer"
+                      >
+                        Contact Platform Admin
+                      </button>
+                    </span>
+                  </div>
+                </div>
               )}
             </div>
           </div>

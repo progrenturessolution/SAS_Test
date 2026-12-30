@@ -11,6 +11,7 @@ import {
 } from "../lib/pdfDiagramUtils"
 import {
   doesShiftReferenceBelongToExam,
+  extractMetadataFromJsonPayload,
   extractPaperMetaFromText,
   isBankOptionMarkedCorrect,
   normalizeExamTargetValue,
@@ -1290,4 +1291,82 @@ test("normalizeImportedBankItem preserves multiple correct answers (including op
   assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[1], 1), true)
   assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[3], 3), true)
   assert.equal(isBankOptionMarkedCorrect(multiDiagram, multiDiagram.options[0], 0), false)
+})
+
+test("extractMetadataFromJsonPayload handles wrapped paper objects, array schemas, and bare arrays", () => {
+  const wrapped = extractMetadataFromJsonPayload(
+    {
+      exam: "JEE Main",
+      year: 2020,
+      mode: "Online",
+      date: "8th January",
+      shift: "Evening Slot",
+      sourcePdf: "JEE Main 2020 (Online) 8th January Evening Slot Question Paper with Answer Key.pdf",
+      questions: [
+        {
+          questionNumber: 1,
+          subject: "Chemistry",
+          questionText: "Sample chemistry question",
+          options: ["A", "B", "C", "D"],
+          correctAnswer: "A",
+          source: "JEE Main 2020 (Online) 8th January Evening Slot",
+        },
+        {
+          questionNumber: 2,
+          subject: "Physics",
+          questionText: "Sample physics question",
+          options: ["A", "B", "C", "D"],
+          correctAnswer: "",
+        },
+      ],
+    },
+    "JEE_Main_2020_8th_January_Evening_Slot.json"
+  )
+  assert.equal(wrapped.questions.length, 2)
+  assert.deepEqual(wrapped.examTargets, ["JEE_MAIN"])
+  assert.deepEqual(wrapped.subjects, ["Chemistry", "Physics"])
+  assert.equal(wrapped.isPYQ, true)
+  assert.equal(wrapped.pyqYear, 2020)
+  assert.equal(wrapped.pyqReference, "JEE Main 2020 (Online) 8th January Evening Slot")
+  assert.equal(wrapped.hasEmbeddedReference, true)
+  assert.equal(wrapped.needsReview, 1)
+
+  const itemArray = extractMetadataFromJsonPayload(
+    [
+      {
+        examTargets: ["MHT_CET_PCB"],
+        subject: "Biology",
+        isPYQ: true,
+        pyqYear: 2025,
+        pyqReference: "MHT CET (PCB) 2025 Shift 1",
+        questionText: "Sample bio question",
+        options: ["1", "2", "3", "4"],
+        correctAnswer: ["1", "3"],
+      },
+    ],
+    "upload.json"
+  )
+  assert.deepEqual(itemArray.examTargets, ["MHT_CET_PCB"])
+  assert.equal(itemArray.isPYQ, true)
+  assert.equal(itemArray.pyqYear, 2025)
+  assert.equal(itemArray.pyqReference, "MHT CET (PCB) 2025 Shift 1")
+  assert.equal(itemArray.needsReview, 0)
+
+  const bareArray = extractMetadataFromJsonPayload(
+    [{ questionText: "Bare question", options: ["1", "2", "3", "4"], correctAnswer: "1" }],
+    "practice.json"
+  )
+  assert.deepEqual(bareArray.examTargets, [])
+  assert.equal(bareArray.isPYQ, null)
+  assert.equal(bareArray.pyqYear, null)
+  assert.equal(bareArray.hasEmbeddedReference, false)
+
+  const practiceWrapped = extractMetadataFromJsonPayload(
+    {
+      isPYQ: false,
+      questions: [{ questionText: "Practice Q", options: ["1", "2", "3", "4"], correctAnswer: "2" }],
+    },
+    "chapter.json"
+  )
+  assert.equal(practiceWrapped.isPYQ, false)
 })

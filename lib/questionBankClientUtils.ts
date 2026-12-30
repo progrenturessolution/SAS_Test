@@ -391,6 +391,175 @@ export function suggestPaperReferenceFromFilename(
   return pyqYear ? `${primary} ${pyqYear}` : primary
 }
 
+export interface JsonPayloadMetadata {
+  questions: Array<Record<string, unknown>>
+  subjects: string[]
+  examTargets: string[]
+  isPYQ: boolean | null
+  pyqYear: number | null
+  pyqReference: string
+  hasEmbeddedReference: boolean
+  needsReview: number
+}
+
+function parseValidPyqYear(val: unknown): number | null {
+  const yr = Number(val)
+  return Number.isFinite(yr) && yr >= 1999 && yr <= 2026 ? Math.round(yr) : null
+}
+
+function buildWrappedPaperTitle(top: Record<string, unknown>, resolvedYear: number | null): string {
+  const exam = typeof top.exam === "string" ? top.exam.trim() : ""
+  const modeRaw = typeof top.mode === "string" ? top.mode.trim() : ""
+  const date = typeof top.date === "string" ? top.date.trim() : ""
+  const shift = typeof top.shift === "string" ? top.shift.trim() : ""
+  if (!exam && !date && !shift) return ""
+
+  const parts: string[] = []
+  if (exam) parts.push(exam)
+  if (resolvedYear && !parts.join(" ").includes(String(resolvedYear))) {
+    parts.push(String(resolvedYear))
+  }
+  if (modeRaw) {
+    const modeClean = modeRaw.replace(/^[(\s]+|[)\s]+$/g, "")
+    if (modeClean && !parts.join(" ").toLowerCase().includes(modeClean.toLowerCase())) {
+      parts.push(`(${modeClean})`)
+    }
+  }
+  if (date && !shift.toLowerCase().includes(date.toLowerCase()) && !parts.join(" ").toLowerCase().includes(date.toLowerCase())) {
+    parts.push(date)
+  }
+  if (shift && !parts.join(" ").toLowerCase().includes(shift.toLowerCase())) {
+    parts.push(shift)
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim().slice(0, 120)
+}
+
+/**
+ * Extracts normalized question array and paper metadata from both top-level JSON arrays
+ * and wrapped objects (e.g. { exam, year, mode, date, shift, sourcePdf, questions: [...] }).
+ */
+export function extractMetadataFromJsonPayload(
+  parsed: unknown,
+  fileName = ""
+): JsonPayloadMetadata {
+  const top =
+    parsed && !Array.isArray(parsed) && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null
+  const rawArr = Array.isArray(parsed)
+    ? parsed
+    : top && Array.isArray(top.questions)
+      ? top.questions
+      : []
+  const questions = rawArr.filter(
+    (item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item))
+  )
+  const first = questions[0] || {}
+
+  const subjects = Array.from(
+    new Set(questions.map((q) => (typeof q.subject === "string" ? q.subject.trim() : "")).filter(Boolean))
+  )
+
+  const validExamIds = new Set<string>(EXAM_TARGETS.map((t) => t.id))
+  const collectExamIds = (input: unknown): string[] => {
+    if (!input) return []
+    const list = Array.isArray(input) ? input : typeof input === "string" ? input.split(/[,;|]+/) : []
+    return Array.from(
+      new Set(
+        list
+          .map((e) => normalizeExamTargetValue(String(e || "")))
+          .filter((id) => validExamIds.has(id))
+      )
+    )
+  }
+
+  let examTargets = Array.from(
+    new Set(
+      questions.flatMap((q) => collectExamIds(q.examTargets ?? q.exams ?? q.examTarget))
+    )
+  )
+  if (examTargets.length === 0 && top) {
+    examTargets = collectExamIds(top.examTargets ?? top.exams ?? top.examTarget)
+  }
+  if (examTargets.length === 0) {
+    const hints = [
+      typeof top?.exam === "string" ? top.exam : "",
+      typeof top?.pyqReference === "string" ? top.pyqReference : "",
+      typeof top?.paperTitle === "string" ? top.paperTitle : "",
+      typeof top?.sourcePdf === "string" ? top.sourcePdf : "",
+      typeof first.pyqReference === "string" ? first.pyqReference : "",
+      typeof first.source === "string" ? first.source : "",
+      fileName,
+    ]
+    for (const h of hints) {
+      const inferred = inferExplicitExamFromPaperText(h)
+      if (inferred && validExamIds.has(inferred)) {
+        examTargets = [inferred]
+        break
+      }
+    }
+  }
+
+  const firstExplicitRef = typeof first.pyqReference === "string" ? first.pyqReference.trim() : ""
+  const topExplicitRef =
+    typeof top?.pyqReference === "string"
+      ? top.pyqReference.trim()
+      : typeof top?.paperTitle === "string"
+        ? top.paperTitle.trim()
+        : ""
+  const firstSourceRef = typeof first.source === "string" ? first.source.trim() : ""
+  const topSourcePdf = typeof top?.sourcePdf === "string" ? top.sourcePdf.trim() : ""
+
+  let pyqYear =
+    parseValidPyqYear(top?.pyqYear ?? top?.year) ??
+    parseValidPyqYear(first.pyqYear ?? first.year)
+  if (pyqYear === null) {
+    pyqYear = extractPyqYearFromText(
+      [topExplicitRef, topSourcePdf, firstExplicitRef, firstSourceRef, fileName]
+        .filter(Boolean)
+        .join(" ")
+    )
+  }
+
+  const assembledTitle = top ? buildWrappedPaperTitle(top, pyqYear) : ""
+  const embeddedRef =
+    firstExplicitRef ||
+    topExplicitRef ||
+    (assembledTitle.length >= 4 ? assembledTitle : "") ||
+    (firstSourceRef.length >= 4 ? firstSourceRef : "")
+  const pyqReference =
+    embeddedRef ||
+    (fileName ? suggestPaperReferenceFromFilename(fileName, examTargets, pyqYear) : "")
+
+  const hasExplicitItemPyq = questions.some((q) => q.isPYQ === true)
+  const hasExplicitTopPyq = top?.isPYQ === true
+  const hasExplicitFalse = top?.isPYQ === false && !hasExplicitItemPyq
+  const isPYQ: boolean | null = hasExplicitFalse
+    ? false
+    : hasExplicitItemPyq || hasExplicitTopPyq || pyqYear !== null
+      ? true
+      : questions.some((q) => q.isPYQ === false)
+        ? false
+        : null
+
+  const needsReview = questions.filter((q) => {
+    if (q.answerNeedsReview) return true
+    if (Array.isArray(q.correctAnswer)) return q.correctAnswer.length === 0
+    return !String(q.correctAnswer ?? "").trim()
+  }).length
+
+  return {
+    questions,
+    subjects,
+    examTargets,
+    isPYQ,
+    pyqYear,
+    pyqReference,
+    hasEmbeddedReference: Boolean(embeddedRef),
+    needsReview,
+  }
+}
+
 export function parseAnswerKeyDetailsFromText(text: string): {
   answerKeyMap: Record<string, string>
   subjectByQuestion: Record<string, string>

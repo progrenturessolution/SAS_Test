@@ -16,6 +16,7 @@ import {
   type BankImportDefaults,
   type NormalizedBankQuestionInput,
 } from "@/lib/questionBank"
+import { extractMetadataFromJsonPayload } from "@/lib/questionBankClientUtils"
 
 export async function POST(req: Request) {
   try {
@@ -174,21 +175,18 @@ export async function POST(req: Request) {
             { status: 400 }
           )
         }
-        const arr = Array.isArray(jsonVal)
-          ? jsonVal
-          : jsonVal && typeof jsonVal === "object" && Array.isArray((jsonVal as any).questions)
-            ? (jsonVal as any).questions
-            : []
+        const jsonMeta = extractMetadataFromJsonPayload(jsonVal, file.name)
         const jsonDefaults: BankImportDefaults = {
           ...defaults,
+          ...(jsonMeta.examTargets.length > 0 ? { examTargets: jsonMeta.examTargets } : {}),
+          ...(jsonMeta.subjects.length > 1 ? { subject: "AUTO" } : {}),
+          ...(jsonMeta.isPYQ !== null ? { isPYQ: jsonMeta.isPYQ } : {}),
+          ...(jsonMeta.pyqYear !== null ? { pyqYear: jsonMeta.pyqYear } : {}),
+          ...(jsonMeta.hasEmbeddedReference ? { pyqReference: jsonMeta.pyqReference } : {}),
           preferItemMetadata: true,
         }
-        extractedItems = arr
-          .map((item: unknown) =>
-            item && typeof item === "object"
-              ? normalizeImportedBankItem(item as Record<string, unknown>, jsonDefaults)
-              : null
-          )
+        extractedItems = jsonMeta.questions
+          .map((item) => normalizeImportedBankItem(item, jsonDefaults))
           .filter((x: NormalizedBankQuestionInput | null): x is NormalizedBankQuestionInput => x !== null)
       } else if (fileNameLower.endsWith(".xlsx") || fileNameLower.endsWith(".xls") || fileNameLower.endsWith(".csv")) {
         usedExtractionMethod = "Spreadsheet Import"
