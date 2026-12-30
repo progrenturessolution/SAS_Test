@@ -1469,7 +1469,7 @@ function OtherExamsContent() {
   if (isExamQuotaReached && !editingExamId) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 text-center bg-[#F8FAFC]">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 border border-amber-200 shadow-sm">
+        <div className="w-16 h-16 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mb-4 border border-[#324158]/20 shadow-sm">
           <Lock className="w-8 h-8" />
         </div>
         <h2 className="text-xl font-bold text-[#324158] mb-2">Exam Quota Reached</h2>
@@ -1489,7 +1489,7 @@ function OtherExamsContent() {
   if (hasOtherExamsAccess === false) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 border border-amber-200 shadow-sm">
+        <div className="w-16 h-16 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mb-4 border border-[#324158]/20 shadow-sm">
           <Lock className="w-8 h-8" />
         </div>
         <h2 className="text-xl font-bold text-[#324158] mb-2">Access Restricted</h2>
@@ -1530,12 +1530,12 @@ function OtherExamsContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] text-[11px] sm:text-xs font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] sm:text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#324158]" />
               <span>13 National Sectors</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] text-[11px] sm:text-xs font-medium">
-              <Zap className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] sm:text-xs font-medium">
+              <Zap className="w-3.5 h-3.5 text-[#324158]" />
               <span>Multi-Format AI Engine</span>
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px] sm:text-xs font-medium">
@@ -1546,9 +1546,9 @@ function OtherExamsContent() {
         </div>
 
         {editingExamId && (
-          <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
+          <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-[#324158] animate-pulse" />
               <span>
                 <strong>Editing Mode:</strong> Updating existing exam <strong>&quot;{examTitle || activeExamName}&quot;</strong>
               </span>
@@ -1559,7 +1559,7 @@ function OtherExamsContent() {
                 setEditingExamId(null)
                 router.push("/admin/other-exams")
               }}
-              className="text-amber-700 hover:text-amber-900 font-semibold underline cursor-pointer text-xs"
+              className="text-[#324158] hover:text-[#1E293B] font-semibold underline cursor-pointer text-xs"
             >
               Cancel Edit
             </button>
@@ -1599,10 +1599,7 @@ function OtherExamsContent() {
             {/* Header with STEP 1 and Search Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  STEP 1
-                </p>
-                <h2 className="mt-0.5 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                   Select Category
                 </h2>
               </div>
@@ -1720,10 +1717,7 @@ function OtherExamsContent() {
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 pb-6 shadow-xs relative z-20 space-y-4 sm:space-y-5 animate-in fade-in duration-200">
             {/* Header: Title & Selected Category Pill Badge */}
             <div>
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                STEP 2
-              </p>
-              <h2 className="mt-0.5 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                 Select Exam
               </h2>
 
@@ -1951,10 +1945,7 @@ function OtherExamsContent() {
             {/* Header: Exam Summary & Blueprint Title */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
-                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  STEP 3 · QUESTION BLUEPRINT & SYLLABUS
-                </p>
-                <h2 className="mt-1 text-base sm:text-lg font-bold tracking-tight text-slate-900">
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
                   Configure Syllabus Material & Question Distribution
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 mt-1.5">
@@ -1962,7 +1953,7 @@ function OtherExamsContent() {
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-semibold">
                     {activeExamName}
                   </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/70 text-[11px] font-medium">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] font-medium">
                     {selectedStage}
                   </span>
                 </div>
@@ -2012,11 +2003,9 @@ function OtherExamsContent() {
                 </div>
 
                 {/* Topic Badges */}
-                <div className="flex flex-wrap gap-1.5 pt-1 min-h-[32px]">
-                  {selectedTopics.length === 0 ? (
-                    <span className="text-[11px] text-slate-400 italic">No custom topics added. AI will formulate comprehensive test questions based on {activeExamName}.</span>
-                  ) : (
-                    selectedTopics.map((topic) => (
+                {selectedTopics.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {selectedTopics.map((topic) => (
                       <span
                         key={topic}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-800 text-xs font-medium shadow-2xs"
@@ -2030,9 +2019,9 @@ function OtherExamsContent() {
                           <X className="w-3 h-3" />
                         </button>
                       </span>
-                    ))
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Quick One-Click Topic Suggestions */}
                 <div className="pt-2 border-t border-slate-200/60">
@@ -2094,14 +2083,14 @@ function OtherExamsContent() {
                 />
 
                 {uploadedPdf ? (
-                  <div className="p-3 rounded-lg bg-white border border-emerald-200 flex items-center justify-between shadow-2xs">
+                  <div className="p-3 rounded-lg bg-white border border-[#324158]/20 flex items-center justify-between shadow-2xs">
                     <div className="flex items-center gap-2">
-                      <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                      <FileCheck2 className="w-4 h-4 text-[#324158]" />
                       <div className="overflow-hidden">
                         <span className="text-xs font-semibold text-slate-900 block truncate max-w-[200px]">
                           {uploadedPdf.name}
                         </span>
-                        <span className="text-[10px] text-emerald-700">Syllabus PDF Active</span>
+                        <span className="text-[10px] text-[#324158]">Syllabus PDF Active</span>
                       </div>
                     </div>
                     <button
@@ -2138,9 +2127,6 @@ function OtherExamsContent() {
               <div className="flex items-center justify-between">
                 <span className="text-xs sm:text-sm font-semibold text-slate-900">
                   Question Format Breakdown (Page 8 Blueprint)
-                </span>
-                <span className="text-xs text-slate-400">
-                  Select formats and specify quantities
                 </span>
               </div>
 
@@ -2351,12 +2337,12 @@ function OtherExamsContent() {
                     >
                       {isGenerating ? (
                         <>
-                          <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                          <Loader2 className="w-4 h-4 animate-spin text-[#324158]" />
                           <span>Generating ({totalQuestions})...</span>
                         </>
                       ) : (
                         <>
-                          <Sparkles className="w-4 h-4 text-amber-500" />
+                          <Sparkles className="w-4 h-4 text-[#324158]" />
                           <span className="hidden sm:inline">Regenerate Questions ({totalQuestions})</span>
                           <span className="sm:hidden">Regenerate</span>
                         </>
@@ -2384,7 +2370,7 @@ function OtherExamsContent() {
                   >
                     {isGenerating ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                        <Loader2 className="w-4 h-4 animate-spin text-white" />
                         <span>
                           {generationStep === 1
                             ? `Analyzing ${activeExamName} syllabus...`
@@ -2395,7 +2381,7 @@ function OtherExamsContent() {
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4 text-amber-300" />
+                        <Sparkles className="w-4 h-4 text-white" />
                         <span>Create Questions ({totalQuestions})</span>
                       </>
                     )}
@@ -2412,14 +2398,11 @@ function OtherExamsContent() {
             {/* Top Header & Exam Title */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
-                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  STEP 4 · REVIEW & CUSTOMIZE QUESTIONS
-                </p>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
                     {generatedQuestions.length} Questions Generated for {activeExamName}
                   </h2>
-                  {isGenerating && <Loader2 className="w-4 h-4 animate-spin text-amber-500" />}
+                  {isGenerating && <Loader2 className="w-4 h-4 animate-spin text-[#324158]" />}
                 </div>
               </div>
 
@@ -2477,10 +2460,10 @@ function OtherExamsContent() {
                     setPrintMode("student")
                     setShowPrintModal(true)
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  className="px-3.5 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                   title="Print clean question paper for aspirants"
                 >
-                  <Printer className="w-3.5 h-3.5 text-blue-600" />
+                  <Printer className="w-3.5 h-3.5 text-[#324158]" />
                   <span>Print for Aspirants</span>
                 </button>
 
@@ -2491,10 +2474,10 @@ function OtherExamsContent() {
                     setPrintMode("teacher")
                     setShowPrintModal(true)
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  className="px-3.5 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                   title="Print full answer key and step-by-step solutions"
                 >
-                  <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                  <FileText className="w-3.5 h-3.5 text-[#324158]" />
                   <span>Print Teacher Solutions</span>
                 </button>
               </div>
@@ -2579,10 +2562,10 @@ function OtherExamsContent() {
 
             {/* Top-Up Missing Questions Banner */}
             {!isGenerating && generatedQuestions.length > 0 && generatedQuestions.length < totalQuestions && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs font-medium text-slate-700 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#324158]/20 bg-[#eaf0f8] p-4 text-xs font-medium text-slate-700 shadow-xs">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-[#1E293B] text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Sparkles className="h-4 w-4 text-amber-300" />
+                    <Sparkles className="h-4 w-4 text-white" />
                   </div>
                   <div>
                     <p className="font-bold text-slate-900 text-xs sm:text-sm">
@@ -2601,12 +2584,12 @@ function OtherExamsContent() {
                 >
                   {isGeneratingMissing ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                       <span>Generating {totalQuestions - generatedQuestions.length} Remaining...</span>
                     </>
                   ) : (
                     <>
-                      <Plus className="w-3.5 h-3.5 text-amber-300" />
+                      <Plus className="w-3.5 h-3.5 text-white" />
                       <span>Generate Remaining {totalQuestions - generatedQuestions.length} Questions</span>
                     </>
                   )}
@@ -2650,13 +2633,13 @@ function OtherExamsContent() {
                           </span>
                           <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase border ${
                             qFormat === "assertion"
-                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                               : qFormat === "diagram"
-                              ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                               : qFormat === "fib"
-                              ? "bg-purple-50 text-purple-800 border-purple-200"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                               : qFormat === "true_false"
-                              ? "bg-cyan-50 text-cyan-800 border-cyan-200"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                               : "bg-slate-100 text-slate-700 border-slate-200"
                           }`}>
                             {qFormat.replace("_", " ")}
@@ -2665,8 +2648,8 @@ function OtherExamsContent() {
                             +{q.marks || 4} marks {negativeMarkingEnabled ? `| -${negativeMarkPenalty}` : ""}
                           </span>
                           {q.pyqReference && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/60 text-[10px] font-medium flex items-center gap-1">
-                              <Target className="w-3 h-3 text-emerald-600" />
+                            <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[10px] font-medium flex items-center gap-1">
+                              <Target className="w-3 h-3 text-[#324158]" />
                               <span>{q.pyqReference}</span>
                             </span>
                           )}
@@ -2699,9 +2682,9 @@ function OtherExamsContent() {
                       {/* Question Text with LaTeX rendering & Assertion-Reason handling */}
                       {parsedAR ? (
                         <div className="space-y-2.5 pl-0 sm:pl-6 mb-4">
-                          <div className="p-3 sm:p-4 rounded-xl bg-amber-50/40 border border-amber-200/70 text-slate-900 shadow-2xs">
+                          <div className="p-3 sm:p-4 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-slate-900 shadow-2xs">
                             <div className="flex items-center gap-2 mb-1">
-                              <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-900 bg-amber-100/90 border border-amber-300/60 px-2 py-0.5 rounded shadow-2xs">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded shadow-2xs">
                                 Assertion (A)
                               </span>
                             </div>
@@ -2710,9 +2693,9 @@ function OtherExamsContent() {
                             </div>
                           </div>
 
-                          <div className="p-3 sm:p-4 rounded-xl bg-purple-50/40 border border-purple-200/70 text-slate-900 shadow-2xs">
+                          <div className="p-3 sm:p-4 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-slate-900 shadow-2xs">
                             <div className="flex items-center gap-2 mb-1">
-                              <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-900 bg-purple-100/90 border border-purple-300/60 px-2 py-0.5 rounded shadow-2xs">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded shadow-2xs">
                                 Reason (R)
                               </span>
                             </div>
@@ -2751,13 +2734,13 @@ function OtherExamsContent() {
                                 key={oi}
                                 className={`p-3 rounded-xl border text-xs sm:text-sm flex items-start justify-between gap-2.5 transition-all ${
                                   isCorrect
-                                    ? "bg-emerald-50/70 border-emerald-300 text-emerald-950 font-semibold"
+                                    ? "bg-[#eaf0f8] border-[#324158]/20 text-[#324158] font-semibold"
                                     : "bg-slate-50/60 border-slate-200 text-slate-700"
                                 }`}
                               >
                                 <div className="flex items-start gap-2.5 flex-1">
                                   <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 font-bold ${
-                                    isCorrect ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-700"
+                                    isCorrect ? "bg-[#324158] text-white" : "bg-slate-200 text-slate-700"
                                   }`}>
                                     {optLetter}
                                   </span>
@@ -2765,7 +2748,7 @@ function OtherExamsContent() {
                                     <MathRenderer content={opt} />
                                   </div>
                                 </div>
-                                {isCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />}
+                                {isCorrect && <CheckCircle2 className="w-4 h-4 text-[#324158] shrink-0 mt-0.5" />}
                               </div>
                             )
                           })}
@@ -2833,7 +2816,7 @@ function OtherExamsContent() {
                     className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     title="Print clean question paper for aspirants (Without Solutions)"
                   >
-                    <Printer className="w-4 h-4 text-blue-600 shrink-0" />
+                    <Printer className="w-4 h-4 text-[#324158] shrink-0" />
                     <span>Print Aspirant Copy</span>
                   </button>
 
@@ -2847,7 +2830,7 @@ function OtherExamsContent() {
                     className="hidden sm:inline-flex px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     title="Print full answer key and step-by-step solutions for teachers"
                   >
-                    <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <FileText className="w-4 h-4 text-[#324158] shrink-0" />
                     <span>Print Teacher Copy</span>
                   </button>
 
@@ -2863,7 +2846,7 @@ function OtherExamsContent() {
                   >
                     {isGenerating ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                        <Loader2 className="w-4 h-4 animate-spin text-white" />
                         <span>Generating ({generatedQuestions.length}/{totalQuestions})...</span>
                       </>
                     ) : (
@@ -2890,9 +2873,6 @@ function OtherExamsContent() {
                     <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Details
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Set the key details for your exam.
-                    </p>
                   </div>
 
                   <div className="space-y-5">
@@ -2975,7 +2955,7 @@ function OtherExamsContent() {
                     </div>
 
                     {/* About Exam Section */}
-                    <ExamAboutField value={examAbout} onChange={setExamAbout} />
+                    <ExamAboutField value={examAbout} onChange={setExamAbout} showHelperText={false} />
 
                     {/* Instructions Section */}
                     <div className="pt-2">
@@ -3036,9 +3016,6 @@ function OtherExamsContent() {
                     <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Overview
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Review your exam configuration.
-                    </p>
                   </div>
 
                   {/* Configuration Key-Value Rows */}
@@ -3161,16 +3138,13 @@ function OtherExamsContent() {
               {/* Left Card: Exam Schedule */}
               <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-8 shadow-xs relative overflow-hidden flex flex-col justify-between">
                 {/* Subtle decorative background wave in top right */}
-                <div className="absolute top-0 right-0 w-48 h-32 bg-gradient-to-bl from-blue-50/70 to-transparent rounded-bl-full pointer-events-none" />
+                <div className="absolute top-0 right-0 w-48 h-32 bg-gradient-to-bl from-[#eaf0f8]/70 to-transparent rounded-bl-full pointer-events-none" />
 
                 <div>
                   <div className="mb-5 relative z-10">
                     <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Schedule
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Set the exam start and end date with time.
-                    </p>
                   </div>
 
                   <div className="space-y-6 relative z-10">
@@ -3677,15 +3651,9 @@ function OtherExamsContent() {
         {currentStep === 7 && (
           <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-6 sm:p-10 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
             <div className="mb-5">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                STEP 7 · FINAL PUBLISH
-              </p>
-              <h2 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                 Ready to Publish Exam Paper
               </h2>
-              <p className="text-xs text-slate-500 mt-1 font-normal">
-                Review the final summary below. Once published, your exam will be active and scheduled for candidates.
-              </p>
             </div>
 
             {/* Summary Card Grid */}
@@ -3753,7 +3721,7 @@ function OtherExamsContent() {
               >
                 {isPublishing ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
                     <span>{editingExamId ? "Updating..." : "Publishing..."}</span>
                   </>
                 ) : (

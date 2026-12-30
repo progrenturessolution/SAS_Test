@@ -232,7 +232,7 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
               {idx + 1}
             </span>
             {q.subject && (
-              <span className="text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200/70 px-2 py-0.5 rounded-md shrink-0">
+              <span className="text-[10px] font-bold text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded-md shrink-0">
                 {q.subject}
               </span>
             )}
@@ -273,23 +273,23 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
         <div className="flex items-center gap-1.5 flex-wrap pl-6 sm:pl-8 text-[11px]">
           <span className={`px-2 py-0.5 rounded-md border font-normal ${
             qFormat === "assertion"
-                ? "bg-amber-50 text-amber-800 border-amber-200"
+                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                 : qFormat === "fib"
-                ? "bg-purple-50 text-purple-800 border-purple-200"
+                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                 : qFormat === "diagram"
-                ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                 : isTF
-                ? "bg-cyan-50 text-cyan-800 border-cyan-200"
+                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                 : isDescriptive
-                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                : "bg-blue-50 text-blue-800 border-blue-200"
+                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                : "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
           }`}>
             {formatLabel}
           </span>
 
           {q.pyqReference && (
-            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/60 flex items-center gap-1 font-normal">
-              <Target className="w-3 h-3 text-emerald-600 shrink-0" />
+            <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 flex items-center gap-1 font-normal">
+              <Target className="w-3 h-3 text-[#324158] shrink-0" />
               <span>{q.pyqReference}</span>
             </span>
           )}
@@ -303,9 +303,9 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
       {/* Question Statement with LaTeX Math & Matrices */}
       {parsedAR ? (
         <div className="space-y-2.5 pl-0 sm:pl-8 mb-4">
-          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-amber-50/40 border border-amber-200/70 text-slate-900 shadow-2xs">
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 text-slate-900 shadow-2xs">
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-amber-900 bg-amber-100/90 border border-amber-300/60 px-2 py-0.5 rounded shadow-2xs">
+              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded shadow-2xs">
                 Assertion (A)
               </span>
             </div>
@@ -314,9 +314,9 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
             </div>
           </div>
 
-          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-purple-50/40 border border-purple-200/70 text-slate-900 shadow-2xs">
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 text-slate-900 shadow-2xs">
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-purple-900 bg-purple-100/90 border border-purple-300/60 px-2 py-0.5 rounded shadow-2xs">
+              <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-wider text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded shadow-2xs">
                 Reason (R)
               </span>
             </div>
@@ -357,11 +357,11 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
             </div>
           </div>
           {q.explanation && (
-            <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/60">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900 block mb-1">
+            <div className="p-3 rounded-xl bg-[#eaf0f8]/70 border border-[#324158]/20">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#324158] block mb-1">
                 Scoring Rubric &amp; Key Evaluation Points
               </span>
-              <div className="text-xs sm:text-sm font-normal text-emerald-950 leading-relaxed overflow-x-auto">
+              <div className="text-xs sm:text-sm font-normal text-[#26354B] leading-relaxed overflow-x-auto">
                 <MathRenderer content={q.explanation} />
               </div>
             </div>
@@ -382,14 +382,14 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
               key={oi}
               className={`p-3 sm:p-3.5 rounded-xl border flex items-start gap-2.5 sm:gap-3 transition-all ${
                 isCorrect
-                  ? "bg-emerald-50/70 border-emerald-500 text-emerald-950 font-normal shadow-2xs"
+                  ? "bg-[#eaf0f8]/70 border-[#324158]/60 text-[#1E293B] font-normal shadow-2xs"
                   : "bg-slate-50/60 border-slate-200 text-slate-700 hover:bg-white"
               }`}
             >
               <span
                 className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg text-xs font-medium flex items-center justify-center shrink-0 mt-0.5 ${
                   isCorrect
-                    ? "bg-emerald-600 text-white shadow-2xs"
+                    ? "bg-[#324158] text-white shadow-2xs"
                     : isTF
                     ? "bg-slate-200 text-slate-700"
                     : "bg-white border border-slate-200 text-slate-700"
@@ -412,7 +412,7 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
               </div>
 
               {isCorrect && (
-                <span className="text-[10px] font-medium text-emerald-700 bg-emerald-100/90 border border-emerald-200/80 px-1.5 py-0.5 rounded shrink-0 self-start mt-0.5">
+                <span className="text-[10px] font-medium text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-1.5 py-0.5 rounded shrink-0 self-start mt-0.5">
                   Correct
                 </span>
               )}
@@ -4099,7 +4099,7 @@ export function EntranceExamStudio({
   if (isExamQuotaReached && !editExamId) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 text-center bg-[#F8FAFC]">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 border border-amber-200 shadow-sm">
+        <div className="w-16 h-16 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mb-4 border border-[#324158]/20 shadow-sm">
           <Lock className="w-8 h-8" />
         </div>
         <h2 className="text-xl font-bold text-[#324158] mb-2">
@@ -4125,7 +4125,7 @@ export function EntranceExamStudio({
   if (hasCompetitiveAccess === false) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center p-8 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 border border-amber-200 shadow-sm">
+        <div className="w-16 h-16 rounded-2xl bg-[#eaf0f8] text-[#324158] flex items-center justify-center mb-4 border border-[#324158]/20 shadow-sm">
           <Lock className="w-8 h-8" />
         </div>
         <h2 className="text-xl font-bold text-[#324158] mb-2">Access Restricted</h2>
@@ -4237,9 +4237,6 @@ export function EntranceExamStudio({
               <div>
                 <p className="text-[11px] font-bold text-slate-800">
                   Marks per Question by Subject
-                </p>
-                <p className="text-[10px] text-slate-500">
-                  Set per-question marks for Physics, Chemistry, Mathematics, or Biology — total exam marks update automatically.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-bold text-[#26354B] tabular-nums">
@@ -4402,7 +4399,7 @@ export function EntranceExamStudio({
           <div className="flex flex-wrap items-center gap-2">
             {isStudent && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 sm:py-1.5 rounded-full bg-[#324158] text-white text-[11px] sm:text-xs font-semibold shadow-2xs">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <Sparkles className="w-3.5 h-3.5 text-white" />
                 <span>
                   Practice Quota: {Math.max(0, maxExams - examCount)}/{maxExams} remaining
                 </span>
@@ -4416,9 +4413,9 @@ export function EntranceExamStudio({
         </div>
 
         {editingExamId && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-[#324158] animate-pulse" />
               <span>
                 <strong>Editing Mode:</strong> Updating existing exam <strong>&quot;{examTitle}&quot;</strong>
               </span>
@@ -4431,7 +4428,7 @@ export function EntranceExamStudio({
                 activeEditRegenBatchRef.current = null
                 router.push(isStudent ? "/student/entrance-exam" : "/admin/ai-generator")
               }}
-              className="text-amber-700 hover:text-amber-900 font-semibold underline cursor-pointer text-xs"
+              className="text-[#324158] hover:text-[#1E293B] font-semibold underline cursor-pointer text-xs"
             >
               Cancel Edit
             </button>
@@ -4573,12 +4570,12 @@ export function EntranceExamStudio({
                       {selectedSubjects.map((sub) => (
                         <span
                           key={sub}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-blue-50 text-blue-900 text-xs font-normal border border-blue-200/60"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#eaf0f8] text-[#324158] text-xs font-normal border border-[#324158]/20"
                         >
                           <span>{sub}</span>
                           <span
                             onClick={(e) => handleRemoveSubject(e, sub)}
-                            className="hover:bg-blue-100 rounded-sm p-0.5 text-blue-700 cursor-pointer transition-colors"
+                            className="hover:bg-[#dce6f5] rounded-sm p-0.5 text-[#324158] cursor-pointer transition-colors"
                           >
                             <X className="w-3 h-3" />
                           </span>
@@ -4654,7 +4651,7 @@ export function EntranceExamStudio({
                   onClick={applyExamRecommendedPreset}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#324158]" />
                   <span>Use Recommended {currentExamMeta.title} Pattern</span>
                 </button>
               </div>
@@ -4890,9 +4887,6 @@ export function EntranceExamStudio({
                               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                                 Official Paper &amp; Shift ({selectedBankShiftYear})
                               </h4>
-                              <p className="text-[11px] text-slate-500">
-                                Select a shift to load its exact questions directly into your exam.
-                              </p>
                             </div>
                           </div>
                           {filteredShiftChoices.length > 0 && (
@@ -4979,8 +4973,8 @@ export function EntranceExamStudio({
                             </span>
                           </div>
                         ) : (
-                          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <p className="text-xs text-amber-900 leading-relaxed">
+                          <div className="rounded-xl border border-[#324158]/20 bg-[#eaf0f8] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <p className="text-xs text-[#324158] leading-relaxed">
                               No PYQ paper uploaded yet for{" "}
                               <span className="font-bold">
                                 {EXAM_TARGETS.find((e) => e.id === selectedExam)?.title ||
@@ -5101,7 +5095,7 @@ export function EntranceExamStudio({
                                 onClick={() => setClassFilter(cf.id as any)}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
                                   classFilter === cf.id
-                                    ? "bg-blue-50 text-blue-900 border border-blue-200 font-bold"
+                                    ? "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 font-bold"
                                     : "bg-white border border-slate-200 text-slate-600 hover:border-slate-300"
                                 }`}
                               >
@@ -5526,10 +5520,10 @@ export function EntranceExamStudio({
               )}
 
               {generationMode === "auto" && (
-                <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-2xl border border-[#324158]/20 bg-[#eaf0f8] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                      <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <Sparkles className="w-4 h-4 text-[#324158] shrink-0" />
                       <span>
                         Auto Generate Test Ready ({selectedSubjects.map((s) => `${s}: ${subjectDist[s]?.questions || 0} Q`).join(" • ")})
                       </span>
@@ -5561,12 +5555,12 @@ export function EntranceExamStudio({
                     >
                       {isGenerating ? (
                         <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                           <span>Generating...</span>
                         </>
                       ) : (
                         <>
-                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <Sparkles className="w-3.5 h-3.5 text-white" />
                           <span>
                             {generatedQuestions.length > 0
                               ? `Review & Regenerate (${totalQuestions} Q)`
@@ -5592,20 +5586,17 @@ export function EntranceExamStudio({
                       <h3 className="text-sm sm:text-base font-bold text-slate-900">
                         Subject-wise Configuration
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Set total questions and total marks for each subject.
-                      </p>
                     </div>
                   </div>
 
                   {totalQuestions > 0 &&
                   totalQuestions <= 200 &&
                   (selectedGrade !== "both" || (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) === 100) ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                       Configured <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                       Check Limits
                     </span>
                   )}
@@ -5744,11 +5735,11 @@ export function EntranceExamStudio({
                       <span className="text-xs sm:text-sm font-bold text-slate-900">Total Weightage</span>
                       {selectedGrade !== "both" ||
                       (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) === 100 ? (
-                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                           100% <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-3 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                        <span className="inline-flex items-center px-3 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                           {(Number(class11Weightage) || 0) + (Number(class12Weightage) || 0)}%
                         </span>
                       )}
@@ -5768,11 +5759,11 @@ export function EntranceExamStudio({
                       <h3 className="text-sm sm:text-base font-bold text-slate-900">
                         Question Type Distribution
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {generationMode === "auto"
-                          ? "Auto Generate Test distributes questions automatically between MCQ (Single Correct) and Diagram/Visual."
-                          : "Configure question types for each subject. Questions and marks are limited to the values set above."}
-                      </p>
+                      {generationMode === "auto" && (
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Auto Generate Test distributes questions automatically between MCQ (Single Correct) and Diagram/Visual.
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -5785,7 +5776,7 @@ export function EntranceExamStudio({
                       <button
                         type="button"
                         onClick={() => balanceSubjectTypeRows(activeSub)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-900 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-xs font-semibold text-[#324158] transition-colors cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>Auto-balance {activeSub}</span>
@@ -5818,7 +5809,7 @@ export function EntranceExamStudio({
                         </span>
                         {!prog.isMatched && (
                           <span
-                            className={`w-2 h-2 rounded-full ${isActive ? "bg-amber-300" : "bg-amber-500"}`}
+                            className={`w-2 h-2 rounded-full ${isActive ? "bg-white" : "bg-[#324158]"}`}
                             title="Question type total does not match subject target"
                           />
                         )}
@@ -5972,11 +5963,11 @@ export function EntranceExamStudio({
                             {activeSub} Progress
                           </h4>
                           {activeProg.isMatched ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                               <Check className="w-3.5 h-3.5 stroke-[2.5]" /> Matched
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-bold">
                               Mismatch
                             </span>
                           )}
@@ -5986,7 +5977,7 @@ export function EntranceExamStudio({
                           <span className="text-slate-600 font-medium">Questions</span>
                           <span
                             className={`font-bold ${
-                              activeProg.isQuestionsMatched ? "text-emerald-600" : "text-amber-600"
+                              activeProg.isQuestionsMatched ? "text-[#324158]" : "text-[#324158]"
                             }`}
                           >
                             {activeProg.allocatedQ} / {activeProg.targetQ}
@@ -5997,7 +5988,7 @@ export function EntranceExamStudio({
                           <span className="text-slate-600 font-medium">Marks</span>
                           <span
                             className={`font-bold ${
-                              activeProg.isMarksMatched ? "text-emerald-600" : "text-amber-600"
+                              activeProg.isMarksMatched ? "text-[#324158]" : "text-[#324158]"
                             }`}
                           >
                             {activeProg.allocatedM} / {activeProg.targetM}
@@ -6008,7 +5999,7 @@ export function EntranceExamStudio({
                           <button
                             type="button"
                             onClick={() => balanceSubjectTypeRows(activeSub)}
-                            className="w-full mt-1 py-1.5 px-3 rounded-lg bg-amber-100/70 hover:bg-amber-100 text-amber-900 text-[11px] font-semibold transition-colors cursor-pointer"
+                            className="w-full mt-1 py-1.5 px-3 rounded-lg bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-[11px] font-semibold transition-colors cursor-pointer"
                           >
                             Match Subject Limits Automatically
                           </button>
@@ -6019,10 +6010,10 @@ export function EntranceExamStudio({
                 })()}
 
                 {/* Blue Note Callout Banner */}
-                <div className="mt-4 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 flex items-start gap-2.5 text-xs text-slate-700">
-                  <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    <b className="text-slate-900">Note:</b> By default, all questions are added as &ldquo;MCQ – Single Correct&rdquo;. You can add more question types if required, but the total questions and total marks must match the subject-wise limits.
+                <div className="mt-4 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] px-4 py-3 flex items-start gap-2.5 text-xs text-slate-700">
+                  <Info className="w-4 h-4 text-[#324158] shrink-0 mt-0.5" />
+                  <p className="leading-relaxed whitespace-nowrap overflow-x-auto">
+                    <b className="text-slate-900">Note:</b> By default, all questions are added as &ldquo;MCQ – Single Correct&rdquo;. You can add more question types if required.
                   </p>
                 </div>
 
@@ -6124,8 +6115,8 @@ export function EntranceExamStudio({
                           !focusPYQ
                             ? "bg-slate-100 text-slate-500 border-slate-200"
                             : selectedPyqYears.length > 0
-                              ? "bg-blue-50 text-[#1D4ED8] border-blue-200"
-                              : "bg-amber-50 text-amber-800 border-amber-200"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                              : "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                         }`}
                       >
                         {!focusPYQ
@@ -6224,12 +6215,8 @@ export function EntranceExamStudio({
                     })}
                   </div>
 
-                  {!focusPYQ ? (
-                    <p className="text-[11px] text-slate-500">
-                      PYQ-Style Rigor is unchecked. Click any year above to target previous year questions from specific years.
-                    </p>
-                  ) : selectedPyqYears.length === 0 ? (
-                    <p className="text-[11px] font-medium text-amber-700">
+                  {!focusPYQ ? null : selectedPyqYears.length === 0 ? (
+                    <p className="text-[11px] font-medium text-[#324158]">
                       Please select at least one PYQ year above so questions match those year patterns, or uncheck PYQ-Style Rigor.
                     </p>
                   ) : (
@@ -6253,17 +6240,14 @@ export function EntranceExamStudio({
                       <h3 className="text-sm sm:text-base font-bold text-slate-900">
                         Chapter &amp; Syllabus Selection
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Select chapters for each subject, or add custom topics / upload a syllabus PDF.
-                      </p>
                     </div>
                   </div>
 
                   <span
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border ${
                       selectedChapters.length > 0 || selectedTopics.length > 0 || Boolean(uploadedSyllabusText) || generationMode !== "manual"
-                        ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
-                        : "bg-amber-50 border-amber-200 text-amber-800"
+                        ? "bg-[#eaf0f8] border-[#324158]/20 text-[#324158]"
+                        : "bg-[#eaf0f8] border-[#324158]/20 text-[#324158]"
                     }`}
                   >
                     {(selectedChapters.length > 0 || generationMode !== "manual") && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
@@ -6302,7 +6286,7 @@ export function EntranceExamStudio({
                             isActive
                               ? "bg-white/15 text-white"
                               : counts.selected > 0
-                              ? "bg-emerald-100 text-emerald-800"
+                              ? "bg-[#eaf0f8] text-[#324158]"
                               : "bg-slate-200/70 text-slate-600"
                           }`}
                         >
@@ -6327,7 +6311,7 @@ export function EntranceExamStudio({
                         onClick={() => setClassFilter(cf.id as any)}
                         className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors shrink-0 cursor-pointer whitespace-nowrap ${
                           classFilter === cf.id
-                            ? "bg-blue-50 text-blue-900 border border-blue-200/80 font-bold"
+                            ? "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 font-bold"
                             : "bg-white border border-slate-200 text-slate-600 hover:border-slate-300 font-medium"
                         }`}
                       >
@@ -6523,133 +6507,12 @@ export function EntranceExamStudio({
                     </div>
                   )}
                 </div>
-
-                {/* Collapsible Custom Topics & Syllabus PDF Drawer */}
-                <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/40 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedInputs((v) => !v)}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Tag className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Custom Topics &amp; Syllabus PDF (Optional)</span>
-                      {(selectedTopics.length > 0 || uploadedPdf) && (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-                          {selectedTopics.length + (uploadedPdf ? 1 : 0)} added
-                        </span>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-slate-400 transition-transform ${showAdvancedInputs ? "rotate-180" : ""}`}
-                    />
-                  </button>
-
-                  {showAdvancedInputs && (
-                    <div className="px-4 pb-4 pt-2 border-t border-slate-200/70 grid grid-cols-1 md:grid-cols-2 gap-4 bg-white/70">
-                      {/* Manual Custom Topics */}
-                      <div className="space-y-2">
-                        <label className="block text-[11px] font-bold text-slate-700">
-                          Focus Topics / Concepts (comma separated)
-                        </label>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={manualTopicInput}
-                            onChange={(e) => setManualTopicInput(e.target.value)}
-                            onKeyDown={handleManualTopicKeyDown}
-                            placeholder="e.g. SN1 vs SN2, Rolling Motion, Bayes Theorem"
-                            className="flex-1 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
-                          />
-                          <button
-                            type="button"
-                            onClick={handleAddManualTopic}
-                            className="h-9 px-3 rounded-lg bg-[#26354B] text-white text-xs font-semibold cursor-pointer shrink-0"
-                          >
-                            Add
-                          </button>
-                        </div>
-                        {selectedTopics.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {selectedTopics.map((topic) => (
-                              <span
-                                key={topic}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 text-[11px] font-medium border border-slate-200"
-                              >
-                                <span>{topic}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveTopic(topic)}
-                                  className="text-slate-400 hover:text-red-600 cursor-pointer"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Syllabus PDF Upload */}
-                      <div className="space-y-2">
-                        <label className="block text-[11px] font-bold text-slate-700">
-                          Upload Coaching / Board Syllabus PDF
-                        </label>
-                        <input
-                          ref={pdfInputRef}
-                          type="file"
-                          accept=".pdf"
-                          onChange={handlePdfUpload}
-                          className="hidden"
-                        />
-                        {uploadedPdf ? (
-                          <div className="h-9 px-3 rounded-lg border border-emerald-200 bg-emerald-50 flex items-center justify-between text-xs text-emerald-900">
-                            <span className="flex items-center gap-1.5 truncate font-medium">
-                              <FileCheck2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                              <span className="truncate">{uploadedPdf.name}</span>
-                              <span className="text-[10px] text-emerald-700 shrink-0">
-                                ({uploadedPdf.wordCount} words)
-                              </span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={handleRemovePdf}
-                              className="text-emerald-700 hover:text-red-600 cursor-pointer ml-2"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => pdfInputRef.current?.click()}
-                            disabled={isUploadingPdf}
-                            className="w-full h-9 px-3 rounded-lg border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            {isUploadingPdf ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Extracting syllabus...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Upload className="w-3.5 h-3.5 text-slate-500" />
-                                <span>Choose Syllabus PDF</span>
-                              </>
-                            )}
-                          </button>
-                        )}
-                        {pdfError && <p className="text-[11px] text-red-600">{pdfError}</p>}
-                      </div>
-                    </div>
-                  )}
-                </div>
               </div>
 
               {/* Validation Alert Banner */}
               {validationErrors.length > 0 && (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 shadow-2xs">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="flex items-start gap-2.5 rounded-2xl border border-[#324158]/20 bg-[#eaf0f8] px-4 py-3 text-xs text-[#324158] shadow-2xs">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#324158]" />
                   <div className="space-y-0.5">
                     {validationErrors.map((err, idx) => (
                       <p key={idx}>{err}</p>
@@ -6691,8 +6554,8 @@ export function EntranceExamStudio({
                     {/* Top Row: Created summary & stats */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] sm:text-xs font-medium uppercase tracking-wider flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span className="px-2.5 py-1 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] sm:text-xs font-medium uppercase tracking-wider flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#324158]" />
                           <span>{generatedQuestions.length} Questions Created</span>
                         </span>
                         <span className="text-xs text-slate-500 font-normal">
@@ -6744,7 +6607,7 @@ export function EntranceExamStudio({
                                 }}
                                 className="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 flex items-start gap-2.5 transition-colors cursor-pointer"
                               >
-                                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                                <div className="w-7 h-7 rounded-lg bg-[#eaf0f8] text-[#324158] flex items-center justify-center shrink-0 mt-0.5">
                                   <BookOpen className="w-4 h-4" />
                                 </div>
                                 <div>
@@ -6764,7 +6627,7 @@ export function EntranceExamStudio({
                                 }}
                                 className="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 flex items-start gap-2.5 transition-colors cursor-pointer"
                               >
-                                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+                                <div className="w-7 h-7 rounded-lg bg-[#eaf0f8] text-[#324158] flex items-center justify-center shrink-0 mt-0.5">
                                   <FileText className="w-4 h-4" />
                                 </div>
                                 <div>
@@ -6827,10 +6690,10 @@ export function EntranceExamStudio({
                           setPrintModalOpen(true)
                         }}
                         disabled={isGenerating}
-                        className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-800 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Print clean question paper for aspirants"
                       >
-                        <Printer className="w-3.5 h-3.5 text-blue-600" />
+                        <Printer className="w-3.5 h-3.5 text-[#324158]" />
                         <span>Print for Aspirants</span>
                       </button>
 
@@ -6842,10 +6705,10 @@ export function EntranceExamStudio({
                             setPrintModalOpen(true)
                           }}
                           disabled={isGenerating}
-                          className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-800 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           title="Print complete solutions and answer key for teachers"
                         >
-                          <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                          <FileText className="w-3.5 h-3.5 text-[#324158]" />
                           <span>Print Teacher Solutions</span>
                         </button>
                       )}
@@ -6949,10 +6812,10 @@ export function EntranceExamStudio({
                   )}
 
                   {!isGenerating && generatedQuestions.length > 0 && generatedQuestions.length < targetTotalQuestions && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs font-medium text-slate-700 shadow-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#324158]/20 bg-[#eaf0f8] p-4 text-xs font-medium text-slate-700 shadow-xs">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-xl bg-[#1E293B] text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <Sparkles className="h-4 w-4 text-amber-300" />
+                          <Sparkles className="h-4 w-4 text-white" />
                         </div>
                         <div>
                           <p className="font-bold text-slate-900 text-xs sm:text-sm">
@@ -6971,12 +6834,12 @@ export function EntranceExamStudio({
                       >
                         {isGeneratingMissing ? (
                           <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
                             <span>Generating {targetTotalQuestions - generatedQuestions.length} Remaining...</span>
                           </>
                         ) : (
                           <>
-                            <Plus className="w-3.5 h-3.5 text-amber-300" />
+                            <Plus className="w-3.5 h-3.5 text-white" />
                             <span>Generate Remaining {targetTotalQuestions - generatedQuestions.length} Questions</span>
                           </>
                         )}
@@ -7011,15 +6874,9 @@ export function EntranceExamStudio({
               <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                   <div className="mb-5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      STEP 4 · EXAM DETAILS
-                    </p>
-                    <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
+                    <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Details
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Set the key details, pass criteria, About overview, and guidelines for your exam.
-                    </p>
                   </div>
 
                   <div className="space-y-4">
@@ -7093,7 +6950,7 @@ export function EntranceExamStudio({
                         <label className="block text-[11px] font-medium text-slate-500 mb-1.5 truncate flex items-center justify-between gap-1">
                           <span>Pass Marks <span className="text-red-500">*</span></span>
                           {examTotalMarks > 0 && (
-                            <span className="text-[10px] font-semibold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-md">
+                            <span className="text-[10px] font-semibold text-[#324158] bg-[#eaf0f8] px-1.5 py-0.5 rounded-md">
                               {Math.round((passMarks / Math.max(1, examTotalMarks)) * 100)}%
                             </span>
                           )}
@@ -7123,7 +6980,7 @@ export function EntranceExamStudio({
                     </div>
 
                     {/* About Exam Section */}
-                    <ExamAboutField value={examAbout} onChange={setExamAbout} />
+                    <ExamAboutField value={examAbout} onChange={setExamAbout} showHelperText={false} />
 
                     {/* Instructions Section */}
                     <div className="pt-1">
@@ -7187,9 +7044,6 @@ export function EntranceExamStudio({
                     <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Overview
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Review your exam configuration.
-                    </p>
                   </div>
 
                   {/* Configuration Key-Value Rows */}
@@ -7288,7 +7142,7 @@ export function EntranceExamStudio({
               {/* Left Card: Exam Schedule */}
               <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-8 shadow-xs relative overflow-hidden flex flex-col justify-between">
                 {/* Subtle decorative background wave in top right */}
-                <div className="absolute top-0 right-0 w-48 h-32 bg-gradient-to-bl from-blue-50/70 to-transparent rounded-bl-full pointer-events-none" />
+                <div className="absolute top-0 right-0 w-48 h-32 bg-gradient-to-bl from-[#eaf0f8]/70 to-transparent rounded-bl-full pointer-events-none" />
 
                 <div>
                   {/* ── Exam Timing Mode & Section Duration Control (Both Admin & Student) ── */}
@@ -7301,9 +7155,6 @@ export function EntranceExamStudio({
                             Exam Timing Mode
                           </h2>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5 pl-3.5">
-                          Choose combined total exam duration or assign dedicated countdown timers per subject section.
-                        </p>
                       </div>
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#eaf0f8] text-[#324158] text-[11px] font-bold border border-[#324158]/20">
                         <Clock className="w-3.5 h-3.5" />
@@ -7668,7 +7519,7 @@ export function EntranceExamStudio({
                     <div className="relative z-10 space-y-4">
                       <div className="p-4 rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 space-y-2">
                         <div className="flex items-center gap-2 text-sm font-semibold text-[#324158]">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <CheckCircle2 className="w-4 h-4 text-[#324158] shrink-0" />
                           <span>Instant Launch Mode Enabled</span>
                         </div>
                         <p className="text-xs text-slate-600 leading-relaxed">
@@ -8117,9 +7968,6 @@ export function EntranceExamStudio({
                   <h2 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                     Ready to Publish Exam Paper
                   </h2>
-                  <p className="text-xs text-slate-500 mt-1 font-normal">
-                    Review the final summary below. Once published, your exam will be active and scheduled for candidates.
-                  </p>
                 </div>
 
                 {/* Summary Card Grid */}
@@ -8336,7 +8184,7 @@ export function EntranceExamStudio({
                   ) : (
                     <>
                           {generationMode === "auto" && generatedQuestions.length === 0 && (
-                            <Sparkles className="w-4 h-4 text-amber-300" />
+                            <Sparkles className="w-4 h-4 text-white" />
                           )}
                           <span>
                             {generatedQuestions.length > 0
@@ -8374,7 +8222,7 @@ export function EntranceExamStudio({
                       className="hidden lg:inline-flex px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Print question paper for aspirants (Without Solutions)"
                     >
-                      <Printer className="w-4 h-4 text-blue-600 shrink-0" />
+                      <Printer className="w-4 h-4 text-[#324158] shrink-0" />
                       <span>Print Aspirant Copy</span>
                     </button>
 
@@ -8389,7 +8237,7 @@ export function EntranceExamStudio({
                         className="hidden lg:inline-flex px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm items-center gap-1.5 sm:gap-2 shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Print question paper with complete solutions and answer key"
                       >
-                        <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <FileText className="w-4 h-4 text-[#324158] shrink-0" />
                         <span>Print Teacher Copy</span>
                       </button>
                     )}
@@ -8421,7 +8269,7 @@ export function EntranceExamStudio({
                     >
                       {isGenerating ? (
                         <>
-                          <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                          <Loader2 className="w-4 h-4 animate-spin text-white" />
                           <span>Generating ({generatedQuestions.length}/{totalQuestions})...</span>
                         </>
                       ) : (
@@ -8471,7 +8319,7 @@ export function EntranceExamStudio({
               >
                 {creatingExam ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
                     <span>{isStudent ? "Creating..." : editingExamId ? "Updating..." : "Publishing..."}</span>
                   </>
                 ) : (
@@ -8609,7 +8457,7 @@ export function EntranceExamStudio({
                         }}
                     className={`self-end sm:self-auto px-3 py-1.5 text-xs rounded-lg font-medium transition-colors cursor-pointer shrink-0 ${
                           isOptSelected
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[#324158] text-white"
                         : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                     }`}
                   >
@@ -8663,7 +8511,7 @@ export function EntranceExamStudio({
             <div className="px-5 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#26354B] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <Sparkles className="w-4 h-4 text-white" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-bold text-slate-900">
@@ -8690,11 +8538,11 @@ export function EntranceExamStudio({
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-semibold text-slate-800">
                   {examOverviewName}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200/70 font-medium text-blue-900">
+                <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 font-medium text-[#324158]">
                   Class: {classOverviewText}
                   {selectedGrade === "both" ? ` (11th: ${class11Weightage}% | 12th: ${class12Weightage}%)` : ""}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200/70 font-medium text-emerald-800">
+                <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 font-medium text-[#324158]">
                   {selectedChapters.length > 0
                     ? `${selectedChapters.length} Syllabus Chapters`
                     : selectedTopics.length > 0
@@ -8706,7 +8554,7 @@ export function EntranceExamStudio({
                     ? `Negative Marking: -${negativeMarkPenalty}`
                     : "No Negative Marking"}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200/70 font-medium text-indigo-800">
+                <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 font-medium text-[#324158]">
                   {!focusPYQ
                     ? "Concept Practice (PYQ Off)"
                     : selectedPyqYears.length > 0
@@ -8855,9 +8703,9 @@ export function EntranceExamStudio({
                 (focusPYQ && selectedPyqYears.length === 0) ||
                 (selectedGrade === "both" &&
                   (Number(class11Weightage) || 0) + (Number(class12Weightage) || 0) !== 100)) && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-[#324158]/20 bg-[#eaf0f8] px-3.5 py-2.5 text-xs text-[#324158] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <AlertTriangle className="w-4 h-4 text-[#324158] shrink-0" />
                     <span>
                       {totalQuestions <= 0
                         ? "Please allocate at least 1 question across your selected subjects."
@@ -8883,8 +8731,8 @@ export function EntranceExamStudio({
               )}
 
               {generatedQuestions.length > 0 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
-                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="rounded-xl border border-[#324158]/20 bg-[#eaf0f8] px-3.5 py-2.5 text-xs text-[#324158] flex items-center gap-2">
+                  <Info className="w-4 h-4 text-[#324158] shrink-0" />
                   <span>
                     Confirming will generate a fresh paper and replace the {generatedQuestions.length} existing question(s) in Step 3.
                   </span>
@@ -8914,7 +8762,7 @@ export function EntranceExamStudio({
                 }
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs sm:text-sm font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <Sparkles className="w-4 h-4 text-amber-300" />
+                <Sparkles className="w-4 h-4 text-white" />
                 <span>Confirm &amp; Generate Test ({totalQuestions} Q)</span>
               </button>
             </div>

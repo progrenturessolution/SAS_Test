@@ -408,7 +408,7 @@ export default function OrganizationTeamPage() {
     return (
       <div className="p-6 sm:p-10 max-w-xl mx-auto">
         <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-sm space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 flex items-center justify-center text-[#324158]">
             <Lock size={24} />
           </div>
           <h2 className="text-xl font-bold text-[#324158]">Access Restricted</h2>
@@ -486,7 +486,7 @@ export default function OrganizationTeamPage() {
                         {opt.title}
                       </span>
                       {!planEnabled && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-700">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eaf0f8] border border-[#324158]/20 text-[10px] font-semibold text-[#324158]">
                           <Lock size={10} /> Not in Org Plan
                         </span>
                       )}
@@ -521,7 +521,7 @@ export default function OrganizationTeamPage() {
                             onClick={() => toggleCompSubject(sub)}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                               subChecked
-                                ? "bg-indigo-600 text-white border-indigo-600"
+                                ? "bg-[#324158] text-white border-[#324158]"
                                 : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
                             }`}
                           >
@@ -577,7 +577,7 @@ export default function OrganizationTeamPage() {
                       {opt.title}
                     </span>
                     {!planEnabled && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-700">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eaf0f8] border border-[#324158]/20 text-[10px] font-semibold text-[#324158]">
                         <Lock size={10} /> Not in Org Plan
                       </span>
                     )}
@@ -622,7 +622,7 @@ export default function OrganizationTeamPage() {
             <div>
               <p className="text-xs font-medium text-gray-500">Total Team Members</p>
               <p className="text-2xl font-bold text-[#324158] mt-0.5">{members.length}</p>
-              <p className="text-[11px] text-emerald-700 font-medium mt-0.5">
+              <p className="text-[11px] text-[#324158] font-medium mt-0.5">
                 {activeCount} active login{activeCount === 1 ? "" : "s"}
               </p>
             </div>
@@ -763,7 +763,7 @@ export default function OrganizationTeamPage() {
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 ${
                         member.status === "active"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                           : "bg-rose-50 text-rose-700 border-rose-200"
                       }`}
                     >
@@ -788,7 +788,7 @@ export default function OrganizationTeamPage() {
                             key={perm.key}
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                               perm.group === "exam"
-                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                                 : "bg-slate-100 text-slate-700 border-slate-200"
                             }`}
                           >
@@ -891,8 +891,8 @@ export default function OrganizationTeamPage() {
                       onClick={() => handleToggleStatus(member)}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                         member.status === "active"
-                          ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/70"
+                          ? "border-[#324158]/20 bg-[#eaf0f8] text-[#324158] hover:bg-[#dce6f5]"
+                          : "border-[#324158]/20 bg-[#eaf0f8] text-[#324158] hover:bg-[#dce6f5]"
                       }`}
                     >
                       {member.status === "active" ? "Deactivate" : "Activate"}

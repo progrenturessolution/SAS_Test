@@ -607,7 +607,7 @@ function UploadedPapersPageInner() {
         key={cardKey}
         className={`rounded-2xl p-4 sm:p-5 transition-all duration-500 flex flex-col justify-between gap-3.5 ${
           isHighlighted
-            ? "bg-emerald-50/55 border-2 border-emerald-500 ring-4 ring-emerald-400/45 shadow-lg shadow-emerald-200/70 scale-[1.01]"
+            ? "bg-[#eaf0f8]/65 border-2 border-[#324158] uploaded-paper-glow"
             : "bg-white border border-slate-200/90 shadow-xs hover:shadow-sm"
         }`}
       >
@@ -615,7 +615,7 @@ function UploadedPapersPageInner() {
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {isHighlighted && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold animate-pulse">
+                <span className="px-2 py-0.5 rounded-full bg-[#324158] text-white text-[10px] font-bold">
                   Just Uploaded
                 </span>
               )}
@@ -1059,8 +1059,8 @@ function UploadedPapersPageInner() {
         </div>
       ) : (
         <>
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Header (Pinned at top so Upload button never moves while scrolling) */}
+          <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 -mt-4 sm:-mt-6 lg:-mt-8 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 lg:pt-8 pb-3.5 bg-[#F5F6FA]/95 backdrop-blur-xs border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
                 Uploaded Papers
@@ -1422,6 +1422,29 @@ function UploadedPapersPageInner() {
         initialScope="full_set"
         initialIsPYQ={true}
       />
+
+      <style>{`
+        @keyframes uploadedPaperGlow {
+          0% {
+            box-shadow: 0 0 0 0 rgba(50, 65, 88, 0.45), 0 8px 24px -6px rgba(50, 65, 88, 0.25);
+          }
+          25% {
+            box-shadow: 0 0 0 8px rgba(50, 65, 88, 0.16), 0 12px 32px -4px rgba(50, 65, 88, 0.34);
+          }
+          50% {
+            box-shadow: 0 0 0 2px rgba(50, 65, 88, 0.28), 0 8px 24px -6px rgba(50, 65, 88, 0.22);
+          }
+          75% {
+            box-shadow: 0 0 0 7px rgba(50, 65, 88, 0.14), 0 10px 28px -4px rgba(50, 65, 88, 0.28);
+          }
+          100% {
+            box-shadow: 0 0 0 0 rgba(50, 65, 88, 0), 0 4px 12px -4px rgba(50, 65, 88, 0.12);
+          }
+        }
+        .uploaded-paper-glow {
+          animation: uploadedPaperGlow 2s ease-in-out 3;
+        }
+      `}</style>
     </div>
   )
 }

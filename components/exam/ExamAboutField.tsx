@@ -4,6 +4,7 @@ interface ExamAboutFieldProps {
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  showHelperText?: boolean
 }
 
 /**
@@ -14,6 +15,7 @@ export function ExamAboutField({
   value,
   onChange,
   placeholder = "Describe what this exam covers, target audience, or key highlights (shown to students under 'About This Exam' on the exam entry form)...",
+  showHelperText = true,
 }: ExamAboutFieldProps) {
   return (
     <div>
@@ -27,9 +29,11 @@ export function ExamAboutField({
         placeholder={placeholder}
         className="w-full px-3.5 py-2.5 text-xs font-normal rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition-all placeholder:text-slate-400 resize-y min-h-[76px]"
       />
-      <p className="text-[11px] text-slate-400 mt-1">
-        Shown on the student exam details page only when filled (omitted if left empty).
-      </p>
+      {showHelperText && (
+        <p className="text-[11px] text-slate-400 mt-1">
+          Shown on the student exam details page only when filled (omitted if left empty).
+        </p>
+      )}
     </div>
   )
 }
