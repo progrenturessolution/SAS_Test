@@ -1044,3 +1044,122 @@ export function mergeExtractedBankQuestions<T extends MergeableBankQuestion>(
   return finalList
 }
 
+const BALANCED_SUBJECT_PRIORITY = ["Physics", "Chemistry", "Mathematics", "Biology"]
+
+function compareBalancedSubjectOrder<T extends { subject?: string; questionNumber?: number }>(
+  a: T,
+  b: T
+): number {
+  const sa = String(a.subject || "").trim()
+  const sb = String(b.subject || "").trim()
+  const ia = BALANCED_SUBJECT_PRIORITY.indexOf(sa)
+  const ib = BALANCED_SUBJECT_PRIORITY.indexOf(sb)
+  if (ia !== ib) {
+    if (ia === -1) return 1
+    if (ib === -1) return -1
+    return ia - ib
+  }
+  const na = typeof a.questionNumber === "number" && a.questionNumber > 0 ? a.questionNumber : 999999
+  const nb = typeof b.questionNumber === "number" && b.questionNumber > 0 ? b.questionNumber : 999999
+  return na - nb
+}
+
+/**
+ * Picks `requestedCount` questions from a single paper while preserving proportional
+ * subject balance (largest-remainder allocation) and skipping excluded duplicate keys.
+ */
+export function selectBalancedQuestionsFromList<
+  T extends { subject?: string; questionNumber?: number },
+>(
+  items: T[],
+  requestedCount: number,
+  options?: {
+    shuffle?: boolean
+    excludeKeys?: Set<string>
+    keyFn?: (item: T) => string
+  }
+): T[] {
+  const target = Math.floor(Number(requestedCount) || 0)
+  if (target <= 0 || !Array.isArray(items) || items.length === 0) return []
+
+  const excludeKeys = options?.excludeKeys
+  const keyFn = options?.keyFn
+  const available = items.filter((item) => {
+    if (!excludeKeys || !keyFn) return true
+    const key = keyFn(item)
+    return !key || !excludeKeys.has(key)
+  })
+  if (available.length === 0) return []
+
+  if (target >= available.length) {
+    return [...available].sort(compareBalancedSubjectOrder)
+  }
+
+  // Group available items by subject
+  const groups = new Map<string, T[]>()
+  for (const item of available) {
+    const sub = String(item.subject || "Other").trim() || "Other"
+    const arr = groups.get(sub) || []
+    arr.push(item)
+    groups.set(sub, arr)
+  }
+
+  const groupKeys = Array.from(groups.keys()).sort((a, b) => {
+    const ia = BALANCED_SUBJECT_PRIORITY.indexOf(a)
+    const ib = BALANCED_SUBJECT_PRIORITY.indexOf(b)
+    if (ia === -1 && ib === -1) return a.localeCompare(b)
+    if (ia === -1) return 1
+    if (ib === -1) return -1
+    return ia - ib
+  })
+
+  // Largest-remainder proportional allocation across subjects
+  const allocations = groupKeys.map((sub) => {
+    const len = groups.get(sub)!.length
+    const exact = (len / available.length) * target
+    const base = Math.floor(exact)
+    return { sub, len, count: base, remainder: exact - base }
+  })
+
+  let remaining = target - allocations.reduce((sum, a) => sum + a.count, 0)
+  const byRemainder = [...allocations].sort((a, b) => b.remainder - a.remainder)
+  while (remaining > 0) {
+    let progressed = false
+    for (const slot of byRemainder) {
+      if (remaining <= 0) break
+      if (slot.count < slot.len) {
+        slot.count += 1
+        remaining -= 1
+        progressed = true
+      }
+    }
+    if (!progressed) break
+  }
+
+  const shouldShuffle = options?.shuffle !== false
+  const picked: T[] = []
+  for (const slot of allocations) {
+    if (slot.count <= 0) continue
+    const list = [...(groups.get(slot.sub) || [])]
+    if (shouldShuffle) {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        const tmp = list[i]
+        list[i] = list[j]
+        list[j] = tmp
+      }
+      picked.push(...list.slice(0, slot.count))
+    } else if (slot.count === list.length) {
+      picked.push(...list)
+    } else {
+      // Deterministic evenly-spaced pick
+      const step = list.length / slot.count
+      for (let i = 0; i < slot.count; i++) {
+        picked.push(list[Math.min(list.length - 1, Math.floor(i * step))])
+      }
+    }
+  }
+
+  return picked.sort(compareBalancedSubjectOrder)
+}
+

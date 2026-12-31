@@ -17,6 +17,7 @@ import {
   normalizeExamTargetValue,
   sanitizeExtractedOptionText,
   sanitizeExtractedQuestionText,
+  selectBalancedQuestionsFromList,
   suggestPaperReferenceFromFilename,
   type MergeableBankQuestion,
 } from "../lib/questionBankClientUtils"
@@ -1369,4 +1370,48 @@ test("extractMetadataFromJsonPayload handles wrapped paper objects, array schema
     "chapter.json"
   )
   assert.equal(practiceWrapped.isPYQ, false)
+})
+
+test("selectBalancedQuestionsFromList preserves subject proportions and excludes duplicates across papers", () => {
+  const makeItems = (sub: string, count: number, prefix: string) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: `${prefix}-${sub}-${idx + 1}`,
+      subject: sub,
+      questionNumber: idx + 1,
+    }))
+
+  const uniformPaper = [
+    ...makeItems("Physics", 50, "p1"),
+    ...makeItems("Chemistry", 50, "p1"),
+    ...makeItems("Mathematics", 50, "p1"),
+  ]
+  const picked30 = selectBalancedQuestionsFromList(uniformPaper, 30, { shuffle: false })
+  assert.equal(picked30.length, 30)
+  assert.equal(picked30.filter((q) => q.subject === "Physics").length, 10)
+  assert.equal(picked30.filter((q) => q.subject === "Chemistry").length, 10)
+  assert.equal(picked30.filter((q) => q.subject === "Mathematics").length, 10)
+
+  const mhtCetPaper = [
+    ...makeItems("Physics", 50, "c1"),
+    ...makeItems("Chemistry", 50, "c1"),
+    ...makeItems("Mathematics", 100, "c1"),
+  ]
+  const picked20 = selectBalancedQuestionsFromList(mhtCetPaper, 20, { shuffle: false })
+  assert.equal(picked20.length, 20)
+  assert.equal(picked20.filter((q) => q.subject === "Physics").length, 5)
+  assert.equal(picked20.filter((q) => q.subject === "Chemistry").length, 5)
+  assert.equal(picked20.filter((q) => q.subject === "Mathematics").length, 10)
+
+  const smallPaper = [
+    { id: "dup", subject: "Physics", questionNumber: 1 },
+    { id: "u1", subject: "Physics", questionNumber: 2 },
+    { id: "u2", subject: "Chemistry", questionNumber: 3 },
+  ]
+  const pickedNoDup = selectBalancedQuestionsFromList(smallPaper, 2, {
+    shuffle: false,
+    excludeKeys: new Set(["dup"]),
+    keyFn: (q) => q.id,
+  })
+  assert.equal(pickedNoDup.length, 2)
+  assert.ok(!pickedNoDup.some((q) => q.id === "dup"))
 })

@@ -338,10 +338,10 @@ export default function AdminPracticeTrackerPage() {
           students: prev.students.map((row) =>
             row.studentId === editingQuotaStudent.studentId
               ? {
-                  ...row,
-                  maxPracticeExams: json.maxPracticeExams,
-                  remainingPracticeExams: json.remainingPracticeExams,
-                }
+                ...row,
+                maxPracticeExams: json.maxPracticeExams,
+                remainingPracticeExams: json.remainingPracticeExams,
+              }
               : row
           ),
         }
@@ -394,9 +394,6 @@ export default function AdminPracticeTrackerPage() {
           <h1 className="text-xl sm:text-2xl font-bold text-[#324158] tracking-tight">
             Student Practice &amp; Quotas
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Track self-practice exams created &amp; edited by aspirants, view scores, and adjust individual quotas. Student practice creations &amp; AI-regenerated edits count toward your organization&apos;s exam quota.
-          </p>
         </div>
 
         {/* Organization Pool Summary Pill */}
@@ -502,11 +499,10 @@ export default function AdminPracticeTrackerPage() {
               key={tab.id}
               type="button"
               onClick={() => setFilterTab(tab.id as any)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                filterTab === tab.id
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${filterTab === tab.id
                   ? "bg-[#324158] text-white shadow-2xs"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
-              }`}
+                }`}
             >
               {tab.label}
             </button>
@@ -625,11 +621,10 @@ export default function AdminPracticeTrackerPage() {
                             </span>
                             <div>
                               <span
-                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  stu.remainingPracticeExams > 0
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${stu.remainingPracticeExams > 0
                                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                     : "bg-red-50 text-red-600 border border-red-200"
-                                }`}
+                                  }`}
                               >
                                 {stu.remainingPracticeExams} left
                               </span>
@@ -671,11 +666,10 @@ export default function AdminPracticeTrackerPage() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            stu.remainingPracticeExams > 0
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${stu.remainingPracticeExams > 0
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                               : "bg-red-50 text-red-600 border border-red-200"
-                          }`}
+                            }`}
                         >
                           {stu.remainingPracticeExams} left
                         </span>
@@ -890,11 +884,10 @@ export default function AdminPracticeTrackerPage() {
                           ) : (
                             <div className="space-y-1">
                               <div
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                                  ex.attempt.passed
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${ex.attempt.passed
                                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                     : "bg-red-50 text-red-600 border border-red-200"
-                                }`}
+                                  }`}
                               >
                                 {ex.attempt.passed ? (
                                   <CheckCircle2 className="w-3.5 h-3.5" />

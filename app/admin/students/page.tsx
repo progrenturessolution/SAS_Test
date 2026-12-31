@@ -1050,11 +1050,11 @@ export default function StudentsPage() {
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {organizationType === "college" ? "Students" : "Aspirants"}
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {organizationType === "college"
-              ? "Enrolled college students allowed to take departmental & scheduled exams."
-              : "Registered aspirants allowed to access your coaching portal and exams."}
-          </p>
+          {organizationType === "college" && (
+            <p className="mt-0.5 text-xs text-slate-500">
+              Enrolled college students allowed to take departmental &amp; scheduled exams.
+            </p>
+          )}
         </div>
 
         {/* Right: Actions */}

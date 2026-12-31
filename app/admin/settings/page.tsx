@@ -270,12 +270,12 @@ export default function SettingsPage() {
   if (isDepartment) {
     return (
       <div className="p-6 max-w-xl mx-auto min-h-[60vh] flex items-center justify-center">
-        <div className="w-full rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+        <div className="w-full rounded-2xl border border-[#324158]/20 bg-[#eaf0f8] p-6 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-white/80 border border-[#324158]/15 text-[#324158] flex items-center justify-center mx-auto">
             <Lock size={20} />
           </div>
-          <h2 className="text-base font-bold text-amber-950">Settings Unavailable for Department Login</h2>
-          <p className="text-xs text-amber-800 leading-relaxed">
+          <h2 className="text-base font-bold text-[#324158]">Settings Unavailable for Department Login</h2>
+          <p className="text-xs text-[#324158]/80 leading-relaxed">
             Organization settings and branding are managed by your College Administrator.
           </p>
           <Link
@@ -303,15 +303,15 @@ export default function SettingsPage() {
                   : "Coaching Branding & Theme"
               : "Platform Settings"}
           </h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            {isInstitute
-              ? isDepartment
+          {isInstitute && (
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+              {isDepartment
                 ? "View your College affiliation and manage your Department coordinator password. College branding is managed by your College Admin."
                 : organizationType === "college"
                   ? "Upload your college logo and customize the brand theme color across your college, department portals, and student exams."
-                  : "Upload your coaching logo and customize the brand theme color across your portal and aspirant exams."
-              : "Manage global platform credentials and operational preferences."}
-          </p>
+                  : "Upload your coaching logo and customize the brand theme color across your portal and aspirant exams."}
+            </p>
+          )}
         </div>
 
         {isInstitute && (instituteCode || departmentInfo?.code) && (
@@ -358,16 +358,16 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
                   status === "active"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                     : "bg-red-50 text-red-700 border-red-200"
                 }`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${status === "active" ? "bg-emerald-500" : "bg-red-500"}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${status === "active" ? "bg-[#324158]" : "bg-red-500"}`} />
                   {status === "active" ? "Active License" : "Deactivated"}
                 </span>
 
                 {validUntil ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">
-                    <Calendar size={13} className="text-blue-600" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-xs font-semibold">
+                    <Calendar size={13} className="text-[#324158]" />
                     Subscription Valid Up To: <strong>{formatDateDDMMYYYY(validUntil)}</strong>
                   </span>
                 ) : (
@@ -524,7 +524,7 @@ export default function SettingsPage() {
                   White-Label Branding
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-200 w-fit">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#324158] bg-[#eaf0f8] px-3 py-1 rounded-full border border-[#324158]/20 w-fit">
                   <Lock size={12} /> Locked by Admin
                 </span>
               )}
@@ -544,7 +544,7 @@ export default function SettingsPage() {
                       />
                     </div>
                     <div className="flex items-center justify-center gap-2">
-                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                      <span className="text-[11px] font-semibold text-[#324158] bg-[#eaf0f8] px-2.5 py-0.5 rounded-full border border-[#324158]/20">
                         Active Brand Logo
                       </span>
                       {canEditLogo && (
@@ -612,8 +612,8 @@ export default function SettingsPage() {
                         <Lock size={15} />
                         <span>Logo Upload Locked</span>
                       </button>
-                      <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
-                        <Lock size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div className="p-3 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-xs text-[#324158] flex items-start gap-2">
+                        <Lock size={14} className="text-[#324158] shrink-0 mt-0.5" />
                         <span>
                           Custom Logo permission is disabled for your organization. Contact your Platform Administrator to allow logo changes.
                         </span>
@@ -625,7 +625,7 @@ export default function SettingsPage() {
                   </p>
                 </div>
 
-                <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200/70 text-xs text-amber-800 leading-relaxed">
+                <div className="p-3.5 bg-[#eaf0f8] rounded-xl border border-[#324158]/20 text-xs text-[#324158] leading-relaxed">
                   <strong>Aspirant Exam Visibility:</strong> When aspirants open or submit tests created by your coaching, your logo will appear on their exam header instead of any platform branding.
                 </div>
               </div>
@@ -651,7 +651,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex items-center gap-2 w-fit">
                 {!canEditThemeColor && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#324158] bg-[#eaf0f8] px-3 py-1 rounded-full border border-[#324158]/20">
                     <Lock size={12} /> Locked by Admin
                   </span>
                 )}
@@ -665,8 +665,8 @@ export default function SettingsPage() {
             </div>
 
             {!canEditThemeColor && (
-              <div className="mb-5 p-3 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
-                <Lock size={14} className="text-amber-600 shrink-0 mt-0.5" />
+              <div className="mb-5 p-3 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-xs text-[#324158] flex items-start gap-2">
+                <Lock size={14} className="text-[#324158] shrink-0 mt-0.5" />
                 <span>
                   Theme Color customization is locked for your organization. You can view your current theme preview below, and contact Platform Administrator to allow changes.
                 </span>
@@ -792,8 +792,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-end pt-5 mt-5 border-t border-gray-100">
               {!canEditLogo && !canEditThemeColor ? (
-                <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-                  <Lock size={14} className="text-amber-600 shrink-0" />
+                <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-xs font-semibold">
+                  <Lock size={14} className="text-[#324158] shrink-0" />
                   <span>
                     {isDepartment
                       ? "College logo & theme colors are managed centrally by your College Admin"

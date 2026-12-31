@@ -295,9 +295,6 @@ function ResultsPageInner() {
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {examId ? "Exam Results" : "All Results"}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Real-time candidate submissions, proctoring alerts, and automated scoring analysis
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">

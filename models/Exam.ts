@@ -90,6 +90,7 @@ export interface IExam extends Document {
       tabSwitch: boolean
       fullscreen: boolean
       aiProctoring: boolean
+      maxWarnings?: number
     }
     competitiveGenerator?: {
       selectedExam: string
@@ -236,6 +237,7 @@ const ExamSchema = new Schema<IExam>(
         tabSwitch: { type: Boolean, default: true },
         fullscreen: { type: Boolean, default: true },
         aiProctoring: { type: Boolean, default: false },
+        maxWarnings: { type: Number, default: 3, min: 1, max: 50 },
       },
       competitiveGenerator: { type: Schema.Types.Mixed },
     },

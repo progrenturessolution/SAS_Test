@@ -587,8 +587,10 @@ export function EntranceExamStudio({
   const [bankFillShortfallWithAi, setBankFillShortfallWithAi] = useState<boolean>(false)
   const [bankSubMode, setBankSubMode] = useState<"shift_paper" | "chapter_wise">("shift_paper")
   const [selectedBankShiftYear, setSelectedBankShiftYear] = useState<string>("")
-  const [selectedBankShiftId, setSelectedBankShiftId] = useState<string>("")
-  const [loadedShiftId, setLoadedShiftId] = useState<string>("")
+  const [selectedBankShiftIds, setSelectedBankShiftIds] = useState<string[]>([])
+  const [shiftQuestionCounts, setShiftQuestionCounts] = useState<Record<string, number>>({})
+  const [shiftQuestionCountDrafts, setShiftQuestionCountDrafts] = useState<Record<string, string>>({})
+  const [loadedShiftIds, setLoadedShiftIds] = useState<string[]>([])
   const [subjectMarksDraft, setSubjectMarksDraft] = useState<Record<string, string>>({})
   const [bankAvailability, setBankAvailability] = useState<{
     totalAvailable: number
@@ -905,13 +907,20 @@ export function EntranceExamStudio({
           if (exam.settings.negativeMarking !== undefined) {
             setNegativeMarkingEnabled(Boolean(exam.settings.negativeMarking))
           }
-          if (exam.settings.proctoring) {
+          if (exam.settings.proctoring || (exam as any).proctoring) {
+            const savedMaxWarnings = Number(
+              exam.settings?.proctoring?.maxWarnings ?? (exam as any).proctoring?.maxWarnings
+            )
             setProctoringSettings((prev) => ({
               ...prev,
-              faceDetection: exam.settings.proctoring.faceDetection ?? prev.faceDetection,
-              tabSwitchPrevention: exam.settings.proctoring.tabSwitch ?? exam.settings.proctoring.tabSwitchPrevention ?? prev.tabSwitchPrevention,
-              enforceFullscreen: exam.settings.proctoring.fullscreen ?? exam.settings.proctoring.enforceFullscreen ?? prev.enforceFullscreen,
-              aiStatusAnalysis: exam.settings.proctoring.aiProctoring ?? exam.settings.proctoring.aiStatusAnalysis ?? prev.aiStatusAnalysis,
+              faceDetection: exam.settings?.proctoring?.faceDetection ?? prev.faceDetection,
+              tabSwitchPrevention: exam.settings?.proctoring?.tabSwitch ?? exam.settings?.proctoring?.tabSwitchPrevention ?? prev.tabSwitchPrevention,
+              enforceFullscreen: exam.settings?.proctoring?.fullscreen ?? exam.settings?.proctoring?.enforceFullscreen ?? prev.enforceFullscreen,
+              aiStatusAnalysis: exam.settings?.proctoring?.aiProctoring ?? exam.settings?.proctoring?.aiStatusAnalysis ?? prev.aiStatusAnalysis,
+              maxWarnings:
+                Number.isFinite(savedMaxWarnings) && savedMaxWarnings >= 1
+                  ? Math.min(50, Math.round(savedMaxWarnings))
+                  : prev.maxWarnings,
             }))
           }
         }
@@ -1510,6 +1519,7 @@ export function EntranceExamStudio({
     tabSwitchPrevention: false,
     enforceFullscreen: false,
     aiStatusAnalysis: false,
+    maxWarnings: 3,
   })
 
   const formatDateDisplay = (dateStr: string) => {
@@ -1744,8 +1754,10 @@ export function EntranceExamStudio({
     setSelectedChapters([])
     setChapterSearch("")
     setSelectedBankShiftYear("")
-    setSelectedBankShiftId("")
-    setLoadedShiftId("")
+    setSelectedBankShiftIds([])
+    setShiftQuestionCounts({})
+    setShiftQuestionCountDrafts({})
+    setLoadedShiftIds([])
     setSubjectMarksDraft({})
     setBankAvailability((prev) => ({
       ...prev,
@@ -2701,7 +2713,9 @@ export function EntranceExamStudio({
             )
           } else {
             setSelectedBankShiftYear((prevYr) => prevYr || "2026")
-            setSelectedBankShiftId("")
+            setSelectedBankShiftIds([])
+            setShiftQuestionCounts({})
+            setShiftQuestionCountDrafts({})
           }
         } else if (!cancelled) {
           setBankAvailability((prev) => ({ ...prev, loading: false }))
@@ -2729,28 +2743,123 @@ export function EntranceExamStudio({
     return bankAvailability.shiftOptions.filter((s) => String(s.year) === selectedBankShiftYear)
   }, [bankAvailability.shiftOptions, selectedBankShiftYear])
 
-  useEffect(() => {
-    if (filteredShiftChoices.length === 0) {
-      if (selectedBankShiftId) setSelectedBankShiftId("")
-      return
-    }
-    if (!filteredShiftChoices.some((s) => s.id === selectedBankShiftId)) {
-      setSelectedBankShiftId(filteredShiftChoices[0].id)
-    }
-  }, [filteredShiftChoices, selectedBankShiftId])
+  const selectedShiftObjects = useMemo(() => {
+    const byId = new Map(bankAvailability.shiftOptions.map((s) => [s.id, s]))
+    return selectedBankShiftIds
+      .map((id) => byId.get(id))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+  }, [bankAvailability.shiftOptions, selectedBankShiftIds])
 
-  const activeShiftOption = useMemo(
-    () => filteredShiftChoices.find((s) => s.id === selectedBankShiftId) || filteredShiftChoices[0] || null,
-    [filteredShiftChoices, selectedBankShiftId]
+  const activeShiftOption = selectedShiftObjects[0] || null
+
+  const getShiftMaxCount = useCallback(
+    (sh: { cachedCount: number; approxQuestions: number }) =>
+      Math.max(1, Math.max(sh.cachedCount || 0, sh.approxQuestions || 0)),
+    []
   )
 
-  const handleLoadShiftPaper = async (shiftOverride?: typeof activeShiftOption) => {
-    const targetShift = shiftOverride ?? activeShiftOption
-    if (!targetShift) {
-      toast.error("Please select an available Year & Shift/Paper first.")
+  const getEffectiveShiftCount = useCallback(
+    (sh: { id: string; cachedCount: number; approxQuestions: number }) => {
+      const maxCount = getShiftMaxCount(sh)
+      const draft = shiftQuestionCountDrafts[sh.id]
+      if (draft !== undefined && draft.trim() !== "") {
+        const parsed = Math.round(Number(draft))
+        if (Number.isFinite(parsed) && parsed > 0) return Math.min(maxCount, parsed)
+      }
+      const saved = shiftQuestionCounts[sh.id]
+      if (Number.isFinite(saved) && saved > 0) return Math.min(maxCount, Math.round(saved))
+      return maxCount
+    },
+    [getShiftMaxCount, shiftQuestionCountDrafts, shiftQuestionCounts]
+  )
+
+  const totalPlannedShiftQuestions = useMemo(
+    () => selectedShiftObjects.reduce((sum, sh) => sum + getEffectiveShiftCount(sh), 0),
+    [selectedShiftObjects, getEffectiveShiftCount]
+  )
+
+  const toggleSelectShiftPaper = (shift: (typeof bankAvailability.shiftOptions)[number]) => {
+    setSelectedBankShiftIds((prev) => {
+      if (prev.includes(shift.id)) {
+        setShiftQuestionCounts((cPrev) => {
+          const next = { ...cPrev }
+          delete next[shift.id]
+          return next
+        })
+        setShiftQuestionCountDrafts((dPrev) => {
+          const next = { ...dPrev }
+          delete next[shift.id]
+          return next
+        })
+        return prev.filter((id) => id !== shift.id)
+      }
+      const maxCount = getShiftMaxCount(shift)
+      setShiftQuestionCounts((cPrev) => ({
+        ...cPrev,
+        [shift.id]: cPrev[shift.id] ? Math.min(maxCount, cPrev[shift.id]) : maxCount,
+      }))
+      return [...prev, shift.id]
+    })
+  }
+
+  const handleToggleSelectAllYearShifts = () => {
+    if (filteredShiftChoices.length === 0) return
+    const yearIds = filteredShiftChoices.map((s) => s.id)
+    const allSelected = yearIds.every((id) => selectedBankShiftIds.includes(id))
+    if (allSelected) {
+      setSelectedBankShiftIds((prev) => prev.filter((id) => !yearIds.includes(id)))
+      setShiftQuestionCounts((cPrev) => {
+        const next = { ...cPrev }
+        for (const id of yearIds) delete next[id]
+        return next
+      })
+      setShiftQuestionCountDrafts((dPrev) => {
+        const next = { ...dPrev }
+        for (const id of yearIds) delete next[id]
+        return next
+      })
+    } else {
+      setSelectedBankShiftIds((prev) => {
+        const set = new Set(prev)
+        for (const id of yearIds) set.add(id)
+        return Array.from(set)
+      })
+      setShiftQuestionCounts((cPrev) => {
+        const next = { ...cPrev }
+        for (const sh of filteredShiftChoices) {
+          const maxCount = getShiftMaxCount(sh)
+          next[sh.id] = next[sh.id] ? Math.min(maxCount, next[sh.id]) : maxCount
+        }
+        return next
+      })
+    }
+  }
+
+  const handleClearSelectedShifts = () => {
+    setSelectedBankShiftIds([])
+    setShiftQuestionCounts({})
+    setShiftQuestionCountDrafts({})
+  }
+
+  const applyPresetToSelectedShifts = (preset: number | "all") => {
+    if (selectedShiftObjects.length === 0) return
+    setShiftQuestionCounts((prev) => {
+      const next = { ...prev }
+      for (const sh of selectedShiftObjects) {
+        const maxCount = getShiftMaxCount(sh)
+        next[sh.id] = preset === "all" ? maxCount : Math.min(maxCount, preset)
+      }
+      return next
+    })
+    setShiftQuestionCountDrafts({})
+  }
+
+  const handleLoadShiftPaper = async (shiftsOverride?: typeof selectedShiftObjects) => {
+    const targetShifts = shiftsOverride && shiftsOverride.length > 0 ? shiftsOverride : selectedShiftObjects
+    if (targetShifts.length === 0) {
+      toast.error("Please select at least one uploaded paper first.")
       return
     }
-    setSelectedBankShiftId(targetShift.id)
     if (editingExamId && activeEditRegenBatchRef.current === null) {
       activeEditRegenBatchRef.current = `edit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     }
@@ -2765,15 +2874,23 @@ export function EntranceExamStudio({
       const fullPaperSubjects =
         EXAM_TARGETS.find((e) => e.id === selectedExam)?.subjects || selectedSubjects
       const endpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
+      const requestShifts = targetShifts.map((sh) => ({
+        year: sh.year,
+        shiftLabel: sh.label,
+        count: getEffectiveShiftCount(sh),
+      }))
+      const isSingleFull =
+        targetShifts.length === 1 &&
+        requestShifts[0].count >= getShiftMaxCount(targetShifts[0])
+
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          action: "pick_shift",
+          action: "pick_shifts",
           exam: selectedExam,
-          year: targetShift.year,
-          shiftLabel: targetShift.label,
+          shifts: requestShifts,
           subjects: fullPaperSubjects,
           marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
           negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
@@ -2783,17 +2900,17 @@ export function EntranceExamStudio({
       })
       const data = await res.json()
       if (!res.ok) {
-        throw new Error(data.error || `Failed to load shift paper (${res.status})`)
+        throw new Error(data.error || `Failed to load selected paper(s) (${res.status})`)
       }
 
       const loaded: GeneratedCompetitiveQuestion[] = Array.isArray(data.questions) ? data.questions : []
       if (loaded.length === 0) {
-        throw new Error("No questions returned for the selected shift.")
+        throw new Error("No questions returned for the selected paper(s).")
       }
 
       if (editingExamId) setHasRegeneratedQuestions(true)
 
-      // Synchronize subjects, Step 2 counts, marks & official duration to exact loaded paper
+      // Synchronize subjects, Step 2 counts, marks & official duration to exact loaded questions
       const SUBJECT_PRIORITY = ["Physics", "Chemistry", "Mathematics", "Biology"]
       const loadedSubjectSet = new Set(
         loaded.map((q) => String(q.subject || "").trim()).filter(Boolean)
@@ -2843,21 +2960,35 @@ export function EntranceExamStudio({
       setSubjectMarksDraft({})
       setGeneratedQuestions(loadedWithMarks)
       setSelectedQuestionIds(new Set(loadedWithMarks.map((q) => q.id)))
-      setLoadedShiftId(targetShift.id)
-      setExamTitle(targetShift.label)
-      const totalM = Math.round(loadedWithMarks.reduce((s, q) => s + (Number(q.marks) || defaultExamMpq), 0) * 100) / 100
+      setLoadedShiftIds(targetShifts.map((s) => s.id))
+      const examDisplayTitle =
+        EXAM_TARGETS.find((e) => e.id === selectedExam)?.title || selectedExam.replace(/_/g, " ")
+      const resolvedTitle =
+        targetShifts.length === 1
+          ? targetShifts[0].label
+          : `${examDisplayTitle} Combined PYQ (${targetShifts.length} Papers)`
+      setExamTitle(resolvedTitle)
+      const totalM =
+        Math.round(loadedWithMarks.reduce((s, q) => s + (Number(q.marks) || defaultExamMpq), 0) * 100) / 100
       setExamTotalMarks(totalM)
       setPassMarks(Math.round(totalM * 0.4))
-      const dur =
-        selectedExam === "NEET"
+      const dur = isSingleFull
+        ? selectedExam === "NEET"
           ? Math.max(180, loadedWithMarks.length)
           : selectedExam === "JEE_MAIN"
             ? 180
             : Math.max(30, Math.round(loadedWithMarks.length * 1.5))
+        : selectedExam === "JEE_MAIN"
+          ? Math.max(20, Math.round(loadedWithMarks.length * 2.4))
+          : Math.max(20, Math.round(loadedWithMarks.length * 1.2))
       setDuration(dur)
 
       toast.success(
-        `Loaded exact paper: ${loadedWithMarks.length} real questions (${totalM} Marks) from "${targetShift.label}"!`
+        targetShifts.length === 1
+          ? isSingleFull
+            ? `Loaded exact paper: ${loadedWithMarks.length} real questions (${totalM} Marks) from "${targetShifts[0].label}"!`
+            : `Loaded ${loadedWithMarks.length} balanced questions (${totalM} Marks) from "${targetShifts[0].label}"!`
+          : `Loaded ${loadedWithMarks.length} balanced questions (${totalM} Marks) from ${targetShifts.length} selected papers!`
       )
       setTimeout(() => {
         document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -2867,7 +2998,7 @@ export function EntranceExamStudio({
         setGeneratedQuestions(previousQuestionsBackup)
         setSelectedQuestionIds(previousSelectedBackup)
       }
-      const message = err?.message || "Could not load shift paper"
+      const message = err?.message || "Could not load selected paper(s)"
       setErrorMsg(message)
       toast.error(message)
     } finally {
@@ -2898,7 +3029,7 @@ export function EntranceExamStudio({
 
     const previousQuestionsBackup = generatedQuestions
     const previousSelectedBackup = selectedQuestionIds
-    setLoadedShiftId("")
+    setLoadedShiftIds([])
     setErrorMsg(null)
     setIsGenerating(true)
     setGenerationStep(1)
@@ -4006,7 +4137,7 @@ export function EntranceExamStudio({
             faceDetection: proctoringSettings.faceDetection,
             tabSwitch: proctoringSettings.tabSwitchPrevention,
             fullscreenExit: proctoringSettings.enforceFullscreen,
-            maxWarnings: 3,
+            maxWarnings: Math.min(50, Math.max(1, Math.round(Number(proctoringSettings.maxWarnings) || 3))),
           },
           schedule: {
             startDate: startDateTime.toISOString(),
@@ -4036,6 +4167,7 @@ export function EntranceExamStudio({
               enforceFullscreen: proctoringSettings.enforceFullscreen,
               aiProctoring: proctoringSettings.aiStatusAnalysis,
               aiStatusAnalysis: proctoringSettings.aiStatusAnalysis,
+              maxWarnings: Math.min(50, Math.max(1, Math.round(Number(proctoringSettings.maxWarnings) || 3))),
             },
             competitiveGenerator: {
               selectedExam,
@@ -4215,7 +4347,7 @@ export function EntranceExamStudio({
             <h4 className="text-xs sm:text-sm font-bold text-[#324158]">
               Question Paper Ready: {examTitle || activeShiftOption?.label} ({generatedQuestions.length} Questions · {totalLoadedMarks} Marks)
             </h4>
-            <p className="text-[11px] text-slate-500">{subtitle}</p>
+            {subtitle && <p className="text-[11px] text-slate-500">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -4374,7 +4506,7 @@ export function EntranceExamStudio({
   }
 
   return (
-    <div className={`min-h-screen bg-[#F8FAFC] pt-6 sm:pt-8 ${currentStep === 3 && generatedQuestions.length > 0 ? "pb-28 sm:pb-32" : "pb-16"}`}>
+    <div className="min-h-screen bg-[#F8FAFC] pt-6 sm:pt-8 pb-28 sm:pb-32">
       <div className="mx-auto max-w-[1400px] px-3 sm:px-8 lg:px-10">
         {/* ─── Breadcrumbs ─── */}
         <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-2">
@@ -4838,23 +4970,28 @@ export function EntranceExamStudio({
                                 (s) => String(s.year) === yr
                               )
                               const papersInYr = yearPapers.length
+                              const selectedInYr = yearPapers.filter((s) =>
+                                selectedBankShiftIds.includes(s.id)
+                              ).length
                               return (
                                 <button
                                   key={yr}
                                   type="button"
                                   disabled={isGenerating}
-                                  onClick={() => {
-                                    setSelectedBankShiftYear(yr)
-                                    if (yearPapers.length === 1) {
-                                      void handleLoadShiftPaper(yearPapers[0])
-                                    }
-                                  }}
-                                  className={`h-9 px-2 rounded-lg border text-xs transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 tabular-nums ${
+                                  onClick={() => setSelectedBankShiftYear(yr)}
+                                  title={
+                                    selectedInYr > 0
+                                      ? `${selectedInYr} paper(s) selected in ${yr}`
+                                      : `${papersInYr} paper(s) available in ${yr}`
+                                  }
+                                  className={`relative h-9 px-2 rounded-lg border text-xs transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 tabular-nums ${
                                     active
                                       ? "bg-[#26354B] text-white border-[#26354B] font-bold shadow-2xs"
-                                      : papersInYr > 0
-                                        ? "bg-white text-slate-800 border-slate-200 font-semibold hover:border-[#26354B]"
-                                        : "bg-slate-50/60 text-slate-400 border-slate-200/70 font-medium hover:text-slate-600 hover:border-slate-300"
+                                      : selectedInYr > 0
+                                        ? "bg-[#eaf0f8] text-[#26354B] border-[#26354B] font-bold"
+                                        : papersInYr > 0
+                                          ? "bg-white text-slate-800 border-slate-200 font-semibold hover:border-[#26354B]"
+                                          : "bg-slate-50/60 text-slate-400 border-slate-200/70 font-medium hover:text-slate-600 hover:border-slate-300"
                                   }`}
                                 >
                                   <span>{yr}</span>
@@ -4863,10 +5000,12 @@ export function EntranceExamStudio({
                                       className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
                                         active
                                           ? "bg-white/20 text-white"
-                                          : "bg-[#eaf0f8] text-[#26354B]"
+                                          : selectedInYr > 0
+                                            ? "bg-[#26354B] text-white"
+                                            : "bg-[#eaf0f8] text-[#26354B]"
                                       }`}
                                     >
-                                      {papersInYr}
+                                      {selectedInYr > 0 ? `${selectedInYr}/${papersInYr}` : papersInYr}
                                     </span>
                                   )}
                                 </button>
@@ -4876,7 +5015,7 @@ export function EntranceExamStudio({
                         </div>
                       </div>
 
-                      {/* Step 3: Official Paper / Shift Cards ({selectedBankShiftYear}) */}
+                      {/* Step 3: Official Paper / Shift Cards ({selectedBankShiftYear}) — Multi-Select */}
                       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -4889,62 +5028,96 @@ export function EntranceExamStudio({
                               </h4>
                             </div>
                           </div>
-                          {filteredShiftChoices.length > 0 && (
-                            <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-semibold text-[#26354B] tabular-nums">
-                              {filteredShiftChoices.length}{" "}
-                              {filteredShiftChoices.length === 1 ? "Paper" : "Papers"} Available
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {filteredShiftChoices.length > 0 && (
+                              <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-semibold text-[#26354B] tabular-nums">
+                                {filteredShiftChoices.length}{" "}
+                                {filteredShiftChoices.length === 1 ? "Paper" : "Papers"} Available
+                              </span>
+                            )}
+                            {filteredShiftChoices.length > 1 && (
+                              <button
+                                type="button"
+                                disabled={isGenerating}
+                                onClick={handleToggleSelectAllYearShifts}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-[#26354B] cursor-pointer disabled:opacity-50"
+                              >
+                                {filteredShiftChoices.every((s) => selectedBankShiftIds.includes(s.id))
+                                  ? `Unselect ${selectedBankShiftYear}`
+                                  : `Select All (${selectedBankShiftYear})`}
+                              </button>
+                            )}
+                            {selectedShiftObjects.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={isGenerating}
+                                onClick={handleClearSelectedShifts}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-500 hover:text-[#26354B] cursor-pointer disabled:opacity-50"
+                              >
+                                Clear ({selectedShiftObjects.length})
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {filteredShiftChoices.length > 0 ? (
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                             {filteredShiftChoices.map((sh) => {
-                              const isActiveShift = activeShiftOption?.id === sh.id
+                              const isSelected = selectedBankShiftIds.includes(sh.id)
                               const isLoadedHere =
-                                loadedShiftId === sh.id && generatedQuestions.length > 0
-                              const displayCount = isLoadedHere
-                                ? generatedQuestions.length
-                                : Math.max(sh.cachedCount || 0, sh.approxQuestions || 0)
+                                loadedShiftIds.includes(sh.id) && generatedQuestions.length > 0
+                              const maxCount = getShiftMaxCount(sh)
+                              const chosenCount = getEffectiveShiftCount(sh)
                               return (
                                 <button
                                   key={sh.id}
                                   type="button"
                                   disabled={isGenerating}
-                                  onClick={() => void handleLoadShiftPaper(sh)}
+                                  onClick={() => toggleSelectShiftPaper(sh)}
                                   className={`group text-left rounded-xl border p-3.5 transition-all cursor-pointer disabled:opacity-60 flex flex-col justify-between gap-2 ${
-                                    isLoadedHere
+                                    isSelected
                                       ? "bg-[#26354B] text-white border-[#26354B] shadow-sm"
-                                      : isActiveShift
-                                        ? "bg-slate-50/80 border-[#26354B] ring-1 ring-[#26354B]"
-                                        : "bg-white border-slate-200 hover:border-[#26354B] hover:shadow-2xs"
+                                      : "bg-white border-slate-200 hover:border-[#26354B] hover:shadow-2xs"
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <span className="text-xs font-bold leading-snug line-clamp-1">
-                                      {sh.label}
-                                    </span>
+                                    <div className="flex items-start gap-2 min-w-0">
+                                      <span
+                                        className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                          isSelected
+                                            ? "bg-white border-white text-[#26354B]"
+                                            : "bg-white border-slate-300 group-hover:border-[#26354B]"
+                                        }`}
+                                      >
+                                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                      </span>
+                                      <span className="text-xs font-bold leading-snug line-clamp-2">
+                                        {sh.label}
+                                      </span>
+                                    </div>
                                     <span
                                       className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 tabular-nums ${
-                                        isLoadedHere
+                                        isSelected
                                           ? "bg-white/20 text-white"
                                           : "bg-[#eaf0f8] text-[#26354B]"
                                       }`}
                                     >
-                                      {displayCount} Q
+                                      {isSelected && chosenCount < maxCount
+                                        ? `${chosenCount}/${maxCount} Q`
+                                        : `${maxCount} Q`}
                                     </span>
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] pl-6">
                                     <span
                                       className={`truncate ${
-                                        isLoadedHere ? "text-slate-200" : "text-slate-500"
+                                        isSelected ? "text-slate-200" : "text-slate-500"
                                       }`}
                                     >
                                       {sh.subjects.join(" · ")}
                                     </span>
                                     <span
                                       className={`shrink-0 font-semibold ${
-                                        isLoadedHere
+                                        isSelected
                                           ? "text-white inline-flex items-center gap-1"
                                           : "text-[#26354B] opacity-0 group-hover:opacity-100 transition-opacity"
                                       }`}
@@ -4953,8 +5126,10 @@ export function EntranceExamStudio({
                                         <>
                                           <Check className="w-3 h-3" /> Loaded
                                         </>
+                                      ) : isSelected ? (
+                                        "Selected"
                                       ) : (
-                                        "Select →"
+                                        "Select"
                                       )}
                                     </span>
                                   </div>
@@ -5003,12 +5178,169 @@ export function EntranceExamStudio({
                         )}
                       </div>
 
-                      {/* Loading state indicator when fetching paper */}
+                      {/* Step 4: Choose Question Count per Selected Paper */}
+                      {selectedShiftObjects.length > 0 && (
+                        <div className="bg-white rounded-xl border border-[#26354B]/25 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-[#26354B] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                4
+                              </span>
+                              <div>
+                                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                  Questions per Selected Paper ({selectedShiftObjects.length})
+                                </h4>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] font-medium text-slate-500 mr-0.5">
+                                Apply to all:
+                              </span>
+                              {(["all", 10, 20, 25, 30, 50] as const).map((preset) => (
+                                <button
+                                  key={String(preset)}
+                                  type="button"
+                                  disabled={isGenerating}
+                                  onClick={() => applyPresetToSelectedShifts(preset)}
+                                  className="px-2 py-1 rounded-md border border-slate-200 bg-[#eaf0f8] hover:bg-[#26354B] hover:text-white hover:border-[#26354B] text-[11px] font-semibold text-[#26354B] transition-colors cursor-pointer tabular-nums disabled:opacity-50"
+                                >
+                                  {preset === "all" ? "All" : `${preset} Q`}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            {selectedShiftObjects.map((sh) => {
+                              const maxCount = getShiftMaxCount(sh)
+                              const inputVal =
+                                shiftQuestionCountDrafts[sh.id] !== undefined
+                                  ? shiftQuestionCountDrafts[sh.id]
+                                  : String(getEffectiveShiftCount(sh))
+                              return (
+                                <div
+                                  key={sh.id}
+                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                                >
+                                  <div className="min-w-0 flex items-center gap-2.5">
+                                    <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#26354B] text-[10px] font-bold shrink-0 tabular-nums">
+                                      {sh.year}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-slate-900 truncate">
+                                        {sh.label}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 truncate">
+                                        {sh.subjects.join(" · ")}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0 justify-end">
+                                    <div className="flex items-center gap-1.5">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={maxCount}
+                                        value={inputVal}
+                                        disabled={isGenerating}
+                                        aria-label={`Questions from ${sh.label}`}
+                                        onChange={(e) => {
+                                          const raw = e.target.value
+                                          setShiftQuestionCountDrafts((prev) => ({
+                                            ...prev,
+                                            [sh.id]: raw,
+                                          }))
+                                          const parsed = Math.round(Number(raw))
+                                          if (raw.trim() !== "" && Number.isFinite(parsed) && parsed >= 1) {
+                                            setShiftQuestionCounts((prev) => ({
+                                              ...prev,
+                                              [sh.id]: Math.min(maxCount, parsed),
+                                            }))
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          const resolved = getEffectiveShiftCount(sh)
+                                          setShiftQuestionCounts((prev) => ({
+                                            ...prev,
+                                            [sh.id]: resolved,
+                                          }))
+                                          setShiftQuestionCountDrafts((prev) => {
+                                            const next = { ...prev }
+                                            delete next[sh.id]
+                                            return next
+                                          })
+                                        }}
+                                        className="w-20 h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-[#26354B] text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/20 focus:border-[#26354B]"
+                                      />
+                                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums whitespace-nowrap">
+                                        / {maxCount} Q
+                                      </span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      disabled={isGenerating}
+                                      onClick={() => toggleSelectShiftPaper(sh)}
+                                      title="Remove paper"
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+
+                          <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="text-xs text-slate-600">
+                              Total selected:{" "}
+                              <span className="font-bold text-[#26354B] tabular-nums">
+                                {totalPlannedShiftQuestions} Q
+                              </span>{" "}
+                              from{" "}
+                              <span className="font-bold text-[#26354B] tabular-nums">
+                                {selectedShiftObjects.length}
+                              </span>{" "}
+                              {selectedShiftObjects.length === 1 ? "paper" : "papers"}
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={isGenerating || totalPlannedShiftQuestions <= 0}
+                              onClick={() => void handleLoadShiftPaper()}
+                              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-[#26354B] hover:bg-[#1a2637] text-white text-xs font-semibold shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                            >
+                              {isGenerating ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Loading...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>
+                                    {selectedShiftObjects.length === 1
+                                      ? `Load Paper (${totalPlannedShiftQuestions} Q)`
+                                      : `Combine & Load (${totalPlannedShiftQuestions} Q)`}
+                                  </span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Loading state indicator when fetching paper(s) */}
                       {isGenerating && (
                         <div className="rounded-xl border border-slate-300 bg-white p-4 flex items-center gap-3 text-xs font-semibold text-[#26354B]">
                           <Loader2 className="w-4 h-4 animate-spin text-[#26354B] shrink-0" />
                           <span>
-                            Loading {activeShiftOption?.label || "Question Paper"} directly from
+                            Loading {totalPlannedShiftQuestions} question(s) from{" "}
+                            {selectedShiftObjects.length}{" "}
+                            {selectedShiftObjects.length === 1 ? "paper" : "papers"} directly from
                             Question Bank (Zero AI)...
                           </span>
                         </div>
@@ -5033,9 +5365,6 @@ export function EntranceExamStudio({
                               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                                 Select Chapters for Each Subject
                               </h4>
-                              <p className="text-[11px] text-slate-500">
-                                Pick specific chapters per subject (leave blank in a subject to pull across all chapters).
-                              </p>
                             </div>
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-300 text-[11px] font-bold text-[#26354B]">
@@ -5294,9 +5623,6 @@ export function EntranceExamStudio({
                               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                                 Set How Many Questions per Subject
                               </h4>
-                              <p className="text-[11px] text-slate-500">
-                                Enter the question count and marks per question for each subject.
-                              </p>
                             </div>
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-800">
@@ -5457,23 +5783,14 @@ export function EntranceExamStudio({
                       {/* STEP 3: Load Questions from Super Admin Question Bank */}
                       <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                               3
                             </span>
                             <div className="min-w-0">
                               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
                                 Load Chapter Questions from Question Bank (Zero AI)
                               </h4>
-                              <p className="text-[11px] text-slate-600 mt-0.5 truncate">
-                                {selectedSubjects
-                                  .filter((s) => (subjectDist[s]?.questions || 0) > 0)
-                                  .map((s) => {
-                                    const cnt = subjectChapterCounts[s]?.selected || 0
-                                    return `${s}: ${subjectDist[s]?.questions || 0} Q (${cnt > 0 ? `${cnt} ch` : "All ch"})`
-                                  })
-                                  .join(" • ") || "Enter question counts above"}
-                              </p>
                             </div>
                           </div>
 
@@ -5511,9 +5828,7 @@ export function EntranceExamStudio({
                         )}
                       </div>
 
-                      {renderInlineLoadedPaperPreview(
-                        "Verified chapter questions loaded directly from Super Admin Question Bank (Zero AI)."
-                      )}
+                      {renderInlineLoadedPaperPreview("")}
                     </div>
                   )}
                 </div>
@@ -6821,9 +7136,6 @@ export function EntranceExamStudio({
                           <p className="font-bold text-slate-900 text-xs sm:text-sm">
                             {generatedQuestions.length} of {targetTotalQuestions} Questions Ready
                           </p>
-                          <p className="text-[11px] text-slate-600 font-normal mt-0.5">
-                            {targetTotalQuestions - generatedQuestions.length} questions remaining to reach your target blueprint. Click below to generate the rest!
-                          </p>
                         </div>
                       </div>
                       <button
@@ -7803,17 +8115,9 @@ export function EntranceExamStudio({
                       </div>
 
                       <div className="flex items-center justify-between py-2.5">
-                        <div className="flex items-center gap-2">
-                          <Calculator className="w-4 h-4 text-[#324158]" />
-                          <div>
-                            <span className="text-xs font-normal text-slate-700 block">
-                              Enable Aspirant Calculator
+                        <span className="text-xs font-normal text-slate-700">
+                          Allow on-screen scientific calculator during exam
                         </span>
-                            <span className="text-[10px] text-slate-400 block">
-                              Allow on-screen scientific calculator during exam
-                            </span>
-                          </div>
-                        </div>
                         <button
                           type="button"
                           onClick={() =>
@@ -7918,28 +8222,28 @@ export function EntranceExamStudio({
                         </button>
                       </div>
 
-                      <div className="flex items-center justify-between py-2.5">
+                      <div className="flex items-center justify-between gap-3 py-2.5">
                         <span className="text-xs font-normal text-slate-700">
-                          AI Status Analysis
+                          Allowed Warning Count
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
+                        <select
+                          aria-label="Allowed Warning Count"
+                          value={proctoringSettings.maxWarnings}
+                          onChange={(e) => {
+                            const nextVal = Math.min(50, Math.max(1, Math.round(Number(e.target.value) || 3)))
                             setProctoringSettings((prev) => ({
                               ...prev,
-                              aiStatusAnalysis: !prev.aiStatusAnalysis,
+                              maxWarnings: nextVal,
                             }))
-                          }
-                          className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
-                            proctoringSettings.aiStatusAnalysis ? "bg-[#1E293B]" : "bg-slate-200"
-                          }`}
+                          }}
+                          className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#324158] focus:outline-none focus:ring-2 focus:ring-[#324158]/20 focus:border-[#324158] cursor-pointer"
                         >
-                          <div
-                            className={`bg-white w-5 h-5 rounded-full shadow-sm transform transition-transform ${
-                              proctoringSettings.aiStatusAnalysis ? "translate-x-5" : "translate-x-0"
-                            }`}
-                          />
-                        </button>
+                          {[1, 2, 3, 4, 5, 7, 10].map((cnt) => (
+                            <option key={cnt} value={cnt}>
+                              {cnt} {cnt === 1 ? "Warning" : "Warnings"}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -7949,7 +8253,7 @@ export function EntranceExamStudio({
                 <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/25 p-3.5 sm:p-4 flex items-center gap-2.5 text-xs text-[#324158]">
                   <Info className="w-4 h-4 text-[#324158] shrink-0" />
                   <span className="leading-relaxed">
-                    <strong className="font-medium text-[#324158]">Pro-Tip:</strong> Face Detection &amp; AI Status Analysis require aspirants to have a working webcam.
+                    <strong className="font-medium text-[#324158]">Pro-Tip:</strong> Face Detection requires aspirants to have a working webcam. Exam auto-submits once the allowed warning count is reached.
                   </span>
                 </div>
               </div>
@@ -8054,13 +8358,7 @@ export function EntranceExamStudio({
 
           {/* ─── Bottom Navigation Actions (Steps 1 to 6) ─── */}
           {currentStep <= 6 && (
-            <div
-              className={
-                currentStep === 3 && generatedQuestions.length > 0
-                  ? "fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all"
-                  : "mt-8 flex items-center justify-between gap-3 pt-2"
-              }
-            >
+            <div className="fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all">
               <div className="mx-auto max-w-[1400px] flex items-center justify-between gap-2 sm:gap-3 w-full">
             <button
               type="button"
@@ -8153,15 +8451,15 @@ export function EntranceExamStudio({
                         isGenerating ||
                         (generatedQuestions.length === 0 &&
                           (generationMode === "bank" && bankSubMode === "shift_paper"
-                            ? !activeShiftOption
+                            ? selectedShiftObjects.length === 0
                             : !isStep2Valid))
                       }
                       title={
                         generatedQuestions.length === 0 &&
                         generationMode === "bank" &&
                         bankSubMode === "shift_paper" &&
-                        !activeShiftOption
-                          ? "Select an available Year & Shift/Paper above"
+                        selectedShiftObjects.length === 0
+                          ? "Select one or more papers above"
                           : generatedQuestions.length === 0 && !isStep2Valid
                             ? validationErrors[0] || "Please resolve configuration alignment issues before proceeding"
                             : "Proceed to next step"
@@ -8192,7 +8490,11 @@ export function EntranceExamStudio({
                               : generationMode === "auto"
                               ? `Auto Generate Test (${totalQuestions} Q)`
                               : generationMode === "bank" && bankSubMode === "shift_paper"
-                              ? "Load Shift Paper (No AI)"
+                              ? selectedShiftObjects.length > 1
+                                ? `Load ${selectedShiftObjects.length} Papers (${totalPlannedShiftQuestions} Q)`
+                                : selectedShiftObjects.length === 1
+                                  ? `Load Paper (${totalPlannedShiftQuestions} Q)`
+                                  : "Load Selected Paper(s)"
                               : generationMode === "bank"
                               ? `Load Chapter Questions (${totalQuestions} Q)`
                               : "Next Step"}

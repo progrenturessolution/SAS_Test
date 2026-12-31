@@ -763,19 +763,19 @@ export default function AdminQueriesPage() {
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {isSuperAdmin ? "Organization Communications" : "Platform Support & Communications"}
           </h1>
-          <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">
-            {isSuperAdmin
-              ? "WhatsApp-style communication hub for organization queries & requests."
-              : "Live support chat with Progrentures Platform Administrator."}
-          </p>
+          {!isSuperAdmin && (
+            <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">
+              Live support chat with Progrentures Platform Administrator.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-start sm:justify-end">
           <span
             className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold ${
               connectionState === "connected"
-                ? "bg-emerald-50/70 border-emerald-200 text-emerald-700"
-                : "bg-[#eaf0f8] border-[#cbd5e1] text-[#324158]"
+                ? "bg-[#eaf0f8] border-[#324158]/20 text-[#324158]"
+                : "bg-slate-50 border-slate-200 text-slate-500"
             }`}
             title={
               connectionState === "connected"
@@ -785,7 +785,7 @@ export default function AdminQueriesPage() {
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                connectionState === "connected" ? "bg-emerald-500 animate-pulse" : "bg-[#324158]"
+                connectionState === "connected" ? "bg-[#324158] animate-pulse" : "bg-slate-400"
               }`}
             />
             <span>{connectionState === "connected" ? "Live" : "Polling"}</span>
@@ -796,7 +796,7 @@ export default function AdminQueriesPage() {
             onClick={handleToggleSound}
             className={`flex items-center min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors shadow-2xs cursor-pointer touch-manipulation ${
               soundEnabled
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                ? "bg-[#eaf0f8] border-[#324158]/20 text-[#324158] hover:bg-[#dce6f5]"
                 : "bg-slate-50 border-gray-200 text-gray-500 hover:bg-gray-100"
             }`}
             title={soundEnabled ? "Sound notifications ON (click to mute)" : "Sound muted (click to turn ON)"}

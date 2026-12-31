@@ -283,9 +283,6 @@ export default function SuperAdminChapterWisePage() {
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             Chapter-Wise Question Bank
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Exact Class 11 &amp; 12 chapters shown to Organizations — click any chapter card to upload or browse its questions.
-          </p>
         </div>
 
         <div className="flex flex-nowrap items-center gap-2 shrink-0">

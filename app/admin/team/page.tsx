@@ -16,6 +16,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MoreVertical,
   Plus,
   Search,
   ShieldCheck,
@@ -158,6 +159,29 @@ export default function OrganizationTeamPage() {
   // Delete confirmation modal
   const [deletingMember, setDeletingMember] = useState<TeamMemberItem | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  // Three-dot menu & Full Profile modal
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [viewingMember, setViewingMember] = useState<TeamMemberItem | null>(null)
+
+  useEffect(() => {
+    if (!openMenuId) return
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (!target?.closest("[data-team-menu-root]")) {
+        setOpenMenuId(null)
+      }
+    }
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null)
+    }
+    document.addEventListener("mousedown", handleOutside)
+    document.addEventListener("keydown", handleKey)
+    return () => {
+      document.removeEventListener("mousedown", handleOutside)
+      document.removeEventListener("keydown", handleKey)
+    }
+  }, [openMenuId])
 
   const loadTeam = async () => {
     setLoading(true)
@@ -337,6 +361,9 @@ export default function OrganizationTeamPage() {
       }
       setMembers((prev) =>
         prev.map((m) => (m._id === member._id ? { ...m, status: nextStatus } : m))
+      )
+      setViewingMember((prev) =>
+        prev && prev._id === member._id ? { ...prev, status: nextStatus } : prev
       )
       toast.success(
         nextStatus === "deactivated"
@@ -600,9 +627,6 @@ export default function OrganizationTeamPage() {
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             Team Members
           </h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Add faculty or exam coordinators and control which exam sections they can create. Exams created by team members automatically appear in your Organization with creator attribution.
-          </p>
         </div>
         <button
           type="button"
@@ -726,192 +750,506 @@ export default function OrganizationTeamPage() {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredMembers.map((member) => {
-            const isRevealed = Boolean(revealedPasswords[member._id])
-            const activePerms = EXAM_PERMISSION_OPTIONS.filter((o) => member.teamPermissions?.[o.key])
-            return (
-              <div
-                key={member._id}
-                className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
-              >
-                <div className="space-y-3.5">
-                  {/* Top Header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-[#2D3A4A] text-white flex items-center justify-center font-bold text-sm shrink-0">
-                        {member.name.charAt(0).toUpperCase()}
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs">
+          {/* Table Header (Desktop) */}
+          <div className="hidden lg:grid grid-cols-12 gap-3 px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 rounded-t-2xl text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="col-span-4">Member</span>
+            <span className="col-span-3">Permitted Sections</span>
+            <span className="col-span-2">Exams Created</span>
+            <span className="col-span-2">Status</span>
+            <span className="col-span-1 text-right">Actions</span>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {filteredMembers.map((member, idx) => {
+              const activePerms = EXAM_PERMISSION_OPTIONS.filter((o) => member.teamPermissions?.[o.key])
+              const formatPermLabel = (perm: (typeof EXAM_PERMISSION_OPTIONS)[number]) =>
+                perm.key === "examAccess"
+                  ? "Exam Section"
+                  : perm.key === "competitiveAccess"
+                    ? member.teamPermissions?.competitiveSubjects?.length
+                      ? `Entrance: ${member.teamPermissions.competitiveSubjects.join(", ")}`
+                      : "Entrance Exams"
+                    : perm.key === "otherExamsAccess"
+                      ? "Other Exams"
+                      : perm.key === "aspirantsAccess"
+                        ? "Aspirants"
+                        : "Results"
+              const firstPerm = activePerms[0]
+              const extraCount = Math.max(0, activePerms.length - 1)
+              const isMenuOpen = openMenuId === member._id
+              const openUpward = idx >= filteredMembers.length - 1 && filteredMembers.length > 2
+              return (
+                <div
+                  key={member._id}
+                  className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-3 px-4 sm:px-5 py-4 items-start lg:items-center hover:bg-slate-50/60 transition-colors"
+                >
+                  {/* Member Info */}
+                  <div className="lg:col-span-4 flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#2D3A4A] text-white flex items-center justify-center font-bold text-sm shrink-0">
+                      {member.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-sm font-bold text-[#324158] truncate">
+                          {member.name}
+                        </span>
+                        {member.designation && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold">
+                            {member.designation}
+                          </span>
+                        )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-sm sm:text-base font-bold text-[#324158] truncate">
-                            {member.name}
-                          </h3>
-                          {member.designation && (
-                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold">
-                              {member.designation}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 truncate">
-                          <Mail size={12} className="shrink-0" />
-                          <span className="truncate">{member.email}</span>
-                        </p>
-                      </div>
+                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 truncate">
+                        <Mail size={11} className="shrink-0" />
+                        <span className="truncate">{member.email}</span>
+                      </p>
                     </div>
 
+                    {/* Mobile Actions */}
+                    <div className="lg:hidden relative shrink-0" data-team-menu-root>
+                      <button
+                        type="button"
+                        aria-label={`Actions for ${member.name}`}
+                        onClick={() => setOpenMenuId((prev) => (prev === member._id ? null : member._id))}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-[#324158] hover:bg-slate-100 cursor-pointer"
+                      >
+                        <MoreVertical size={16} />
+                      </button>
+                      {isMenuOpen && (
+                        <div
+                          className={`absolute right-0 z-30 w-48 rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                            openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null)
+                              setViewingMember(member)
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#324158] hover:bg-[#eaf0f8] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Eye size={13} /> View Full Profile
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null)
+                              openEditModal(member)
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                          >
+                            <Edit3 size={13} /> Edit Access
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null)
+                              void handleToggleStatus(member)
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#324158] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                          >
+                            {member.status === "active" ? <XCircle size={13} /> : <CheckCircle2 size={13} />}
+                            {member.status === "active" ? "Deactivate" : "Activate"}
+                          </button>
+                          <div className="my-1 border-t border-slate-100" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuId(null)
+                              setDeletingMember(member)
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                          >
+                            <Trash2 size={13} /> Remove
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Permitted Sections (1 badge + hover popover for all) */}
+                  <div className="lg:col-span-3">
+                    <span className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Permitted Sections
+                    </span>
+                    {firstPerm ? (
+                      <div className="relative inline-flex items-center gap-1.5 max-w-full group">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border max-w-[180px] truncate ${
+                            firstPerm.group === "exam"
+                              ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                              : "bg-slate-100 text-slate-700 border-slate-200"
+                          }`}
+                        >
+                          <firstPerm.icon size={11} className="shrink-0" />
+                          <span className="truncate">{formatPermLabel(firstPerm)}</span>
+                        </span>
+                        {extraCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-bold text-[#324158] shrink-0 cursor-default">
+                            +{extraCount} more
+                          </span>
+                        )}
+
+                        {/* Hover Tooltip showing all permitted sections */}
+                        <div
+                          className={`hidden group-hover:block absolute left-0 z-30 w-60 rounded-xl border border-slate-200 bg-white shadow-xl p-3 space-y-1.5 pointer-events-none ${
+                            openUpward ? "bottom-full mb-2" : "top-full mt-2"
+                          }`}
+                        >
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Permitted Features ({activePerms.length})
+                          </p>
+                          <div className="space-y-1">
+                            {activePerms.map((perm) => (
+                              <div
+                                key={perm.key}
+                                className="flex items-start gap-1.5 text-[11px] font-semibold text-[#324158]"
+                              >
+                                <perm.icon size={12} className="mt-0.5 shrink-0 text-[#324158]" />
+                                <span className="leading-snug">{formatPermLabel(perm)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">No permissions</span>
+                    )}
+                  </div>
+
+                  {/* Exams Created */}
+                  <div className="lg:col-span-2 text-xs">
+                    <span className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Exams Created
+                    </span>
+                    <p className="font-bold text-[#324158]">
+                      {member.examStats.total}{" "}
+                      <span className="text-[11px] font-medium text-slate-500">
+                        ({member.examStats.active} live)
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      Std {member.examStats.bySection.exam} · Ent {member.examStats.bySection.entrance} · Other{" "}
+                      {member.examStats.bySection.other}
+                    </p>
+                  </div>
+
+                  {/* Status */}
+                  <div className="lg:col-span-2 flex items-center">
                     <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
                         member.status === "active"
                           ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                           : "bg-rose-50 text-rose-700 border-rose-200"
                       }`}
                     >
                       {member.status === "active" ? (
-                        <CheckCircle2 size={12} />
+                        <CheckCircle2 size={11} />
                       ) : (
-                        <XCircle size={12} />
+                        <XCircle size={11} />
                       )}
                       {member.status === "active" ? "Active" : "Deactivated"}
                     </span>
                   </div>
 
-                  {/* Granted Access Badges */}
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Permitted Sections
+                  {/* Desktop Three-Dot Menu */}
+                  <div className="hidden lg:flex lg:col-span-1 justify-end relative" data-team-menu-root>
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${member.name}`}
+                      onClick={() => setOpenMenuId((prev) => (prev === member._id ? null : member._id))}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#324158] hover:bg-slate-100 cursor-pointer transition-colors"
+                    >
+                      <MoreVertical size={16} />
+                    </button>
+                    {isMenuOpen && (
+                      <div
+                        className={`absolute right-0 z-30 w-48 rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                          openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            setViewingMember(member)
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#324158] hover:bg-[#eaf0f8] flex items-center gap-2 cursor-pointer"
+                        >
+                          <Eye size={13} /> View Full Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            openEditModal(member)
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Edit3 size={13} /> Edit Access
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            void handleToggleStatus(member)
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#324158] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          {member.status === "active" ? <XCircle size={13} /> : <CheckCircle2 size={13} />}
+                          {member.status === "active" ? "Deactivate" : "Activate"}
+                        </button>
+                        <div className="my-1 border-t border-slate-100" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            setDeletingMember(member)
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Full Profile Modal */}
+      {viewingMember && (() => {
+        const isProfilePwRevealed = Boolean(revealedPasswords[viewingMember._id])
+        const joinedLabel = viewingMember.createdAt
+          ? new Date(viewingMember.createdAt).toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })
+          : null
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+              <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-slate-100 sticky top-0 bg-white z-10">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-[#2D3A4A] text-white flex items-center justify-center font-bold text-lg shrink-0">
+                    {viewingMember.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base sm:text-lg font-bold text-[#324158] truncate">
+                        {viewingMember.name}
+                      </h2>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          viewingMember.status === "active"
+                            ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        }`}
+                      >
+                        {viewingMember.status === "active" ? (
+                          <CheckCircle2 size={11} />
+                        ) : (
+                          <XCircle size={11} />
+                        )}
+                        {viewingMember.status === "active" ? "Active" : "Deactivated"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                      <span>{viewingMember.designation || "Team Member"}</span>
+                      {joinedLabel && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span>Joined {joinedLabel}</span>
+                        </>
+                      )}
                     </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {activePerms.length > 0 ? (
-                        activePerms.map((perm) => (
-                          <span
-                            key={perm.key}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                              perm.group === "exam"
-                                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                                : "bg-slate-100 text-slate-700 border-slate-200"
-                            }`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingMember(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5">
+                {/* Credentials */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Login Credentials (/institute/login)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold uppercase text-slate-400 block">Email</span>
+                        <span className="text-xs font-semibold text-[#324158] truncate block">
+                          {viewingMember.email}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(viewingMember.email, "Email")}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-[#324158] hover:bg-slate-100 cursor-pointer shrink-0"
+                        title="Copy email"
+                      >
+                        <Copy size={13} />
+                      </button>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold uppercase text-slate-400 block">Password</span>
+                        <span className="text-xs font-mono font-semibold text-[#324158] truncate block">
+                          {viewingMember.teamPassword
+                            ? isProfilePwRevealed
+                              ? viewingMember.teamPassword
+                              : "••••••••"
+                            : "Reset via Edit Access"}
+                        </span>
+                      </div>
+                      {viewingMember.teamPassword && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedPasswords((prev) => ({
+                                ...prev,
+                                [viewingMember._id]: !prev[viewingMember._id],
+                              }))
+                            }
+                            className="p-1.5 rounded-md text-slate-400 hover:text-[#324158] hover:bg-slate-100 cursor-pointer"
+                            title={isProfilePwRevealed ? "Hide password" : "Show password"}
                           >
-                            <perm.icon size={11} />
-                            {perm.key === "examAccess"
-                              ? "Exam Section"
-                              : perm.key === "competitiveAccess"
-                                ? member.teamPermissions?.competitiveSubjects?.length
-                                  ? `Entrance: ${member.teamPermissions.competitiveSubjects.join(", ")}`
-                                  : "Entrance Exams"
-                                : perm.key === "otherExamsAccess"
-                                  ? "Other Exams"
-                                  : perm.key === "aspirantsAccess"
-                                    ? "Aspirants"
-                                    : "Results"}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-xs text-slate-400">No permissions enabled</span>
+                            {isProfilePwRevealed ? <EyeOff size={13} /> : <Eye size={13} />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(viewingMember.teamPassword || "", "Password")}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-[#324158] hover:bg-slate-100 cursor-pointer"
+                            title="Copy password"
+                          >
+                            <Copy size={13} />
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
+                </div>
 
-                  {/* Exam Contribution + Login Credentials */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50/90 border border-slate-200/80 rounded-xl p-3 text-xs">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Exams Created
-                      </p>
-                      <p className="font-bold text-[#324158] text-sm mt-0.5">
-                        {member.examStats.total}{" "}
-                        <span className="text-[11px] font-medium text-slate-500">
-                          ({member.examStats.active} live)
-                        </span>
-                      </p>
-                      <p className="text-[10px] text-slate-500 mt-0.5">
-                        Std {member.examStats.bySection.exam} · Ent {member.examStats.bySection.entrance} · Other{" "}
-                        {member.examStats.bySection.other}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Login Credentials (/institute/login)
-                      </p>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(member.email, "Email")}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          <Copy size={11} /> Email
-                        </button>
-                        {member.teamPassword ? (
-                          <div className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-200 text-[11px] font-mono text-slate-700">
-                            <KeyRound size={11} className="text-slate-400 shrink-0" />
-                            <span>{isRevealed ? member.teamPassword : "••••••"}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRevealedPasswords((prev) => ({
-                                  ...prev,
-                                  [member._id]: !prev[member._id],
-                                }))
-                              }
-                              className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                              title={isRevealed ? "Hide password" : "Show password"}
-                            >
-                              {isRevealed ? <EyeOff size={12} /> : <Eye size={12} />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(member.teamPassword || "", "Password")}
-                              className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                              title="Copy password"
-                            >
-                              <Copy size={11} />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Reset via Edit</span>
-                        )}
+                {/* Exam Activity Summary */}
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Exams Created Breakdown
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    {[
+                      { label: "Total", value: viewingMember.examStats.total },
+                      { label: "Live / Active", value: viewingMember.examStats.active },
+                      { label: "Standard", value: viewingMember.examStats.bySection.exam },
+                      { label: "Entrance", value: viewingMember.examStats.bySection.entrance },
+                      { label: "Other", value: viewingMember.examStats.bySection.other },
+                    ].map((stat) => (
+                      <div
+                        key={stat.label}
+                        className="rounded-xl border border-slate-200 bg-white p-3 text-center"
+                      >
+                        <p className="text-lg font-bold text-[#324158] tabular-nums">{stat.value}</p>
+                        <p className="text-[10px] font-semibold text-slate-500 mt-0.5">{stat.label}</p>
                       </div>
-                    </div>
+                    ))}
                   </div>
                 </div>
 
-                {/* Action Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(member)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <Edit3 size={13} /> Edit Access
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(member)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                        member.status === "active"
-                          ? "border-[#324158]/20 bg-[#eaf0f8] text-[#324158] hover:bg-[#dce6f5]"
-                          : "border-[#324158]/20 bg-[#eaf0f8] text-[#324158] hover:bg-[#dce6f5]"
-                      }`}
-                    >
-                      {member.status === "active" ? "Deactivate" : "Activate"}
-                    </button>
+                {/* Full Permissions Matrix */}
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Section Access &amp; Permissions
+                  </p>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                    {EXAM_PERMISSION_OPTIONS.map((opt) => {
+                      const granted = Boolean(viewingMember.teamPermissions?.[opt.key])
+                      const subjects =
+                        opt.key === "competitiveAccess"
+                          ? normalizeCompetitiveSubjects(viewingMember.teamPermissions?.competitiveSubjects)
+                          : []
+                      return (
+                        <div
+                          key={opt.key}
+                          className="flex items-start justify-between gap-3 px-4 py-3 bg-white"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <opt.icon size={15} className="text-[#324158] mt-0.5 shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-900">{opt.title}</p>
+                              <p className="text-[11px] text-slate-500 mt-0.5">{opt.description}</p>
+                              {opt.key === "competitiveAccess" && granted && (
+                                <p className="text-[11px] font-semibold text-[#324158] mt-1">
+                                  Subjects: {subjects.length > 0 ? subjects.join(", ") : "All Subjects"}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                              granted
+                                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
+                                : "bg-slate-50 text-slate-400 border-slate-200"
+                            }`}
+                          >
+                            {granted ? "Allowed" : "Restricted"}
+                          </span>
+                        </div>
+                      )
+                    })}
                   </div>
+                </div>
+              </div>
 
+              <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5 sticky bottom-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingMember
+                    setViewingMember(null)
+                    setDeletingMember(target)
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 size={13} /> Remove Member
+                </button>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setDeletingMember(member)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    onClick={() => void handleToggleStatus(viewingMember)}
+                    className="px-3.5 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] text-[#324158] hover:bg-[#dce6f5] text-xs font-semibold cursor-pointer"
                   >
-                    <Trash2 size={13} /> Remove
+                    {viewingMember.status === "active" ? "Deactivate" : "Activate"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = viewingMember
+                      setViewingMember(null)
+                      openEditModal(target)
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Edit3 size={13} /> Edit Access
                   </button>
                 </div>
               </div>
-            )
-          })}
-        </div>
-      )}
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Create Team Member Modal */}
       {showCreateModal && (

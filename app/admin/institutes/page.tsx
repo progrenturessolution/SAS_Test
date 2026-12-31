@@ -600,17 +600,9 @@ export default function InstitutesManagementPage() {
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-gray-100">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">
-            <span>Super Admin</span>
-            <span>•</span>
-            <span>Multi-Tenant Architecture</span>
-          </div>
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             Organizations
           </h1>
-          <p className="text-xs text-gray-500 mt-1">
-            Register organizations, allocate aspirant & exam quotas, and configure access permissions.
-          </p>
         </div>
 
         <button

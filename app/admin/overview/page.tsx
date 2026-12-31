@@ -32,14 +32,7 @@ export default function SuperAdminOverviewPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-gray-100">
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">
-            <Shield className="w-3.5 h-3.5 text-amber-500" />
-            <span>Super Admin Platform Headquarters</span>
-          </div>
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Platform Overview & Metrics</h1>
-          <p className="text-xs text-gray-500 mt-1">
-            Real-time aggregate data across all registered coaching centers and academic institutions.
-          </p>
         </div>
 
         <Link

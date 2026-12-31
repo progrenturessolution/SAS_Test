@@ -416,10 +416,6 @@ function SuperAdminQuestionBankInner() {
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
             PYQ &amp; Question Bank
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Browse, filter, edit, or add individual questions for{" "}
-            <strong className="text-slate-700">NEET, JEE Main, JEE Advanced, MHT CET PCM, MHT CET PCB &amp; Board</strong>.
-          </p>
         </div>
 
         <div className="flex flex-nowrap items-center gap-2 shrink-0">

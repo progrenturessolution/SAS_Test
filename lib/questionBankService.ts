@@ -17,9 +17,10 @@ import {
   type NormalizedBankQuestionInput,
 } from "@/lib/questionBank"
 import { normalizePyqYears, PYQ_YEAR_OPTIONS } from "@/lib/pyqYears"
+import { selectBalancedQuestionsFromList } from "@/lib/questionBankClientUtils"
 
 export interface QuestionBankPickRequest {
-  action?: "pick" | "availability" | "pick_shift"
+  action?: "pick" | "availability" | "pick_shift" | "pick_shifts"
   exam?: string
   examTarget?: string
   subjects?: string[]
@@ -31,6 +32,7 @@ export interface QuestionBankPickRequest {
   excludeQuestions?: string[]
   year?: number
   shiftLabel?: string
+  shifts?: Array<{ year?: number; shiftLabel?: string; count?: number }>
   marksPerQuestion?: number
   negativeMarks?: number
 }
@@ -376,6 +378,134 @@ export async function executeQuestionBankRequest(
       action: "pick_shift",
       source: "bank",
       shiftLabel: targetLabel || `${normExam} ${targetYear || ""}`,
+      questions: mapped,
+    }
+  }
+
+  // Zero-AI Multi-Paper Loader with per-paper subject-balanced question counts
+  if (body.action === "pick_shifts") {
+    const rawShifts = Array.isArray(body.shifts) ? body.shifts : []
+    const marksOverride = body.marksPerQuestion ? Math.max(1, Number(body.marksPerQuestion)) : undefined
+    const negOverride = body.negativeMarks !== undefined ? Math.max(0, Number(body.negativeMarks)) : undefined
+    const examFullSubjects = getExamAllowedSubjects([normExam])
+
+    const normalizedShifts: Array<{ year?: number; shiftLabel: string; count?: number }> = []
+    const seenShiftKeys = new Set<string>()
+    for (const s of rawShifts) {
+      const shiftLabel = String(s?.shiftLabel || "").trim()
+      const yrNum = Number(s?.year || 0)
+      const year = yrNum >= 1999 && yrNum <= 2026 ? Math.round(yrNum) : undefined
+      if (!shiftLabel && !year) continue
+      if (shiftLabel && !doesShiftReferenceBelongToExam(normExam, shiftLabel)) {
+        return {
+          success: false,
+          error: `Selected paper "${shiftLabel}" does not belong to ${normExam}.`,
+          status: 400,
+        }
+      }
+      const dedupeKey = `${year || ""}::${shiftLabel}`
+      if (seenShiftKeys.has(dedupeKey)) continue
+      seenShiftKeys.add(dedupeKey)
+      const rawCnt = Number(s?.count)
+      normalizedShifts.push({
+        ...(year ? { year } : {}),
+        shiftLabel,
+        ...(Number.isFinite(rawCnt) && rawCnt > 0 ? { count: Math.round(rawCnt) } : {}),
+      })
+    }
+
+    if (normalizedShifts.length === 0) {
+      return {
+        success: false,
+        error: "Please select at least one uploaded paper to load.",
+        status: 400,
+      }
+    }
+
+    const fetchedSets = await Promise.all(
+      normalizedShifts.map(async (s) => {
+        const dbQuery: Record<string, unknown> = {
+          isActive: true,
+          examTargets: normExam,
+          isPYQ: true,
+          subject: { $in: examFullSubjects },
+          ...nonHfBankGuard,
+          ...(s.year ? { pyqYear: s.year } : {}),
+          ...(s.shiftLabel ? { pyqReference: s.shiftLabel } : {}),
+        }
+        const docs = (await QuestionBankItem.find(dbQuery)
+          .sort({ questionNumber: 1, _id: 1 })
+          .limit(300)
+          .lean()) as unknown as BankPoolCandidate[]
+        const sortedDocs = [...docs].sort(
+          (a, b) => (Number(a.questionNumber) || 9999) - (Number(b.questionNumber) || 9999)
+        )
+        return { shift: s, docs: sortedDocs }
+      })
+    )
+
+    const seenQuestionKeys = new Set<string>()
+    const combinedEntries: Array<{ doc: BankPoolCandidate; paperIdx: number }> = []
+    const breakdown: Array<{ year: number | null; shiftLabel: string; availableCount: number; pickedCount: number }> = []
+
+    for (let i = 0; i < fetchedSets.length; i++) {
+      const { shift, docs } = fetchedSets[i]
+      if (docs.length === 0) continue
+      const desiredCount = shift.count ? Math.min(shift.count, docs.length) : docs.length
+      const picked = selectBalancedQuestionsFromList(docs, desiredCount, {
+        shuffle: desiredCount < docs.length,
+        excludeKeys: seenQuestionKeys,
+        keyFn: (d) => String(d.stemHash || normalizeBankStemHash(String(d.questionText || ""))),
+      })
+      for (const d of picked) {
+        const key = String(d.stemHash || normalizeBankStemHash(String(d.questionText || "")))
+        if (key) seenQuestionKeys.add(key)
+        combinedEntries.push({ doc: d, paperIdx: i })
+      }
+      breakdown.push({
+        year: shift.year ?? null,
+        shiftLabel: shift.shiftLabel || `${normExam} ${shift.year || ""}`.trim(),
+        availableCount: docs.length,
+        pickedCount: picked.length,
+      })
+    }
+
+    if (combinedEntries.length === 0) {
+      return {
+        success: false,
+        error: "No questions found in the selected uploaded paper(s).",
+        status: 404,
+      }
+    }
+
+    const SUBJECT_PRIORITY = ["Physics", "Chemistry", "Mathematics", "Biology"]
+    const orderedEntries =
+      breakdown.length > 1
+        ? [...combinedEntries].sort((a, b) => {
+            const ia = SUBJECT_PRIORITY.indexOf(normalizeBankSubject(a.doc.subject))
+            const ib = SUBJECT_PRIORITY.indexOf(normalizeBankSubject(b.doc.subject))
+            if (ia !== ib) {
+              if (ia === -1) return 1
+              if (ib === -1) return -1
+              return ia - ib
+            }
+            if (a.paperIdx !== b.paperIdx) return a.paperIdx - b.paperIdx
+            return (Number(a.doc.questionNumber) || 9999) - (Number(b.doc.questionNumber) || 9999)
+          })
+        : combinedEntries
+
+    const mapped = orderedEntries.map(({ doc }) =>
+      toSelectedQuestionPayload(doc, normExam, marksOverride, negOverride)
+    )
+    return {
+      success: true,
+      action: "pick_shifts",
+      source: "bank",
+      shifts: breakdown,
+      shiftLabel:
+        breakdown.length === 1
+          ? breakdown[0].shiftLabel
+          : `${normExam.replace(/_/g, " ")} Combined PYQ (${breakdown.length} Papers)`,
       questions: mapped,
     }
   }

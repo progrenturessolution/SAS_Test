@@ -1142,9 +1142,6 @@ function UploadedPapersPageInner() {
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
                 Uploaded Papers
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Track every PYQ PDF &amp; paper set year-wise and exam-wise. Click Questions to view Q1–Qn or download cleanly.
-              </p>
             </div>
 
             <div className="flex flex-nowrap items-center gap-2 shrink-0">
