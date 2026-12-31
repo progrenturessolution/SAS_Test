@@ -764,6 +764,14 @@ function SuperAdminQuestionBankInner() {
           {items.map((item, idx) => {
             const id = String(item._id || idx)
             const checked = item._id ? selectedIds.has(item._id) : false
+            const globalQNumber = (pagination.page - 1) * pagination.limit + idx + 1
+            const hasOptions = Array.isArray(item.options) && item.options.length > 0
+            const isMissingMcqOptions =
+              !hasOptions &&
+              ["mcq_single", "mcq_multi", "assertion", "true_false"].includes(item.questionFormat)
+            const rawAnswerText = Array.isArray(item.correctAnswer)
+              ? item.correctAnswer.join(", ")
+              : String(item.correctAnswer ?? item.blanks?.[0]?.answer ?? "").trim()
             return (
               <div key={id} className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
@@ -783,23 +791,39 @@ function SuperAdminQuestionBankInner() {
                         className="w-4 h-4 rounded accent-[#2D3A4A] cursor-pointer"
                       />
                     )}
+                    <span
+                      className="px-2.5 py-0.5 rounded-lg bg-[#2D3A4A] text-white text-xs font-extrabold tabular-nums"
+                      title={`Question ${globalQNumber} of ${pagination.total}`}
+                    >
+                      Q{globalQNumber}
+                    </span>
+                    {(item.examTargets || []).map((ex) => {
+                      const examTitle = EXAM_TARGETS.find((t) => t.id === ex)?.title || ex.replace(/_/g, " ")
+                      return (
+                        <span
+                          key={ex}
+                          className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200/70 text-[10px] font-bold"
+                        >
+                          {examTitle}
+                        </span>
+                      )
+                    })}
                     <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] text-[11px] font-bold">
                       {item.subject} · Class {item.classLevel}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
                       {item.chapter}
                     </span>
-                    {item.examTargets.map((ex) => (
+                    {(item.isPYQ || item.pyqReference) && (
                       <span
-                        key={ex}
-                        className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200/70 text-[10px] font-semibold"
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          item.isPYQ
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : "bg-slate-50 text-slate-600 border-slate-200"
+                        }`}
                       >
-                        {ex.replace("_", " ")}
-                      </span>
-                    ))}
-                    {item.isPYQ && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
                         {item.pyqReference || (item.pyqYear ? `PYQ ${item.pyqYear}` : "PYQ")}
+                        {item.questionNumber ? ` · #${item.questionNumber}` : ""}
                       </span>
                     )}
                     {Array.isArray(item.correctAnswer) && item.correctAnswer.length >= 2 && (
@@ -847,7 +871,7 @@ function SuperAdminQuestionBankInner() {
                   </div>
                 )}
 
-                {item.options && item.options.length > 0 && (
+                {hasOptions ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {item.options.map((opt, oi) => {
                       const label = ["A", "B", "C", "D"][oi] || String(oi + 1)
@@ -868,7 +892,7 @@ function SuperAdminQuestionBankInner() {
                               isCorrect ? "bg-emerald-600 text-white" : "bg-white border border-slate-200 text-slate-600"
                             }`}
                           >
-                            {isCorrect ? "✓" : label}
+                            {isCorrect ? <Check size={12} /> : label}
                           </span>
                           <div className="flex-1 min-w-0 space-y-1.5">
                             {optImg && (
@@ -883,6 +907,24 @@ function SuperAdminQuestionBankInner() {
                         </div>
                       )
                     })}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {isMissingMcqOptions ? (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 font-semibold">
+                        Options missing — click Edit to add
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 font-semibold">
+                        {item.questionFormat === "descriptive" ? "Descriptive" : "Numerical / Integer"}
+                      </span>
+                    )}
+                    {rawAnswerText && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold inline-flex items-center gap-1">
+                        <Check size={12} className="text-emerald-600 shrink-0" />
+                        Answer: {rawAnswerText}
+                      </span>
+                    )}
                   </div>
                 )}
 
