@@ -252,7 +252,6 @@ export default function ExamsListPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">All Exams</h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5">View and manage all exams generated in your organization</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Create Exam Button */}

@@ -379,15 +379,15 @@ export default function AdminDashboardClient() {
                 </span>
               )}
             </div>
-            {(isCollegeAdmin || isDepartment || isTeamMember) && (
-              <p className="text-xs text-gray-500 mt-1">
-                {isCollegeAdmin
-                  ? "College Admin portal oversees academic departments, student enrollments, and exam results."
-                  : isDepartment
-                    ? "Department coordinator portal is authorized to conduct department tests and enroll students."
-                    : "Team Member workspace — exams you create are shared under your organization and visible to your Organization Admin."}
-              </p>
-            )}
+            <p className="text-xs text-gray-500 mt-1">
+              {isCollegeAdmin
+                ? "College Admin portal oversees academic departments, student enrollments, and exam results."
+                : isDepartment
+                  ? "Department coordinator portal is authorized to conduct department tests and enroll students."
+                  : isTeamMember
+                    ? "Team Member workspace — exams you create are shared under your organization and visible to your Organization Admin."
+                    : "Your organization portal is authorized to conduct tests and enroll aspirants within your allocated quotas."}
+            </p>
           </div>
 
           <div className="flex items-center gap-6 text-xs bg-gray-50/70 p-3 rounded-lg border border-gray-200 shrink-0 w-full sm:w-auto justify-around sm:justify-start">
