@@ -362,14 +362,14 @@ export default function AdminDashboardClient() {
               </span>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                 stats.institute.status === "active"
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
                   : "bg-red-50 text-red-700 border-red-200"
               }`}>
                 {stats.institute.status === "active" ? "Active Organization Account" : "Deactivated"}
               </span>
               {stats.institute.validUntil ? (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  <Calendar size={12} className="text-blue-600" />
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20">
+                  <Calendar size={12} className="text-[#324158]" />
                   <span>Valid up to: <strong>{formatDateDDMMYYYY(stats.institute.validUntil)}</strong></span>
                 </span>
               ) : (

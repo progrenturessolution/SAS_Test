@@ -69,6 +69,7 @@ import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { FlowStepper } from "@/components/ui/FlowStepper"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "@/lib/pyqYears"
+import { distributeCombinedSubjectCountsAcrossPapers } from "@/lib/questionBankClientUtils"
 import { getInstituteAccessCached } from "@/lib/clientAccessCache"
 import {
   normalizeExamTimingMode,
@@ -588,8 +589,9 @@ export function EntranceExamStudio({
   const [bankSubMode, setBankSubMode] = useState<"shift_paper" | "chapter_wise">("shift_paper")
   const [selectedBankShiftYear, setSelectedBankShiftYear] = useState<string>("")
   const [selectedBankShiftIds, setSelectedBankShiftIds] = useState<string[]>([])
-  const [shiftQuestionCounts, setShiftQuestionCounts] = useState<Record<string, number>>({})
-  const [shiftQuestionCountDrafts, setShiftQuestionCountDrafts] = useState<Record<string, string>>({})
+  const [combinedShiftSubjectCounts, setCombinedShiftSubjectCounts] = useState<Record<string, number>>({})
+  const [combinedShiftSubjectDrafts, setCombinedShiftSubjectDrafts] = useState<Record<string, string>>({})
+  const [shiftMarksPerSubDrafts, setShiftMarksPerSubDrafts] = useState<Record<string, string>>({})
   const [loadedShiftIds, setLoadedShiftIds] = useState<string[]>([])
   const [subjectMarksDraft, setSubjectMarksDraft] = useState<Record<string, string>>({})
   const [bankAvailability, setBankAvailability] = useState<{
@@ -605,6 +607,7 @@ export function EntranceExamStudio({
       cachedCount: number
       approxQuestions: number
       subjects: string[]
+      subjectCounts?: Record<string, number>
     }>
     examShiftCounts: Record<string, number>
     practiceAvailable: number
@@ -1755,8 +1758,9 @@ export function EntranceExamStudio({
     setChapterSearch("")
     setSelectedBankShiftYear("")
     setSelectedBankShiftIds([])
-    setShiftQuestionCounts({})
-    setShiftQuestionCountDrafts({})
+    setCombinedShiftSubjectCounts({})
+    setCombinedShiftSubjectDrafts({})
+    setShiftMarksPerSubDrafts({})
     setLoadedShiftIds([])
     setSubjectMarksDraft({})
     setBankAvailability((prev) => ({
@@ -2714,8 +2718,8 @@ export function EntranceExamStudio({
           } else {
             setSelectedBankShiftYear((prevYr) => prevYr || "2026")
             setSelectedBankShiftIds([])
-            setShiftQuestionCounts({})
-            setShiftQuestionCountDrafts({})
+            setCombinedShiftSubjectCounts({})
+            setCombinedShiftSubjectDrafts({})
           }
         } else if (!cancelled) {
           setBankAvailability((prev) => ({ ...prev, loading: false }))
@@ -2758,46 +2762,127 @@ export function EntranceExamStudio({
     []
   )
 
-  const getEffectiveShiftCount = useCallback(
-    (sh: { id: string; cachedCount: number; approxQuestions: number }) => {
-      const maxCount = getShiftMaxCount(sh)
-      const draft = shiftQuestionCountDrafts[sh.id]
+  const getShiftSubjectMaxCounts = useCallback(
+    (sh: {
+      cachedCount: number
+      approxQuestions: number
+      subjects: string[]
+      subjectCounts?: Record<string, number>
+    }): Array<{ subject: string; max: number }> => {
+      const ORDER = ["Physics", "Chemistry", "Mathematics", "Biology"]
+      const sortSubs = (list: Array<{ subject: string; max: number }>) =>
+        list.sort((a, b) => {
+          const ia = ORDER.indexOf(a.subject)
+          const ib = ORDER.indexOf(b.subject)
+          if (ia !== -1 && ib !== -1) return ia - ib
+          if (ia !== -1) return -1
+          if (ib !== -1) return 1
+          return a.subject.localeCompare(b.subject)
+        })
+      const scEntries = Object.entries(sh.subjectCounts || {}).filter(
+        ([sub, cnt]) => Boolean(sub) && Number(cnt) > 0
+      )
+      if (scEntries.length > 0) {
+        return sortSubs(scEntries.map(([subject, cnt]) => ({ subject, max: Math.round(Number(cnt)) })))
+      }
+      const fallbackSubs = sh.subjects.length > 0 ? sh.subjects : ["Physics"]
+      const total = getShiftMaxCount(sh)
+      const base = Math.floor(total / fallbackSubs.length)
+      let rem = total - base * fallbackSubs.length
+      return sortSubs(
+        fallbackSubs.map((subject) => {
+          const add = rem > 0 ? 1 : 0
+          if (rem > 0) rem -= 1
+          return { subject, max: base + add }
+        })
+      )
+    },
+    [getShiftMaxCount]
+  )
+
+  const combinedShiftSubjectMaxRows = useMemo(() => {
+    const ORDER = ["Physics", "Chemistry", "Mathematics", "Biology"]
+    const totals = new Map<string, number>()
+    for (const sh of selectedShiftObjects) {
+      for (const { subject, max } of getShiftSubjectMaxCounts(sh)) {
+        totals.set(subject, (totals.get(subject) || 0) + max)
+      }
+    }
+    return Array.from(totals.entries())
+      .map(([subject, max]) => ({ subject, max }))
+      .sort((a, b) => {
+        const ia = ORDER.indexOf(a.subject)
+        const ib = ORDER.indexOf(b.subject)
+        if (ia !== -1 && ib !== -1) return ia - ib
+        if (ia !== -1) return -1
+        if (ib !== -1) return 1
+        return a.subject.localeCompare(b.subject)
+      })
+  }, [selectedShiftObjects, getShiftSubjectMaxCounts])
+
+  const getEffectiveCombinedSubjectCount = useCallback(
+    (sub: string, maxForSub: number) => {
+      const draft = combinedShiftSubjectDrafts[sub]
       if (draft !== undefined && draft.trim() !== "") {
         const parsed = Math.round(Number(draft))
-        if (Number.isFinite(parsed) && parsed > 0) return Math.min(maxCount, parsed)
+        if (Number.isFinite(parsed) && parsed >= 0) return Math.min(maxForSub, parsed)
       }
-      const saved = shiftQuestionCounts[sh.id]
-      if (Number.isFinite(saved) && saved > 0) return Math.min(maxCount, Math.round(saved))
-      return maxCount
+      const saved = combinedShiftSubjectCounts[sub]
+      if (saved !== undefined && Number.isFinite(saved) && saved >= 0) {
+        return Math.min(maxForSub, Math.round(saved))
+      }
+      return maxForSub
     },
-    [getShiftMaxCount, shiftQuestionCountDrafts, shiftQuestionCounts]
+    [combinedShiftSubjectDrafts, combinedShiftSubjectCounts]
+  )
+
+  const getShiftSubMarksPerQ = useCallback(
+    (sub: string) => {
+      const draft = shiftMarksPerSubDrafts[sub]
+      if (draft !== undefined && draft.trim() !== "") {
+        const parsed = Number(draft)
+        if (Number.isFinite(parsed) && parsed > 0) return parsed
+      }
+      const existing = Number(subjectDist[sub]?.marksPerQuestion || 0)
+      if (existing > 0) return existing
+      const synced = Number(getSynchronizedConfigs(selectedExam, [sub as CompetitiveSubject]).dist[sub]?.marksPerQuestion || 0)
+      if (synced > 0) return synced
+      return currentExamMeta.defaultMarksPerQuestion || 4
+    },
+    [shiftMarksPerSubDrafts, subjectDist, selectedExam, currentExamMeta.defaultMarksPerQuestion]
   )
 
   const totalPlannedShiftQuestions = useMemo(
-    () => selectedShiftObjects.reduce((sum, sh) => sum + getEffectiveShiftCount(sh), 0),
-    [selectedShiftObjects, getEffectiveShiftCount]
+    () =>
+      combinedShiftSubjectMaxRows.reduce(
+        (sum, { subject, max }) => sum + getEffectiveCombinedSubjectCount(subject, max),
+        0
+      ),
+    [combinedShiftSubjectMaxRows, getEffectiveCombinedSubjectCount]
+  )
+
+  const totalPlannedShiftMarks = useMemo(
+    () =>
+      Math.round(
+        combinedShiftSubjectMaxRows.reduce(
+          (sum, { subject, max }) =>
+            sum + getEffectiveCombinedSubjectCount(subject, max) * getShiftSubMarksPerQ(subject),
+          0
+        ) * 100
+      ) / 100,
+    [combinedShiftSubjectMaxRows, getEffectiveCombinedSubjectCount, getShiftSubMarksPerQ]
   )
 
   const toggleSelectShiftPaper = (shift: (typeof bankAvailability.shiftOptions)[number]) => {
     setSelectedBankShiftIds((prev) => {
       if (prev.includes(shift.id)) {
-        setShiftQuestionCounts((cPrev) => {
-          const next = { ...cPrev }
-          delete next[shift.id]
-          return next
-        })
-        setShiftQuestionCountDrafts((dPrev) => {
-          const next = { ...dPrev }
-          delete next[shift.id]
-          return next
-        })
-        return prev.filter((id) => id !== shift.id)
+        const nextIds = prev.filter((id) => id !== shift.id)
+        if (nextIds.length === 0) {
+          setCombinedShiftSubjectCounts({})
+          setCombinedShiftSubjectDrafts({})
+        }
+        return nextIds
       }
-      const maxCount = getShiftMaxCount(shift)
-      setShiftQuestionCounts((cPrev) => ({
-        ...cPrev,
-        [shift.id]: cPrev[shift.id] ? Math.min(maxCount, cPrev[shift.id]) : maxCount,
-      }))
       return [...prev, shift.id]
     })
   }
@@ -2807,16 +2892,13 @@ export function EntranceExamStudio({
     const yearIds = filteredShiftChoices.map((s) => s.id)
     const allSelected = yearIds.every((id) => selectedBankShiftIds.includes(id))
     if (allSelected) {
-      setSelectedBankShiftIds((prev) => prev.filter((id) => !yearIds.includes(id)))
-      setShiftQuestionCounts((cPrev) => {
-        const next = { ...cPrev }
-        for (const id of yearIds) delete next[id]
-        return next
-      })
-      setShiftQuestionCountDrafts((dPrev) => {
-        const next = { ...dPrev }
-        for (const id of yearIds) delete next[id]
-        return next
+      setSelectedBankShiftIds((prev) => {
+        const nextIds = prev.filter((id) => !yearIds.includes(id))
+        if (nextIds.length === 0) {
+          setCombinedShiftSubjectCounts({})
+          setCombinedShiftSubjectDrafts({})
+        }
+        return nextIds
       })
     } else {
       setSelectedBankShiftIds((prev) => {
@@ -2824,34 +2906,13 @@ export function EntranceExamStudio({
         for (const id of yearIds) set.add(id)
         return Array.from(set)
       })
-      setShiftQuestionCounts((cPrev) => {
-        const next = { ...cPrev }
-        for (const sh of filteredShiftChoices) {
-          const maxCount = getShiftMaxCount(sh)
-          next[sh.id] = next[sh.id] ? Math.min(maxCount, next[sh.id]) : maxCount
-        }
-        return next
-      })
     }
   }
 
   const handleClearSelectedShifts = () => {
     setSelectedBankShiftIds([])
-    setShiftQuestionCounts({})
-    setShiftQuestionCountDrafts({})
-  }
-
-  const applyPresetToSelectedShifts = (preset: number | "all") => {
-    if (selectedShiftObjects.length === 0) return
-    setShiftQuestionCounts((prev) => {
-      const next = { ...prev }
-      for (const sh of selectedShiftObjects) {
-        const maxCount = getShiftMaxCount(sh)
-        next[sh.id] = preset === "all" ? maxCount : Math.min(maxCount, preset)
-      }
-      return next
-    })
-    setShiftQuestionCountDrafts({})
+    setCombinedShiftSubjectCounts({})
+    setCombinedShiftSubjectDrafts({})
   }
 
   const handleLoadShiftPaper = async (shiftsOverride?: typeof selectedShiftObjects) => {
@@ -2874,14 +2935,40 @@ export function EntranceExamStudio({
       const fullPaperSubjects =
         EXAM_TARGETS.find((e) => e.id === selectedExam)?.subjects || selectedSubjects
       const endpoint = isStudent ? "/api/student/question-bank/pick" : "/api/admin/question-bank/pick"
-      const requestShifts = targetShifts.map((sh) => ({
-        year: sh.year,
-        shiftLabel: sh.label,
-        count: getEffectiveShiftCount(sh),
-      }))
+      const combinedWanted: Record<string, number> = {}
+      const combinedMax: Record<string, number> = {}
+      for (const { subject, max } of combinedShiftSubjectMaxRows) {
+        combinedWanted[subject] = getEffectiveCombinedSubjectCount(subject, max)
+        combinedMax[subject] = max
+      }
+      const papersForDist = targetShifts.map((sh) => {
+        const subjectMax: Record<string, number> = {}
+        for (const { subject, max } of getShiftSubjectMaxCounts(sh)) {
+          subjectMax[subject] = max
+        }
+        return { id: sh.id, subjectMax }
+      })
+      const distributedByPaper = distributeCombinedSubjectCountsAcrossPapers(
+        papersForDist,
+        combinedWanted
+      )
+      const requestShifts = targetShifts.map((sh) => {
+        const subjectCounts = distributedByPaper[sh.id] || {}
+        const count = Object.values(subjectCounts).reduce((sum, v) => sum + v, 0)
+        return {
+          year: sh.year,
+          shiftLabel: sh.label,
+          count,
+          subjectCounts,
+        }
+      })
+      const nonEmptyShifts = requestShifts.filter((r) => r.count > 0)
+      if (nonEmptyShifts.length === 0) {
+        throw new Error("Please select at least 1 question from any subject before loading.")
+      }
       const isSingleFull =
         targetShifts.length === 1 &&
-        requestShifts[0].count >= getShiftMaxCount(targetShifts[0])
+        Object.entries(combinedMax).every(([sub, max]) => (combinedWanted[sub] || 0) >= max)
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -2890,7 +2977,7 @@ export function EntranceExamStudio({
         body: JSON.stringify({
           action: "pick_shifts",
           exam: selectedExam,
-          shifts: requestShifts,
+          shifts: nonEmptyShifts,
           subjects: fullPaperSubjects,
           marksPerQuestion: currentExamMeta.defaultMarksPerQuestion || 4,
           negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
@@ -2924,16 +3011,13 @@ export function EntranceExamStudio({
         setActiveSubjectTab(effectiveSubs[0] || "Physics")
       }
 
-      const syncedDefaults = getSynchronizedConfigs(selectedExam, effectiveSubs).dist
       const defaultExamMpq = currentExamMeta.defaultMarksPerQuestion || 4
       const perSubMpq: Record<string, number> = {}
       const allPaperSubs = Array.from(
         new Set([...effectiveSubs, ...Array.from(loadedSubjectSet)])
       )
       for (const sub of allPaperSubs) {
-        const existingMpq = Number(subjectDist[sub]?.marksPerQuestion || 0)
-        const syncedMpq = Number(syncedDefaults[sub]?.marksPerQuestion || 0)
-        perSubMpq[sub] = existingMpq > 0 ? existingMpq : syncedMpq > 0 ? syncedMpq : defaultExamMpq
+        perSubMpq[sub] = getShiftSubMarksPerQ(sub) || defaultExamMpq
       }
 
       const loadedWithMarks: GeneratedCompetitiveQuestion[] = loaded.map((q) => {
@@ -5067,7 +5151,6 @@ export function EntranceExamStudio({
                               const isLoadedHere =
                                 loadedShiftIds.includes(sh.id) && generatedQuestions.length > 0
                               const maxCount = getShiftMaxCount(sh)
-                              const chosenCount = getEffectiveShiftCount(sh)
                               return (
                                 <button
                                   key={sh.id}
@@ -5102,9 +5185,7 @@ export function EntranceExamStudio({
                                           : "bg-[#eaf0f8] text-[#26354B]"
                                       }`}
                                     >
-                                      {isSelected && chosenCount < maxCount
-                                        ? `${chosenCount}/${maxCount} Q`
-                                        : `${maxCount} Q`}
+                                      {maxCount} Q
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between gap-2 text-[11px] pl-6">
@@ -5178,127 +5259,212 @@ export function EntranceExamStudio({
                         )}
                       </div>
 
-                      {/* Step 4: Choose Question Count per Selected Paper */}
+                      {/* Step 4: Single Unified Subject Table Across All Selected Papers */}
                       {selectedShiftObjects.length > 0 && (
-                        <div className="bg-white rounded-xl border border-[#26354B]/25 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
                           <div className="flex flex-wrap items-center justify-between gap-2.5">
                             <div className="flex items-center gap-2">
-                              <span className="w-5 h-5 rounded-full bg-[#26354B] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                              <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                                 4
                               </span>
-                              <div>
-                                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                                  Questions per Selected Paper ({selectedShiftObjects.length})
-                                </h4>
-                              </div>
+                              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                                Set How Many Questions per Subject
+                              </h4>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[11px] font-medium text-slate-500 mr-0.5">
-                                Apply to all:
-                              </span>
-                              {(["all", 10, 20, 25, 30, 50] as const).map((preset) => (
-                                <button
-                                  key={String(preset)}
-                                  type="button"
-                                  disabled={isGenerating}
-                                  onClick={() => applyPresetToSelectedShifts(preset)}
-                                  className="px-2 py-1 rounded-md border border-slate-200 bg-[#eaf0f8] hover:bg-[#26354B] hover:text-white hover:border-[#26354B] text-[11px] font-semibold text-[#26354B] transition-colors cursor-pointer tabular-nums disabled:opacity-50"
-                                >
-                                  {preset === "all" ? "All" : `${preset} Q`}
-                                </button>
-                              ))}
-                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-bold text-[#26354B] tabular-nums">
+                              Total: {totalPlannedShiftQuestions} Q · {totalPlannedShiftMarks} Marks
+                            </span>
                           </div>
 
-                          <div className="space-y-2">
-                            {selectedShiftObjects.map((sh) => {
-                              const maxCount = getShiftMaxCount(sh)
-                              const inputVal =
-                                shiftQuestionCountDrafts[sh.id] !== undefined
-                                  ? shiftQuestionCountDrafts[sh.id]
-                                  : String(getEffectiveShiftCount(sh))
-                              return (
-                                <div
-                                  key={sh.id}
-                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                          {/* Compact Selected Paper Chips */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {selectedShiftObjects.map((sh) => (
+                              <span
+                                key={sh.id}
+                                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[11px] font-semibold text-[#324158]"
+                              >
+                                <span className="tabular-nums font-bold">{sh.year}</span>
+                                <span className="text-slate-400">·</span>
+                                <span className="max-w-[240px] truncate">{sh.label}</span>
+                                <button
+                                  type="button"
+                                  disabled={isGenerating}
+                                  onClick={() => toggleSelectShiftPaper(sh)}
+                                  title="Remove paper"
+                                  className="p-0.5 rounded hover:bg-white text-slate-500 hover:text-rose-600 cursor-pointer disabled:opacity-50"
                                 >
-                                  <div className="min-w-0 flex items-center gap-2.5">
-                                    <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#26354B] text-[10px] font-bold shrink-0 tabular-nums">
-                                      {sh.year}
-                                    </span>
-                                    <div className="min-w-0">
-                                      <p className="text-xs font-bold text-slate-900 truncate">
-                                        {sh.label}
-                                      </p>
-                                      <p className="text-[11px] text-slate-500 truncate">
-                                        {sh.subjects.join(" · ")}
-                                      </p>
-                                    </div>
-                                  </div>
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
 
-                                  <div className="flex items-center gap-2 shrink-0 justify-end">
-                                    <div className="flex items-center gap-1.5">
+                          {/* Single Combined Table (matches Chapter-Wise Bank UI) */}
+                          <div className="rounded-xl border border-slate-200/80 overflow-hidden bg-white">
+                            <div className="hidden sm:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-700">
+                              <span className="col-span-5">Subject</span>
+                              <span className="col-span-3 text-center">Questions Count</span>
+                              <span className="col-span-2 text-center">Marks / Q</span>
+                              <span className="col-span-2 text-center">Total Marks</span>
+                            </div>
+
+                            <div className="divide-y divide-slate-100 bg-white">
+                              {combinedShiftSubjectMaxRows.map(({ subject, max }) => {
+                                const chosenCount = getEffectiveCombinedSubjectCount(subject, max)
+                                const countVal =
+                                  combinedShiftSubjectDrafts[subject] !== undefined
+                                    ? combinedShiftSubjectDrafts[subject]
+                                    : String(chosenCount)
+                                const mpq = getShiftSubMarksPerQ(subject)
+                                const mpqVal =
+                                  shiftMarksPerSubDrafts[subject] !== undefined
+                                    ? shiftMarksPerSubDrafts[subject]
+                                    : String(mpq)
+                                const rowMarks = Math.round(chosenCount * mpq * 100) / 100
+
+                                return (
+                                  <div
+                                    key={subject}
+                                    className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 px-4 py-2.5 items-center"
+                                  >
+                                    <div className="sm:col-span-5 flex flex-wrap items-center gap-2">
+                                      <span className="text-xs sm:text-sm font-bold text-slate-800">
+                                        {subject}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-50 text-slate-600 border border-slate-200 tabular-nums">
+                                        {selectedShiftObjects.length > 1
+                                          ? `Max ${max} Q (${selectedShiftObjects.length} papers)`
+                                          : `Max ${max} Q`}
+                                      </span>
+                                    </div>
+
+                                    <div className="sm:col-span-3 flex items-center justify-between sm:justify-center gap-2">
+                                      <span className="sm:hidden text-[11px] font-semibold text-slate-500">
+                                        Questions:
+                                      </span>
                                       <input
                                         type="number"
-                                        min={1}
-                                        max={maxCount}
-                                        value={inputVal}
+                                        min={0}
+                                        max={max}
+                                        value={countVal}
                                         disabled={isGenerating}
-                                        aria-label={`Questions from ${sh.label}`}
+                                        onFocus={(e) => e.target.select()}
+                                        aria-label={`${subject} questions count`}
                                         onChange={(e) => {
                                           const raw = e.target.value
-                                          setShiftQuestionCountDrafts((prev) => ({
+                                          setCombinedShiftSubjectDrafts((prev) => ({
                                             ...prev,
-                                            [sh.id]: raw,
+                                            [subject]: raw,
                                           }))
                                           const parsed = Math.round(Number(raw))
-                                          if (raw.trim() !== "" && Number.isFinite(parsed) && parsed >= 1) {
-                                            setShiftQuestionCounts((prev) => ({
+                                          if (
+                                            raw.trim() !== "" &&
+                                            Number.isFinite(parsed) &&
+                                            parsed >= 0
+                                          ) {
+                                            setCombinedShiftSubjectCounts((prev) => ({
                                               ...prev,
-                                              [sh.id]: Math.min(maxCount, parsed),
+                                              [subject]: Math.min(max, parsed),
                                             }))
                                           }
                                         }}
                                         onBlur={() => {
-                                          const resolved = getEffectiveShiftCount(sh)
-                                          setShiftQuestionCounts((prev) => ({
+                                          const resolved = getEffectiveCombinedSubjectCount(
+                                            subject,
+                                            max
+                                          )
+                                          setCombinedShiftSubjectCounts((prev) => ({
                                             ...prev,
-                                            [sh.id]: resolved,
+                                            [subject]: resolved,
                                           }))
-                                          setShiftQuestionCountDrafts((prev) => {
+                                          setCombinedShiftSubjectDrafts((prev) => {
                                             const next = { ...prev }
-                                            delete next[sh.id]
+                                            delete next[subject]
                                             return next
                                           })
                                         }}
-                                        className="w-20 h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-[#26354B] text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/20 focus:border-[#26354B]"
+                                        className="w-24 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/15 focus:border-[#26354B]"
                                       />
-                                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums whitespace-nowrap">
-                                        / {maxCount} Q
-                                      </span>
                                     </div>
 
-                                    <button
-                                      type="button"
-                                      disabled={isGenerating}
-                                      onClick={() => toggleSelectShiftPaper(sh)}
-                                      title="Remove paper"
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
+                                    <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-2">
+                                      <span className="sm:hidden text-[11px] font-semibold text-slate-500">
+                                        Marks/Q:
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={0.5}
+                                        max={100}
+                                        step="any"
+                                        value={mpqVal}
+                                        disabled={isGenerating}
+                                        onFocus={(e) => e.target.select()}
+                                        aria-label={`${subject} marks per question`}
+                                        onChange={(e) => {
+                                          const raw = e.target.value
+                                          setShiftMarksPerSubDrafts((prev) => ({
+                                            ...prev,
+                                            [subject]: raw,
+                                          }))
+                                          const parsed = Number(raw)
+                                          if (
+                                            raw.trim() !== "" &&
+                                            Number.isFinite(parsed) &&
+                                            parsed > 0
+                                          ) {
+                                            setSubjectDist((prev) => {
+                                              const curr = prev[subject] || {
+                                                questions: 0,
+                                                marksPerQuestion: parsed,
+                                                marks: 0,
+                                              }
+                                              return {
+                                                ...prev,
+                                                [subject]: {
+                                                  ...curr,
+                                                  marksPerQuestion: parsed,
+                                                  marks:
+                                                    Math.round(curr.questions * parsed * 100) / 100,
+                                                },
+                                              }
+                                            })
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          setShiftMarksPerSubDrafts((prev) => {
+                                            const next = { ...prev }
+                                            delete next[subject]
+                                            return next
+                                          })
+                                        }}
+                                        className="w-20 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/15 focus:border-[#26354B]"
+                                      />
+                                    </div>
+
+                                    <div className="sm:col-span-2 flex items-center justify-between sm:justify-center gap-2">
+                                      <span className="sm:hidden text-[11px] font-semibold text-slate-500">
+                                        Total Marks:
+                                      </span>
+                                      <span className="px-3 py-1 rounded-lg bg-slate-100 text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
+                                        {rowMarks}
+                                      </span>
+                                    </div>
                                   </div>
-                                </div>
-                              )
-                            })}
+                                )
+                              })}
+                            </div>
                           </div>
 
-                          <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                             <div className="text-xs text-slate-600">
                               Total selected:{" "}
                               <span className="font-bold text-[#26354B] tabular-nums">
                                 {totalPlannedShiftQuestions} Q
+                              </span>{" "}
+                              ·{" "}
+                              <span className="font-bold text-[#26354B] tabular-nums">
+                                {totalPlannedShiftMarks} Marks
                               </span>{" "}
                               from{" "}
                               <span className="font-bold text-[#26354B] tabular-nums">

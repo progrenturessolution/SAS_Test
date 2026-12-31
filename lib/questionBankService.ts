@@ -17,7 +17,10 @@ import {
   type NormalizedBankQuestionInput,
 } from "@/lib/questionBank"
 import { normalizePyqYears, PYQ_YEAR_OPTIONS } from "@/lib/pyqYears"
-import { selectBalancedQuestionsFromList } from "@/lib/questionBankClientUtils"
+import {
+  selectBalancedQuestionsFromList,
+  selectSubjectCountQuestionsFromList,
+} from "@/lib/questionBankClientUtils"
 
 export interface QuestionBankPickRequest {
   action?: "pick" | "availability" | "pick_shift" | "pick_shifts"
@@ -32,7 +35,12 @@ export interface QuestionBankPickRequest {
   excludeQuestions?: string[]
   year?: number
   shiftLabel?: string
-  shifts?: Array<{ year?: number; shiftLabel?: string; count?: number }>
+  shifts?: Array<{
+    year?: number
+    shiftLabel?: string
+    count?: number
+    subjectCounts?: Record<string, number>
+  }>
   marksPerQuestion?: number
   negativeMarks?: number
 }
@@ -45,6 +53,7 @@ export interface ShiftOptionSummary {
   cachedCount: number
   approxQuestions: number
   subjects: string[]
+  subjectCounts: Record<string, number>
 }
 
 function toSelectedQuestionPayload(
@@ -268,12 +277,17 @@ export async function executeQuestionBankRequest(
           cachedCount: 0,
           approxQuestions: 0,
           subjects: [],
+          subjectCounts: {},
         }
         shiftMap.set(key, entry)
       }
-      entry.cachedCount += Number(sRow.count || 0)
+      const subCnt = Number(sRow.count || 0)
+      entry.cachedCount += subCnt
       entry.approxQuestions = entry.cachedCount
-      if (sub && !entry.subjects.includes(sub)) entry.subjects.push(sub)
+      if (sub) {
+        if (!entry.subjects.includes(sub)) entry.subjects.push(sub)
+        entry.subjectCounts[sub] = (entry.subjectCounts[sub] || 0) + subCnt
+      }
     }
 
     const shiftOptions = Array.from(shiftMap.values()).sort((a, b) => {
@@ -389,7 +403,12 @@ export async function executeQuestionBankRequest(
     const negOverride = body.negativeMarks !== undefined ? Math.max(0, Number(body.negativeMarks)) : undefined
     const examFullSubjects = getExamAllowedSubjects([normExam])
 
-    const normalizedShifts: Array<{ year?: number; shiftLabel: string; count?: number }> = []
+    const normalizedShifts: Array<{
+      year?: number
+      shiftLabel: string
+      count?: number
+      subjectCounts?: Record<string, number>
+    }> = []
     const seenShiftKeys = new Set<string>()
     for (const s of rawShifts) {
       const shiftLabel = String(s?.shiftLabel || "").trim()
@@ -407,10 +426,20 @@ export async function executeQuestionBankRequest(
       if (seenShiftKeys.has(dedupeKey)) continue
       seenShiftKeys.add(dedupeKey)
       const rawCnt = Number(s?.count)
+      let cleanSubjectCounts: Record<string, number> | undefined
+      if (s?.subjectCounts && typeof s.subjectCounts === "object") {
+        const entries = Object.entries(s.subjectCounts)
+          .map(([k, v]) => [String(k).trim(), Math.max(0, Math.floor(Number(v) || 0))] as const)
+          .filter(([k]) => Boolean(k))
+        if (entries.length > 0) {
+          cleanSubjectCounts = Object.fromEntries(entries)
+        }
+      }
       normalizedShifts.push({
         ...(year ? { year } : {}),
         shiftLabel,
         ...(Number.isFinite(rawCnt) && rawCnt > 0 ? { count: Math.round(rawCnt) } : {}),
+        ...(cleanSubjectCounts ? { subjectCounts: cleanSubjectCounts } : {}),
       })
     }
 
@@ -451,14 +480,24 @@ export async function executeQuestionBankRequest(
     for (let i = 0; i < fetchedSets.length; i++) {
       const { shift, docs } = fetchedSets[i]
       if (docs.length === 0) continue
-      const desiredCount = shift.count ? Math.min(shift.count, docs.length) : docs.length
-      const picked = selectBalancedQuestionsFromList(docs, desiredCount, {
-        shuffle: desiredCount < docs.length,
-        excludeKeys: seenQuestionKeys,
-        keyFn: (d) => String(d.stemHash || normalizeBankStemHash(String(d.questionText || ""))),
-      })
+      const keyFn = (d: BankPoolCandidate) =>
+        String(d.stemHash || normalizeBankStemHash(String(d.questionText || "")))
+      const picked = shift.subjectCounts
+        ? selectSubjectCountQuestionsFromList(docs, shift.subjectCounts, {
+            shuffle: true,
+            excludeKeys: seenQuestionKeys,
+            keyFn,
+          })
+        : (() => {
+            const desiredCount = shift.count ? Math.min(shift.count, docs.length) : docs.length
+            return selectBalancedQuestionsFromList(docs, desiredCount, {
+              shuffle: desiredCount < docs.length,
+              excludeKeys: seenQuestionKeys,
+              keyFn,
+            })
+          })()
       for (const d of picked) {
-        const key = String(d.stemHash || normalizeBankStemHash(String(d.questionText || "")))
+        const key = keyFn(d)
         if (key) seenQuestionKeys.add(key)
         combinedEntries.push({ doc: d, paperIdx: i })
       }

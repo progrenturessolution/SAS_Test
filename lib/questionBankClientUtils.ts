@@ -1163,3 +1163,136 @@ export function selectBalancedQuestionsFromList<
   return picked.sort(compareBalancedSubjectOrder)
 }
 
+/**
+ * Picks exact per-subject counts from a single paper (e.g. { Physics: 15, Chemistry: 10, Mathematics: 25 })
+ * while skipping excluded duplicate keys across combined papers.
+ */
+export function selectSubjectCountQuestionsFromList<
+  T extends { subject?: string; questionNumber?: number },
+>(
+  items: T[],
+  subjectCounts: Record<string, number>,
+  options?: {
+    shuffle?: boolean
+    excludeKeys?: Set<string>
+    keyFn?: (item: T) => string
+  }
+): T[] {
+  if (!Array.isArray(items) || items.length === 0 || !subjectCounts) return []
+
+  const excludeKeys = options?.excludeKeys
+  const keyFn = options?.keyFn
+  const shouldShuffle = options?.shuffle !== false
+
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    if (excludeKeys && keyFn) {
+      const key = keyFn(item)
+      if (key && excludeKeys.has(key)) continue
+    }
+    const sub = String(item.subject || "Other").trim() || "Other"
+    const arr = groups.get(sub) || []
+    arr.push(item)
+    groups.set(sub, arr)
+  }
+
+  const normalizedWanted = new Map<string, number>()
+  for (const [k, v] of Object.entries(subjectCounts)) {
+    const clean = Math.max(0, Math.floor(Number(v) || 0))
+    normalizedWanted.set(k.trim().toLowerCase(), clean)
+  }
+
+  const picked: T[] = []
+  for (const [sub, list] of groups.entries()) {
+    const wanted = normalizedWanted.get(sub.toLowerCase()) ?? 0
+    if (wanted <= 0) continue
+    if (wanted >= list.length) {
+      picked.push(...list)
+      continue
+    }
+    const copy = [...list]
+    if (shouldShuffle) {
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        const tmp = copy[i]
+        copy[i] = copy[j]
+        copy[j] = tmp
+      }
+      picked.push(...copy.slice(0, wanted))
+    } else {
+      const step = copy.length / wanted
+      for (let i = 0; i < wanted; i++) {
+        picked.push(copy[Math.min(copy.length - 1, Math.floor(i * step))])
+      }
+    }
+  }
+
+  return picked.sort(compareBalancedSubjectOrder)
+}
+
+/**
+ * Distributes combined per-subject question counts (e.g. { Physics: 40, Chemistry: 30 })
+ * proportionally across multiple selected papers using largest-remainder allocation,
+ * respecting each paper's exact per-subject capacity.
+ */
+export function distributeCombinedSubjectCountsAcrossPapers(
+  papers: Array<{ id: string; subjectMax: Record<string, number> }>,
+  combinedCounts: Record<string, number>
+): Record<string, Record<string, number>> {
+  const result: Record<string, Record<string, number>> = {}
+  for (const p of papers) {
+    result[p.id] = {}
+  }
+  if (papers.length === 0) return result
+
+  const allSubjects = Array.from(
+    new Set(papers.flatMap((p) => Object.keys(p.subjectMax || {})))
+  )
+
+  for (const sub of allSubjects) {
+    const capacities = papers.map((p) => Math.max(0, Math.floor(Number(p.subjectMax?.[sub]) || 0)))
+    const totalCap = capacities.reduce((sum, c) => sum + c, 0)
+    const wanted = Math.min(totalCap, Math.max(0, Math.floor(Number(combinedCounts?.[sub]) || 0)))
+    if (wanted <= 0 || totalCap <= 0) {
+      papers.forEach((p) => {
+        result[p.id][sub] = 0
+      })
+      continue
+    }
+    if (wanted >= totalCap) {
+      papers.forEach((p, idx) => {
+        result[p.id][sub] = capacities[idx]
+      })
+      continue
+    }
+
+    const allocations = papers.map((p, idx) => {
+      const cap = capacities[idx]
+      const exact = (cap / totalCap) * wanted
+      const base = Math.floor(exact)
+      return { id: p.id, cap, count: base, remainder: exact - base }
+    })
+
+    let remaining = wanted - allocations.reduce((sum, a) => sum + a.count, 0)
+    const byRemainder = [...allocations].sort((a, b) => b.remainder - a.remainder)
+    while (remaining > 0) {
+      let progressed = false
+      for (const slot of byRemainder) {
+        if (remaining <= 0) break
+        if (slot.count < slot.cap) {
+          slot.count += 1
+          remaining -= 1
+          progressed = true
+        }
+      }
+      if (!progressed) break
+    }
+
+    for (const a of allocations) {
+      result[a.id][sub] = a.count
+    }
+  }
+
+  return result
+}
+

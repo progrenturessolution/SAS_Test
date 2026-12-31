@@ -18,6 +18,8 @@ import {
   sanitizeExtractedOptionText,
   sanitizeExtractedQuestionText,
   selectBalancedQuestionsFromList,
+  selectSubjectCountQuestionsFromList,
+  distributeCombinedSubjectCountsAcrossPapers,
   suggestPaperReferenceFromFilename,
   type MergeableBankQuestion,
 } from "../lib/questionBankClientUtils"
@@ -1414,4 +1416,62 @@ test("selectBalancedQuestionsFromList preserves subject proportions and excludes
   })
   assert.equal(pickedNoDup.length, 2)
   assert.ok(!pickedNoDup.some((q) => q.id === "dup"))
+})
+
+test("selectSubjectCountQuestionsFromList picks exact per-subject counts, respects zero, and skips duplicates", () => {
+  const makeItems = (sub: string, count: number, prefix: string) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: `${prefix}-${sub}-${idx + 1}`,
+      subject: sub,
+      questionNumber: idx + 1,
+    }))
+
+  const paper = [
+    ...makeItems("Physics", 50, "p1"),
+    ...makeItems("Chemistry", 50, "p1"),
+    ...makeItems("Mathematics", 50, "p1"),
+  ]
+  const picked = selectSubjectCountQuestionsFromList(
+    paper,
+    { Physics: 12, Chemistry: 0, Mathematics: 25 },
+    { shuffle: false }
+  )
+  assert.equal(picked.length, 37)
+  assert.equal(picked.filter((q) => q.subject === "Physics").length, 12)
+  assert.equal(picked.filter((q) => q.subject === "Chemistry").length, 0)
+  assert.equal(picked.filter((q) => q.subject === "Mathematics").length, 25)
+
+  const clamped = selectSubjectCountQuestionsFromList(
+    [
+      { id: "dup", subject: "Physics", questionNumber: 1 },
+      { id: "p2", subject: "Physics", questionNumber: 2 },
+      { id: "c1", subject: "Chemistry", questionNumber: 3 },
+    ],
+    { Physics: 5, Chemistry: 1 },
+    { shuffle: false, excludeKeys: new Set(["dup"]), keyFn: (q) => q.id }
+  )
+  assert.equal(clamped.length, 2)
+  assert.ok(!clamped.some((q) => q.id === "dup"))
+  assert.equal(clamped.filter((q) => q.subject === "Physics").length, 1)
+  assert.equal(clamped.filter((q) => q.subject === "Chemistry").length, 1)
+})
+
+test("distributeCombinedSubjectCountsAcrossPapers splits totals proportionally across papers within capacity", () => {
+  const papers = [
+    { id: "p1", subjectMax: { Physics: 50, Chemistry: 50, Mathematics: 50 } },
+    { id: "p2", subjectMax: { Physics: 25, Chemistry: 50, Mathematics: 50 } },
+  ]
+  const dist = distributeCombinedSubjectCountsAcrossPapers(papers, {
+    Physics: 60,
+    Chemistry: 30,
+    Mathematics: 0,
+  })
+  assert.equal(dist.p1.Physics + dist.p2.Physics, 60)
+  assert.ok(dist.p1.Physics <= 50 && dist.p2.Physics <= 25)
+  assert.equal(dist.p1.Physics, 40)
+  assert.equal(dist.p2.Physics, 20)
+  assert.equal(dist.p1.Chemistry, 15)
+  assert.equal(dist.p2.Chemistry, 15)
+  assert.equal(dist.p1.Mathematics, 0)
+  assert.equal(dist.p2.Mathematics, 0)
 })
