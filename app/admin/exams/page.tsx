@@ -230,11 +230,8 @@ export default function ExamsListPage() {
     })
   }, [exams, filter, sectionFilter, creatorFilter, search])
 
-  const sectionBadgeClass = (source: ExamSectionSource) => {
-    if (source === "departmental") return "bg-emerald-50 text-emerald-700 border border-emerald-200"
-    if (source === "entrance") return "bg-indigo-50 text-indigo-700 border border-indigo-200"
-    if (source === "other") return "bg-purple-50 text-purple-700 border border-purple-200"
-    return "bg-slate-100 text-slate-700 border border-slate-200"
+  const sectionBadgeClass = (_source: ExamSectionSource) => {
+    return "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20"
   }
 
   const quotaReached = isExamQuotaReached || (maxExams > 0 && exams.length >= maxExams)
@@ -242,8 +239,8 @@ export default function ExamsListPage() {
   const quotaReachedMessage = `Exam Limit Reached: Your organization has reached the limit of ${maxExams} exams (${currentExamCount}/${maxExams} used). Please contact administrator to increase your exam quota.`
 
   const statusColor = (s: string) => {
-    if (s === "active") return "bg-primary/10 text-primary border border-primary/20"
-    if (s === "draft") return "bg-yellow-50 text-yellow-700 border border-yellow-100"
+    if (s === "active") return "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20"
+    if (s === "draft") return "bg-slate-100 text-slate-600 border border-slate-200"
     return "bg-gray-50 text-gray-600 border border-gray-100"
   }
 
@@ -506,8 +503,8 @@ export default function ExamsListPage() {
                             {getExamSectionLabel(exam)}
                           </span>
                           {exam.createdByRole === "team_member" && exam.createdByName && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                              <UserCheck size={10} className="text-amber-600 shrink-0" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20">
+                              <UserCheck size={10} className="text-[#324158] shrink-0" />
                               By {exam.createdByName}
                             </span>
                           )}
@@ -516,11 +513,11 @@ export default function ExamsListPage() {
                               {exam.class}
                             </span>
                           )}
-                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${statusColor(exam.status)}`}>
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize whitespace-nowrap shrink-0 ${statusColor(exam.status)}`}>
                             {exam.status}
                           </span>
                           {exam.settings?.resultsPublished && (
-                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
                               Results Live
                             </span>
                           )}
@@ -559,7 +556,7 @@ export default function ExamsListPage() {
                         <span className="font-bold text-gray-800">{exam.duration}m</span>
                       </div>
                       <div>
-                        <span className="text-gray-400 text-[10px] uppercase font-semibold block">Required Marks (Pass / Total)</span>
+                        <span className="text-gray-400 text-[10px] uppercase font-semibold block">Passing</span>
                         <span className="font-bold text-gray-800">{exam.passMarks ?? "—"} / {exam.totalMarks ?? "—"}</span>
                       </div>
                       <div className="col-span-2">
@@ -602,11 +599,11 @@ export default function ExamsListPage() {
 
             {/* Desktop View: Wide Table */}
             <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-left">
+              <table className="w-full min-w-[1060px] text-left">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50/50">
-                    {["Exam Name", "Exam Details (Date & Time)", "Duration", "Required Marks (Pass / Total)", "Proctoring", "Status", "Created", "Actions"].map((h) => (
-                      <th key={h} className="text-left text-xs font-semibold text-gray-400 uppercase tracking-wider px-4 sm:px-5 py-3">{h}</th>
+                    {["Exam Name", "Exam Details (Date & Time)", "Duration", "Passing", "Proctoring", "Status", "Created", "Actions"].map((h) => (
+                      <th key={h} className="text-left text-xs font-semibold text-gray-400 uppercase tracking-wider px-4 sm:px-5 py-3 whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -657,8 +654,8 @@ export default function ExamsListPage() {
                             {getExamSectionLabel(exam)}
                           </span>
                           {exam.createdByRole === "team_member" && exam.createdByName && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                              <UserCheck size={10} className="text-amber-600 shrink-0" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 whitespace-nowrap">
+                              <UserCheck size={10} className="text-[#324158] shrink-0" />
                               By {exam.createdByName}
                             </span>
                           )}
@@ -668,23 +665,22 @@ export default function ExamsListPage() {
                       <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-xs text-gray-600 min-w-[220px]">
                         <span className="leading-relaxed">{getExamScheduleDetails(exam)}</span>
                       </td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-600">{exam.duration} mins</td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-700 whitespace-nowrap">
-                        <span className="font-semibold">{exam.passMarks ?? "—"} / {exam.totalMarks ?? "—"}</span>
-                        <span className="block text-[10px] text-gray-400">Passing / Total</span>
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-600 whitespace-nowrap">{exam.duration} mins</td>
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 text-sm text-gray-700 whitespace-nowrap font-semibold">
+                        {exam.passMarks ?? "—"} / {exam.totalMarks ?? "—"}
                       </td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4">
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 whitespace-nowrap">
                         {exam.proctoring?.enabled ? (
-                          <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium">On · {exam.proctoring.maxWarnings ?? 0}w</span>
+                          <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded-full font-medium whitespace-nowrap">On · {exam.proctoring.maxWarnings ?? 0}w</span>
                         ) : (
-                          <span className="text-xs text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full">Off</span>
+                          <span className="text-xs text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full whitespace-nowrap">Off</span>
                         )}
                       </td>
-                      <td className="px-4 sm:px-5 py-3.5 sm:py-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize ${statusColor(exam.status)}`}>{exam.status}</span>
+                      <td className="px-4 sm:px-5 py-3.5 sm:py-4 whitespace-nowrap">
+                        <div className="flex flex-nowrap items-center gap-1.5">
+                          <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize whitespace-nowrap shrink-0 ${statusColor(exam.status)}`}>{exam.status}</span>
                           {exam.settings?.resultsPublished && (
-                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
                               Results Live
                             </span>
                           )}

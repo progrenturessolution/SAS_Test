@@ -225,16 +225,13 @@ export default function AdminDashboardClient() {
     )
   })
 
-  const sectionBadgeClass = (source: ExamSectionSource) => {
-    if (source === "departmental") return "bg-emerald-50 text-emerald-700 border border-emerald-200"
-    if (source === "entrance") return "bg-indigo-50 text-indigo-700 border border-indigo-200"
-    if (source === "other") return "bg-purple-50 text-purple-700 border border-purple-200"
-    return "bg-slate-100 text-slate-700 border border-slate-200"
+  const sectionBadgeClass = (_source: ExamSectionSource) => {
+    return "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20"
   }
 
   const statusColor = (s: string) => {
-    if (s === "active") return "bg-[#eaf0f8] text-[#324158] border border-[#cbd5e1] font-semibold"
-    if (s === "draft") return "bg-amber-50 text-amber-800 border border-amber-200 font-semibold"
+    if (s === "active") return "bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 font-semibold"
+    if (s === "draft") return "bg-slate-100 text-slate-600 border border-slate-200 font-semibold"
     return "bg-slate-100 text-slate-700 border border-slate-200 font-medium"
   }
 
@@ -260,7 +257,7 @@ export default function AdminDashboardClient() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Exam Management</h1>
+          <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">Dashboard</h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">Manage, monitor and publish your institute's exams</p>
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
@@ -455,7 +452,6 @@ export default function AdminDashboardClient() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 px-4 sm:px-6 py-4 border-b border-gray-100">
           <div>
             <h2 className="font-semibold text-primary text-base">Recent Exams</h2>
-            <p className="text-xs text-gray-500 mt-0.5">Quick access to manage and review active test sessions</p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 self-start lg:self-auto">
             {(
@@ -554,13 +550,13 @@ export default function AdminDashboardClient() {
                         {getExamSectionLabel(exam)}
                       </span>
                       {exam.createdByRole === "team_member" && exam.createdByName && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                          <UserCheck size={10} className="text-amber-600 shrink-0" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 whitespace-nowrap">
+                          <UserCheck size={10} className="text-[#324158] shrink-0" />
                           By {exam.createdByName}
                         </span>
                       )}
                       {(exam.departmentCode || exam.departmentName) && (
-                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 whitespace-nowrap">
                           {exam.departmentCode || exam.departmentName}
                         </span>
                       )}
@@ -572,11 +568,11 @@ export default function AdminDashboardClient() {
                           {exam.class}
                         </span>
                       )}
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${statusColor(exam.status)}`}>
+                      <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize whitespace-nowrap shrink-0 ${statusColor(exam.status)}`}>
                         {exam.status}
                       </span>
                       {exam.settings?.resultsPublished && (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
                           Results Live
                         </span>
                       )}
@@ -705,13 +701,13 @@ export default function AdminDashboardClient() {
                         {getExamSectionLabel(exam)}
                       </span>
                       {exam.createdByRole === "team_member" && exam.createdByName && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                          <UserCheck size={10} className="text-amber-600 shrink-0" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 whitespace-nowrap">
+                          <UserCheck size={10} className="text-[#324158] shrink-0" />
                           By {exam.createdByName}
                         </span>
                       )}
                       {(exam.departmentCode || exam.departmentName) && (
-                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 whitespace-nowrap">
                           {exam.departmentCode || exam.departmentName}
                         </span>
                       )}
@@ -720,14 +716,14 @@ export default function AdminDashboardClient() {
                   </td>
                   <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-sm text-gray-600">{exam.subject}</td>
                   <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-sm text-gray-600 font-medium">{totalQuestions(exam)}</td>
-                  <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-sm text-gray-600">{exam.duration} mins</td>
-                  <td className="px-4 sm:px-6 py-3.5 sm:py-4">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize ${statusColor(exam.status)}`}>
+                  <td className="px-4 sm:px-6 py-3.5 sm:py-4 text-sm text-gray-600 whitespace-nowrap">{exam.duration} mins</td>
+                  <td className="px-4 sm:px-6 py-3.5 sm:py-4 whitespace-nowrap">
+                    <div className="flex flex-nowrap items-center gap-1.5">
+                      <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize whitespace-nowrap shrink-0 ${statusColor(exam.status)}`}>
                         {exam.status}
                       </span>
                       {exam.settings?.resultsPublished && (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
                           Results Live
                         </span>
                       )}

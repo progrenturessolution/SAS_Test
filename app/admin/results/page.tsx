@@ -754,7 +754,7 @@ function ResultsPageInner() {
                         <button
                           type="button"
                           onClick={() => setProfileResult(r)}
-                          className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200/80 px-2 py-0.5 rounded-full cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-[#324158] bg-[#eaf0f8] hover:bg-[#dce6f5] border border-[#324158]/20 px-2 py-0.5 rounded-full cursor-pointer transition-colors"
                           title="Open Public Candidate Profile"
                         >
                           <Globe size={10} className="shrink-0" />
@@ -773,7 +773,7 @@ function ResultsPageInner() {
                     <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                       <p className="text-xs text-gray-400">{r.examSubject}</p>
                       {(r.departmentCode || r.departmentName) && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[10px] font-bold">
                           {r.departmentCode || r.departmentName}
                         </span>
                       )}
@@ -859,7 +859,7 @@ function ResultsPageInner() {
                   </h2>
                   <div className="flex items-center gap-2 mt-0.5">
                     {profileResult.candidateType === "public" ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-blue-500/20 text-blue-200 px-2 py-0.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-white/15 text-slate-100 px-2 py-0.5 rounded-full">
                         <Globe size={10} /> Public Exam Applicant
                       </span>
                     ) : (

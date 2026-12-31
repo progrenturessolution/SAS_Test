@@ -465,7 +465,7 @@ function SuperAdminQuestionBankInner() {
           className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs hover:border-[#2D3A4A] transition-all block"
         >
           <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1">
-            Uploaded Papers
+            Upload Paper
           </p>
           <p className="text-2xl sm:text-3xl font-extrabold text-[#324158] tracking-tight">
             {stats.uploadedPapers?.length || 0}
@@ -499,7 +499,7 @@ function SuperAdminQuestionBankInner() {
           </span>
           <div className="flex items-center gap-2">
             <Link href="/admin/uploaded-papers" className="underline font-semibold">
-              All Uploaded Papers
+              Upload Paper
             </Link>
             <button
               type="button"
@@ -746,13 +746,13 @@ function SuperAdminQuestionBankInner() {
           </div>
           <h3 className="text-sm font-bold text-slate-900">No Questions Found in Bank</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Upload your 1999–2026 PYQ papers (JSON or PDF) from the Uploaded Papers section, or add an individual question here.
+            Upload your 1999–2026 PYQ papers (JSON or PDF) from the Upload Paper section, or add an individual question here.
           </p>
           <Link
             href="/admin/uploaded-papers"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2D3A4A] text-white text-xs font-semibold hover:bg-[#1E293B]"
           >
-            Go to Uploaded Papers
+            Go to Upload Paper
           </Link>
         </div>
       ) : (

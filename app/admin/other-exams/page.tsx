@@ -1865,34 +1865,6 @@ function OtherExamsContent() {
                   </div>
                 )}
               </div>
-
-              {/* Paper / Stage Selector (from Page 8 of PDF) */}
-              {activeExamName && (
-                <div className="pt-2 space-y-2">
-                  <label className="text-xs sm:text-sm font-semibold text-slate-900 block">
-                    Paper / Stage Selector <span className="text-slate-400 text-xs font-normal">(Page 8 Blueprint Rule)</span>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {availableStages.map((stage) => {
-                      const isStageActive = selectedStage === stage
-                      return (
-                        <button
-                          key={stage}
-                          type="button"
-                          onClick={() => setSelectedStage(stage)}
-                          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                            isStageActive
-                              ? "bg-[#1E293B] text-white shadow-xs font-semibold"
-                              : "bg-white border border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                          }`}
-                        >
-                          {stage}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Bottom Action Bar */}
@@ -2217,9 +2189,6 @@ function OtherExamsContent() {
                     className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
                   />
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Penalty marks for incorrect choices.
-                </p>
                 {negativeMarkingEnabled && (
                   <div className="flex items-center gap-2 pt-1 flex-wrap">
                     <span className="text-xs text-slate-600 font-medium">Penalty:</span>
@@ -2287,9 +2256,6 @@ function OtherExamsContent() {
               {/* Blueprint Summary */}
               <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
                 <span className="text-xs font-bold text-slate-800 block">Paper Blueprint Summary</span>
-                <p className="text-[11px] text-slate-500">
-                  Total questions and marks for this paper.
-                </p>
                 <div className="flex items-center gap-4 pt-1">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Questions</span>
@@ -2953,12 +2919,9 @@ function OtherExamsContent() {
 
                     {/* Instructions Section */}
                     <div className="pt-2">
-                      <h3 className="text-sm font-semibold text-slate-800">
+                      <h3 className="text-sm font-semibold text-slate-800 mb-2.5">
                         Instructions
                       </h3>
-                      <p className="text-xs text-slate-500 mb-2.5">
-                        Add important guidelines for learners.
-                      </p>
 
                       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-2">
                         {instructionsList.map((inst, idx) => (

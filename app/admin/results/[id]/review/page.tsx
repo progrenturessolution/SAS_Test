@@ -299,7 +299,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                   </span>
                   <Link
                     href={`/admin/results/${attempt._id}`}
-                    className="font-bold text-xs text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1"
+                    className="font-bold text-xs text-[#324158] hover:text-[#26354B] hover:underline flex items-center gap-1"
                   >
                     <span>{attempt.proctoring?.warnings || 0} Warnings</span>
                     <span className="text-xs">→</span>
@@ -364,7 +364,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                           <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#131B2A] text-white">
                             Q{idx + 1}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-100">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-[#eaf0f8] text-[#324158] border border-[#324158]/20">
                             {q.questionFormat === "coding_mcq" || Boolean(q.codeSnippet) ? "coding mcq" : q.type}
                           </span>
                           <span className="text-xs text-slate-400 font-medium">
@@ -404,8 +404,8 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                     <MathRenderer content={parsedAR.assertion} />
                                   </div>
                                 </div>
-                                <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/50">
-                                  <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-indigo-600 text-white mb-1">
+                                <div className="p-3 rounded-xl border border-[#324158]/20 bg-[#eaf0f8]/60">
+                                  <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-[#324158] text-white mb-1">
                                     Reason (R)
                                   </span>
                                   <div className="text-xs sm:text-sm text-slate-900 leading-relaxed overflow-x-auto break-words">
@@ -484,7 +484,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                             isCorrect
                                               ? "border-emerald-500 bg-emerald-50/70 text-emerald-950"
                                               : isSelected
-                                              ? "border-blue-500 bg-blue-50/70 text-blue-950"
+                                              ? "border-[#324158] bg-[#eaf0f8]/70 text-[#324158]"
                                               : "border-slate-200 bg-white text-slate-700"
                                           }`}
                                         >
@@ -493,7 +493,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                               isCorrect
                                                 ? "bg-emerald-600 text-white"
                                                 : isSelected
-                                                ? "bg-blue-600 text-white"
+                                                ? "bg-[#324158] text-white"
                                                 : "bg-slate-100 text-slate-700"
                                             }`}
                                           >
@@ -505,7 +505,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                           {(isCorrect || isSelected) && (
                                             <span
                                               className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
-                                                isCorrect ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
+                                                isCorrect ? "bg-emerald-100 text-emerald-800" : "bg-[#eaf0f8] text-[#324158]"
                                               }`}
                                             >
                                               {isCorrect && isSelected ? "Selected • Correct" : isCorrect ? "Correct" : "Selected"}
@@ -565,7 +565,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                             isCorrect
                                               ? "border-emerald-500 bg-emerald-50/70 text-emerald-900"
                                               : isSelected
-                                              ? "border-blue-500 bg-blue-50/70 text-blue-900"
+                                              ? "border-[#324158] bg-[#eaf0f8]/70 text-[#324158]"
                                               : "border-slate-200 bg-white text-slate-600"
                                           }`}
                                         >
@@ -573,7 +573,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                           {(isCorrect || isSelected) && (
                                             <span
                                               className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                                                isCorrect ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
+                                                isCorrect ? "bg-emerald-100 text-emerald-800" : "bg-[#eaf0f8] text-[#324158]"
                                               }`}
                                             >
                                               {isCorrect && isSelected ? "Selected • Correct" : isCorrect ? "Correct" : "Selected"}
@@ -663,7 +663,7 @@ export default function GradeAttemptPage({ params }: { params: Promise<{ id: str
                                         (ans.aiEvaluation.score ?? 0) >= q.marks * 0.85
                                           ? "bg-emerald-500 text-white"
                                           : (ans.aiEvaluation.score ?? 0) > 0
-                                          ? "bg-blue-500 text-white"
+                                          ? "bg-[#324158] text-white"
                                           : "bg-rose-500 text-white"
                                       }`}
                                     >

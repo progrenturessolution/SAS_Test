@@ -48,11 +48,11 @@ const getEventBadge = (type: string) => {
       }
     case "fullscreen-exit":
       return {
-        icon: <Maximize size={14} className="text-blue-600" />,
+        icon: <Maximize size={14} className="text-[#324158]" />,
         label: "Fullscreen Exit",
-        bgColor: "bg-blue-50",
-        borderColor: "border-blue-200/80",
-        textColor: "text-blue-900",
+        bgColor: "bg-[#eaf0f8]",
+        borderColor: "border-[#324158]/20",
+        textColor: "text-[#324158]",
       }
     case "face-not-detected":
     case "no-face":

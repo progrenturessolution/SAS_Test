@@ -824,7 +824,7 @@ function UploadedPapersPageInner() {
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#324158] hover:text-slate-900 cursor-pointer"
                 >
                   <ArrowLeft size={14} />
-                  <span>Back to Uploaded Papers</span>
+                  <span>Back to Upload Paper</span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1140,7 +1140,7 @@ function UploadedPapersPageInner() {
           <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 -mt-4 sm:-mt-6 lg:-mt-8 px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 lg:pt-8 pb-3.5 bg-[#F5F6FA]/95 backdrop-blur-xs border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900">
-                Uploaded Papers
+                Upload Paper
               </h1>
             </div>
 

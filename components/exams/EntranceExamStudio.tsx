@@ -218,86 +218,72 @@ const GeneratedQuestionReviewCard = memo(function GeneratedQuestionReviewCard({
           : "border-slate-200 opacity-60 bg-slate-50/40"
       }`}
     >
-      {/* Question Card Header: Two clean, structured tiers */}
-      <div className="space-y-2 mb-3.5 pb-2.5 border-b border-slate-100">
-        {/* Tier 1: Checkbox + Number + Chapter (Left) & Marks + Edit/Delete (Right) */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <input
-              type="checkbox"
-              checked={isSelected}
-              onChange={() => onToggleSelect(q.id)}
-              className="w-4 h-4 rounded text-[#324158] focus:ring-[#1E293B] cursor-pointer accent-[#1E293B] shrink-0"
-            />
-            <span className="w-6 h-6 rounded-lg bg-[#1E293B] text-white text-xs font-medium flex items-center justify-center shadow-2xs shrink-0">
-              {idx + 1}
+      {/* Question Card Header: Single clean row */}
+      <div className="flex items-start sm:items-center justify-between gap-2 mb-3.5 pb-2.5 border-b border-slate-100">
+        {/* Checkbox + Number + Subject + Class + Chapter + Format + PYQ Ref + Difficulty */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap xl:flex-nowrap min-w-0 flex-1">
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => onToggleSelect(q.id)}
+            className="w-4 h-4 rounded text-[#324158] focus:ring-[#1E293B] cursor-pointer accent-[#1E293B] shrink-0"
+          />
+          <span className="w-6 h-6 rounded-lg bg-[#1E293B] text-white text-xs font-medium flex items-center justify-center shadow-2xs shrink-0">
+            {idx + 1}
+          </span>
+          {q.subject && (
+            <span className="text-[10px] font-bold text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap">
+              {q.subject}
             </span>
-            {q.subject && (
-              <span className="text-[10px] font-bold text-[#324158] bg-[#eaf0f8] border border-[#324158]/20 px-2 py-0.5 rounded-md shrink-0">
-                {q.subject}
-              </span>
-            )}
-            {q.grade && (
-              <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md shrink-0">
-                Class {q.grade}th
-              </span>
-            )}
-            <span className="text-xs font-medium text-slate-800 truncate" title={q.chapter}>
-              {q.chapter}
+          )}
+          {q.grade && (
+            <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md shrink-0 whitespace-nowrap">
+              Class {q.grade}th
             </span>
-          </div>
+          )}
+          <span className="text-xs font-medium text-slate-800 truncate min-w-0" title={q.chapter}>
+            {q.chapter}
+          </span>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-              +{q.marks}m{q.negativeMark > 0 ? ` / -${q.negativeMark}m` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={() => onEdit(q)}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-              title="Edit Question"
-            >
-              <Edit3 size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(q.id)}
-              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-              title="Delete Question"
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        </div>
-
-        {/* Tier 2: Format Tag, PYQ Reference, Difficulty Tag in a neat clean row */}
-        <div className="flex items-center gap-1.5 flex-wrap pl-6 sm:pl-8 text-[11px]">
-          <span className={`px-2 py-0.5 rounded-md border font-normal ${
-            qFormat === "assertion"
-                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                : qFormat === "fib"
-                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                : qFormat === "diagram"
-                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                : isTF
-                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                : isDescriptive
-                ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-                : "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
-          }`}>
+          <span className="px-2 py-0.5 rounded-md border text-[11px] font-normal shrink-0 whitespace-nowrap bg-[#eaf0f8] text-[#324158] border-[#324158]/20">
             {formatLabel}
           </span>
 
           {q.pyqReference && (
-            <span className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 flex items-center gap-1 font-normal">
+            <span
+              className="px-2 py-0.5 rounded-md bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 inline-flex items-center gap-1 text-[11px] font-normal shrink-0 max-w-full sm:max-w-[300px] whitespace-nowrap"
+              title={q.pyqReference}
+            >
               <Target className="w-3 h-3 text-[#324158] shrink-0" />
-              <span>{q.pyqReference}</span>
+              <span className="truncate">{q.pyqReference}</span>
             </span>
           )}
 
-          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium uppercase text-[10px] tracking-wider">
+          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium uppercase text-[10px] tracking-wider shrink-0 whitespace-nowrap">
             {q.difficulty}
           </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] sm:text-xs font-medium text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+            +{q.marks}m{q.negativeMark > 0 ? ` / -${q.negativeMark}m` : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => onEdit(q)}
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+            title="Edit Question"
+          >
+            <Edit3 size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(q.id)}
+            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+            title="Delete Question"
+          >
+            <Trash2 size={15} />
+          </button>
         </div>
       </div>
 
@@ -593,6 +579,7 @@ export function EntranceExamStudio({
   const [combinedShiftSubjectDrafts, setCombinedShiftSubjectDrafts] = useState<Record<string, string>>({})
   const [shiftMarksPerSubDrafts, setShiftMarksPerSubDrafts] = useState<Record<string, string>>({})
   const [loadedShiftIds, setLoadedShiftIds] = useState<string[]>([])
+  const [hasReviewedShiftSubjectCounts, setHasReviewedShiftSubjectCounts] = useState(false)
   const [subjectMarksDraft, setSubjectMarksDraft] = useState<Record<string, string>>({})
   const [bankAvailability, setBankAvailability] = useState<{
     totalAvailable: number
@@ -1671,12 +1658,13 @@ export function EntranceExamStudio({
   }, [selectedSubjects])
 
   const availableExamTargets = useMemo(() => {
+    const entranceOnly = EXAM_TARGETS.filter((exam) => exam.id !== "CBSE_BOARD")
     if (!allowedCompetitiveSubjects || allowedCompetitiveSubjects.length === 0) {
-      return EXAM_TARGETS
+      return entranceOnly
     }
     const allowedSet = new Set(allowedCompetitiveSubjects)
-    const filtered = EXAM_TARGETS.filter((exam) => exam.subjects.some((s) => allowedSet.has(s)))
-    return filtered.length > 0 ? filtered : EXAM_TARGETS
+    const filtered = entranceOnly.filter((exam) => exam.subjects.some((s) => allowedSet.has(s)))
+    return filtered.length > 0 ? filtered : entranceOnly
   }, [allowedCompetitiveSubjects])
 
   // Current Exam Metadata
@@ -1762,6 +1750,7 @@ export function EntranceExamStudio({
     setCombinedShiftSubjectDrafts({})
     setShiftMarksPerSubDrafts({})
     setLoadedShiftIds([])
+    setHasReviewedShiftSubjectCounts(false)
     setSubjectMarksDraft({})
     setBankAvailability((prev) => ({
       ...prev,
@@ -2720,6 +2709,7 @@ export function EntranceExamStudio({
             setSelectedBankShiftIds([])
             setCombinedShiftSubjectCounts({})
             setCombinedShiftSubjectDrafts({})
+            setHasReviewedShiftSubjectCounts(false)
           }
         } else if (!cancelled) {
           setBankAvailability((prev) => ({ ...prev, loading: false }))
@@ -2874,6 +2864,7 @@ export function EntranceExamStudio({
   )
 
   const toggleSelectShiftPaper = (shift: (typeof bankAvailability.shiftOptions)[number]) => {
+    setHasReviewedShiftSubjectCounts(false)
     setSelectedBankShiftIds((prev) => {
       if (prev.includes(shift.id)) {
         const nextIds = prev.filter((id) => id !== shift.id)
@@ -2889,6 +2880,7 @@ export function EntranceExamStudio({
 
   const handleToggleSelectAllYearShifts = () => {
     if (filteredShiftChoices.length === 0) return
+    setHasReviewedShiftSubjectCounts(false)
     const yearIds = filteredShiftChoices.map((s) => s.id)
     const allSelected = yearIds.every((id) => selectedBankShiftIds.includes(id))
     if (allSelected) {
@@ -2910,6 +2902,7 @@ export function EntranceExamStudio({
   }
 
   const handleClearSelectedShifts = () => {
+    setHasReviewedShiftSubjectCounts(false)
     setSelectedBankShiftIds([])
     setCombinedShiftSubjectCounts({})
     setCombinedShiftSubjectDrafts({})
@@ -3074,9 +3067,8 @@ export function EntranceExamStudio({
             : `Loaded ${loadedWithMarks.length} balanced questions (${totalM} Marks) from "${targetShifts[0].label}"!`
           : `Loaded ${loadedWithMarks.length} balanced questions (${totalM} Marks) from ${targetShifts.length} selected papers!`
       )
-      setTimeout(() => {
-        document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }, 80)
+      setCurrentStep(3)
+      window.scrollTo({ top: 0, behavior: "smooth" })
     } catch (err: any) {
       if (previousQuestionsBackup.length > 0) {
         setGeneratedQuestions(previousQuestionsBackup)
@@ -3214,9 +3206,8 @@ export function EntranceExamStudio({
           .join(", ")
         toast.info(`Partial chapter pool (${missingMsg}). You can select additional chapters or continue with ${loaded.length} questions.`)
       }
-      setTimeout(() => {
-        document.getElementById("inline-loaded-paper")?.scrollIntoView({ behavior: "smooth", block: "start" })
-      }, 80)
+      setCurrentStep(3)
+      window.scrollTo({ top: 0, behavior: "smooth" })
     } catch (err: any) {
       if (previousQuestionsBackup.length > 0) {
         setGeneratedQuestions(previousQuestionsBackup)
@@ -4446,72 +4437,6 @@ export function EntranceExamStudio({
           </button>
         </div>
 
-        {/* Subject-Wise Marks per Question Configuration */}
-        {loadedSubjectsPresent.length > 0 && (
-          <div className="px-4 py-3 bg-white border-b border-slate-200 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-bold text-slate-800">
-                  Marks per Question by Subject
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-slate-200 text-[11px] font-bold text-[#26354B] tabular-nums">
-                Total: {totalLoadedMarks} Marks
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {loadedSubjectsPresent.map((sub) => {
-                const subQs = generatedQuestions.filter(
-                  (q) => (String(q.subject || "").trim() || "Other") === sub
-                )
-                const subCount = subQs.length
-                const currentSubMpq =
-                  Number(subQs[0]?.marks) ||
-                  subjectDist[sub]?.marksPerQuestion ||
-                  currentExamMeta.defaultMarksPerQuestion ||
-                  4
-                const inputVal =
-                  subjectMarksDraft[sub] !== undefined
-                    ? subjectMarksDraft[sub]
-                    : String(currentSubMpq)
-                const subTotalMarks =
-                  Math.round(subQs.reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100
-
-                return (
-                  <div
-                    key={sub}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-800 truncate">{sub}</p>
-                      <p className="text-[10px] text-slate-500 tabular-nums">
-                        {subCount} Q ·{" "}
-                        <span className="font-semibold text-[#26354B]">{subTotalMarks} Marks</span>
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        step="any"
-                        aria-label={`${sub} marks per question`}
-                        value={inputVal}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => handleLoadedPaperSubjectMarksChange(sub, e.target.value)}
-                        onBlur={() => handleLoadedPaperSubjectMarksBlur(sub)}
-                        className="w-12 h-7 px-1 text-center rounded-lg border border-slate-300 bg-white text-xs font-bold text-[#26354B] tabular-nums focus:outline-none focus:ring-2 focus:ring-[#26354B]/15"
-                      />
-                      <span className="text-[10px] font-semibold text-slate-500">/ Q</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
         <div className="p-4 space-y-3 max-h-[480px] overflow-y-auto">
           {generatedQuestions.map((q, qIdx) => (
             <div
@@ -4685,10 +4610,7 @@ export function EntranceExamStudio({
           {currentStep === 1 && (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 pb-8 shadow-xs relative z-20">
               <div className="mb-6">
-                <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  STEP 1 · EXAM DETAILS
-                </p>
-                <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
+                <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                   Choose Exam, Class and Subjects
                 </h2>
               </div>
@@ -4996,7 +4918,7 @@ export function EntranceExamStudio({
                           </div>
 
                           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                            {EXAM_TARGETS.map((ex) => {
+                            {availableExamTargets.map((ex) => {
                               const active = selectedExam === ex.id
                               const cnt = bankAvailability.examShiftCounts[ex.id] || 0
                               return (
@@ -5159,20 +5081,28 @@ export function EntranceExamStudio({
                                   onClick={() => toggleSelectShiftPaper(sh)}
                                   className={`group text-left rounded-xl border p-3.5 transition-all cursor-pointer disabled:opacity-60 flex flex-col justify-between gap-2 ${
                                     isSelected
-                                      ? "bg-[#26354B] text-white border-[#26354B] shadow-sm"
+                                      ? "bg-[#26354B] text-white border-[#26354B] ring-2 ring-[#26354B]/20 shadow-sm"
                                       : "bg-white border-slate-200 hover:border-[#26354B] hover:shadow-2xs"
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-start gap-2 min-w-0">
+                                    <div className="flex items-start gap-2.5 min-w-0">
                                       <span
-                                        className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                        className={`mt-0.5 w-5 h-5 rounded-md border-[1.5px] flex items-center justify-center shrink-0 transition-colors ${
                                           isSelected
-                                            ? "bg-white border-white text-[#26354B]"
+                                            ? "bg-white border-white shadow-2xs"
                                             : "bg-white border-slate-300 group-hover:border-[#26354B]"
                                         }`}
+                                        style={isSelected ? { color: "#26354B" } : undefined}
                                       >
-                                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                        {isSelected && (
+                                          <Check
+                                            className="w-3.5 h-3.5"
+                                            strokeWidth={3}
+                                            color="#26354B"
+                                            style={{ color: "#26354B", stroke: "#26354B" }}
+                                          />
+                                        )}
                                       </span>
                                       <span className="text-xs font-bold leading-snug line-clamp-2">
                                         {sh.label}
@@ -5188,7 +5118,7 @@ export function EntranceExamStudio({
                                       {maxCount} Q
                                     </span>
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 text-[11px] pl-6">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] pl-7">
                                     <span
                                       className={`truncate ${
                                         isSelected ? "text-slate-200" : "text-slate-500"
@@ -5199,16 +5129,18 @@ export function EntranceExamStudio({
                                     <span
                                       className={`shrink-0 font-semibold ${
                                         isSelected
-                                          ? "text-white inline-flex items-center gap-1"
+                                          ? "text-white bg-white/15 px-2 py-0.5 rounded-full inline-flex items-center gap-1 text-[10px]"
                                           : "text-[#26354B] opacity-0 group-hover:opacity-100 transition-opacity"
                                       }`}
                                     >
                                       {isLoadedHere ? (
                                         <>
-                                          <Check className="w-3 h-3" /> Loaded
+                                          <Check className="w-3 h-3 stroke-[3]" /> Loaded
                                         </>
                                       ) : isSelected ? (
-                                        "Selected"
+                                        <>
+                                          <Check className="w-3 h-3 stroke-[3]" /> Selected
+                                        </>
                                       ) : (
                                         "Select"
                                       )}
@@ -5261,7 +5193,10 @@ export function EntranceExamStudio({
 
                       {/* Step 4: Single Unified Subject Table Across All Selected Papers */}
                       {selectedShiftObjects.length > 0 && (
-                        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                        <div
+                          id="shift-subject-counts-panel"
+                          className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs scroll-mt-6 scroll-mb-28"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-2.5">
                             <div className="flex items-center gap-2">
                               <span className="w-6 h-6 rounded-full bg-[#26354B] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
@@ -5352,6 +5287,7 @@ export function EntranceExamStudio({
                                         onFocus={(e) => e.target.select()}
                                         aria-label={`${subject} questions count`}
                                         onChange={(e) => {
+                                          setHasReviewedShiftSubjectCounts(true)
                                           const raw = e.target.value
                                           setCombinedShiftSubjectDrafts((prev) => ({
                                             ...prev,
@@ -5402,6 +5338,7 @@ export function EntranceExamStudio({
                                         onFocus={(e) => e.target.select()}
                                         aria-label={`${subject} marks per question`}
                                         onChange={(e) => {
+                                          setHasReviewedShiftSubjectCounts(true)
                                           const raw = e.target.value
                                           setShiftMarksPerSubDrafts((prev) => ({
                                             ...prev,
@@ -5510,11 +5447,6 @@ export function EntranceExamStudio({
                             Question Bank (Zero AI)...
                           </span>
                         </div>
-                      )}
-
-                      {/* 4. Loaded Question Paper Appears Directly In Front of User */}
-                      {renderInlineLoadedPaperPreview(
-                        "Real PYQ paper loaded directly from Question Bank (Zero AI). Review questions below, then click Use This Paper & Continue."
                       )}
                     </div>
                   ) : (
@@ -5993,8 +5925,6 @@ export function EntranceExamStudio({
                           </div>
                         )}
                       </div>
-
-                      {renderInlineLoadedPaperPreview("")}
                     </div>
                   )}
                 </div>
@@ -7032,23 +6962,33 @@ export function EntranceExamStudio({
                 <>
                   {/* Action Bar Header Card */}
                   <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-3.5 sm:p-6 shadow-xs space-y-3.5 sm:space-y-4">
-                    {/* Top Row: Created summary & stats */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2.5 py-1 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] sm:text-xs font-medium uppercase tracking-wider flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#324158]" />
+                    {/* Top Row: Created summary, stats & Exam Title in one line */}
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap min-w-0 flex-1">
+                        <span className="px-2.5 py-1 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20 text-[11px] font-medium uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#324158] shrink-0" />
                           <span>{generatedQuestions.length} Questions Created</span>
                         </span>
-                        <span className="text-xs text-slate-500 font-normal">
+                        <span className="text-[11px] sm:text-xs text-slate-500 font-normal whitespace-nowrap shrink-0">
                           {selectedQuestionIds.size} of {generatedQuestions.length} selected
                         </span>
-                        <span className="text-xs font-normal px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                        <span className="text-[11px] sm:text-xs font-normal px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">
                           Total Marks: {generatedQuestions.filter((q) => selectedQuestionIds.has(q.id)).reduce((acc, q) => acc + (q.marks || 4), 0)}
                         </span>
+                        <div className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-md xl:ml-1">
+                          <label className="text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">Exam Title:</label>
+                          <input
+                            type="text"
+                            value={examTitle}
+                            onChange={(e) => setExamTitle(e.target.value)}
+                            placeholder="Enter exam paper title..."
+                            className="px-3 py-1.5 text-xs font-normal rounded-xl border border-slate-200 bg-slate-50 text-slate-900 w-full min-w-0 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 focus:bg-white"
+                          />
+                        </div>
                       </div>
 
                       {/* Top Right Actions */}
-                      <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <div className="flex items-center gap-2 self-end lg:self-auto shrink-0">
                         {isStudent ? (
                           <button
                             type="button"
@@ -7057,7 +6997,7 @@ export function EntranceExamStudio({
                               setPrintModalOpen(true)
                             }}
                             disabled={isGenerating}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                             title="Print Aspirant Copy (Without Solutions)"
                           >
                             <Printer className="w-4 h-4 text-[#324158]" />
@@ -7069,7 +7009,7 @@ export function EntranceExamStudio({
                             type="button"
                             onClick={() => !isGenerating && setPrintDropdownOpen((prev) => !prev)}
                             disabled={isGenerating}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-medium shadow-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                             title="Print Question Paper"
                           >
                             <Printer className="w-4 h-4 text-slate-700" />
@@ -7121,18 +7061,6 @@ export function EntranceExamStudio({
                         </div>
                         )}
                       </div>
-                    </div>
-
-                    {/* Middle Row: Exam Title Input */}
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
-                      <label className="text-xs font-medium text-slate-600 shrink-0">Exam Title:</label>
-                      <input
-                        type="text"
-                        value={examTitle}
-                        onChange={(e) => setExamTitle(e.target.value)}
-                        placeholder="Enter exam paper title..."
-                        className="px-3.5 py-2 text-xs sm:text-sm font-normal rounded-xl border border-slate-200 bg-slate-50 text-slate-900 w-full sm:max-w-md focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 focus:bg-white"
-                      />
                     </div>
 
                     {/* Bottom Row: Action Buttons */}
@@ -7462,12 +7390,9 @@ export function EntranceExamStudio({
 
                     {/* Instructions Section */}
                     <div className="pt-1">
-                      <h3 className="text-sm font-semibold text-slate-800">
+                      <h3 className="text-sm font-semibold text-slate-800 mb-2">
                         Instructions
                       </h3>
-                      <p className="text-xs text-slate-500 mb-2">
-                        Add important guidelines for learners.
-                      </p>
 
                       <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 space-y-2">
                         {instructions.map((inst, idx) => (
@@ -7516,10 +7441,7 @@ export function EntranceExamStudio({
               <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs flex flex-col justify-between">
                 <div>
                   <div className="mb-5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      PAPER OVERVIEW
-                    </p>
-                    <h2 className="mt-1 text-base sm:text-lg font-medium tracking-tight text-slate-900">
+                    <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       Exam Overview
                     </h2>
                   </div>
@@ -7986,11 +7908,11 @@ export function EntranceExamStudio({
                     <h2 className="text-base sm:text-lg font-medium tracking-tight text-slate-900">
                       {isStudent ? "Self-Practice Availability" : "Exam Schedule"}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {isStudent
-                        ? "Practice exams are available to attempt immediately after saving."
-                        : "Set the exam start and end date with time."}
-                    </p>
+                    {isStudent && (
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Practice exams are available to attempt immediately after saving.
+                      </p>
+                    )}
                   </div>
 
                   {isStudent ? (
@@ -8429,101 +8351,116 @@ export function EntranceExamStudio({
 
           {/* ─── STEP 6: PUBLISH & CONFIRMATION ─── */}
           {currentStep === 6 && (
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-8 shadow-xs lg:min-h-[540px] flex flex-col justify-between">
-              <div>
-                <div className="mb-6">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    STEP 6 · FINAL PUBLISH
-                  </p>
-                  <h2 className="mt-1 text-lg sm:text-xl font-bold tracking-tight text-slate-900">
-                    Ready to Publish Exam Paper
-                  </h2>
-                </div>
-
-                {/* Summary Card Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
-                      PAPER DETAILS
-                    </span>
-                    <p className="text-sm font-bold text-slate-900 truncate">
-                      {examTitle || getDefaultExamTitle()}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 font-normal">
-                      {examOverviewName} • {classOverviewText}
-                    </p>
-                  </div>
-
-                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
-                      QUESTIONS &amp; MARKS
-                    </span>
-                    <p className="text-sm font-bold text-slate-900">
-                      {selectedQuestionIds.size > 0 ? selectedQuestionIds.size : totalQuestions} Questions
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 font-normal">
-                      {examTotalMarks} Marks • {duration} min (
-                      {timingMode === "section_wise"
-                        ? "Section-Wise"
-                        : timingMode === "grouped"
-                          ? "Grouped Timers"
-                          : "Combined"}
-                      )
-                    </p>
-                    {timingMode === "section_wise" && activeSectionSubjects.length > 0 && (
-                      <p className="text-[11px] text-[#324158] mt-1 font-medium">
-                        {activeSectionSubjects
-                          .map((sub) => `${sub}: ${Math.max(1, Math.round(Number(sectionDurations[sub]) || 15))}m`)
-                          .join(" • ")}
-                      </p>
-                    )}
-                    {timingMode === "grouped" && reconciledTimingGroups.length > 0 && (
-                      <p className="text-[11px] text-[#324158] mt-1 font-medium">
-                        {reconciledTimingGroups
-                          .map((grp) => `${grp.subjects.join(" + ")}: ${grp.duration}m`)
-                          .join(" • ")}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/40">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
-                      {isStudent ? "AVAILABILITY" : "SCHEDULED WINDOW"}
-                    </span>
-                    <p className="text-sm font-bold text-slate-900">
-                      {isStudent ? "Immediate Access" : formatDateDisplay(startDate)}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 font-normal">
-                      {isStudent
-                        ? "Self-Practice Test · Instant Results"
-                        : `${startHour}:${startMinute} ${startPeriod} – ${endHour}:${endMinute} ${endPeriod}`}
-                    </p>
-                  </div>
-                </div>
-
-                {errorMsg && (
-                  <div className="mt-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-6 sm:p-10 shadow-xs relative z-20 space-y-6 animate-in fade-in duration-200">
+              <div className="mb-5">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+                  Ready to Publish Exam Paper
+                </h2>
               </div>
 
-              <div className="mt-6 rounded-2xl bg-[#eaf0f8] border border-[#324158]/20 p-4 flex items-center gap-2.5 text-xs text-[#324158]">
-                <CheckCircle2 className="w-4 h-4 text-[#324158] shrink-0" />
-                <span className="leading-relaxed">
-                  <strong className="font-medium text-[#324158]">Ready to Launch:</strong> Click{" "}
-                  <strong className="font-semibold">
-                    {isStudent ? "Create Practice Exam" : editingExamId ? "Update Exam Paper" : "Publish Exam"}
-                  </strong>{" "}
-                  below {isStudent ? "to save your practice test and launch immediately." : "to make this exam live for your scheduled window."}
-                </span>
+              {/* Summary Card Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+                    PAPER DETAILS
+                  </span>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    {examTitle || getDefaultExamTitle()}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
+                    {examOverviewName} • {classOverviewText}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+                    QUESTIONS &amp; MARKS
+                  </span>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    {selectedQuestionIds.size > 0 ? selectedQuestionIds.size : totalQuestions} Questions
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
+                    {examTotalMarks} Marks • {duration} min (
+                    {timingMode === "section_wise"
+                      ? "Section-Wise"
+                      : timingMode === "grouped"
+                        ? "Grouped Timers"
+                        : "Combined"}
+                    )
+                  </p>
+                  {timingMode === "section_wise" && activeSectionSubjects.length > 0 && (
+                    <p className="text-[11px] text-[#324158] mt-1 font-medium">
+                      {activeSectionSubjects
+                        .map((sub) => `${sub}: ${Math.max(1, Math.round(Number(sectionDurations[sub]) || 15))}m`)
+                        .join(" • ")}
+                    </p>
+                  )}
+                  {timingMode === "grouped" && reconciledTimingGroups.length > 0 && (
+                    <p className="text-[11px] text-[#324158] mt-1 font-medium">
+                      {reconciledTimingGroups
+                        .map((grp) => `${grp.subjects.join(" + ")}: ${grp.duration}m`)
+                        .join(" • ")}
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/90 bg-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block mb-1.5">
+                    {isStudent ? "AVAILABILITY" : "SCHEDULED WINDOW"}
+                  </span>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    {isStudent ? "Immediate Access" : formatDateDisplay(startDate)}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-normal">
+                    {isStudent
+                      ? "Self-Practice Test · Instant Results"
+                      : `${startHour}:${startMinute} ${startPeriod} – ${endHour}:${endMinute} ${endPeriod}`}
+                  </p>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {/* Right-aligned Actions at Bottom Right */}
+              <div className="mt-7 flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentStep(5)
+                    window.scrollTo({ top: 0, behavior: "smooth" })
+                  }}
+                  disabled={creatingExam}
+                  className="px-5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs shadow-2xs transition-all cursor-pointer disabled:opacity-40"
+                >
+                  Back
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSaveAsExam}
+                  disabled={creatingExam || selectedQuestionIds.size === 0}
+                  className="px-5 py-2 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-semibold text-xs shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md active:scale-[0.99]"
+                >
+                  {creatingExam ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
+                      <span>{isStudent ? "Creating..." : editingExamId ? "Updating..." : "Publishing..."}</span>
+                    </>
+                  ) : (
+                    <span>{isStudent ? "Create Practice Exam" : editingExamId ? "Update Exam Paper" : "Publish Exam"}</span>
+                  )}
+                </button>
               </div>
             </div>
           )}
 
-          {/* ─── Bottom Navigation Actions (Steps 1 to 6) ─── */}
-          {currentStep <= 6 && (
+          {/* ─── Bottom Navigation Actions (Steps 1 to 5) ─── */}
+          {currentStep <= 5 && (
             <div className="fixed bottom-0 left-0 lg:left-[272px] right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] py-3 px-4 sm:px-8 transition-all">
               <div className="mx-auto max-w-[1400px] flex items-center justify-between gap-2 sm:gap-3 w-full">
             <button
@@ -8604,7 +8541,15 @@ export function EntranceExamStudio({
                           setCurrentStep(3)
                           window.scrollTo({ top: 0, behavior: "smooth" })
                         } else if (generationMode === "bank" && bankSubMode === "shift_paper") {
-                          void handleLoadShiftPaper()
+                          if (!hasReviewedShiftSubjectCounts && selectedShiftObjects.length > 0) {
+                            const panel = document.getElementById("shift-subject-counts-panel")
+                            if (panel) {
+                              panel.scrollIntoView({ behavior: "smooth", block: "center" })
+                            }
+                            setHasReviewedShiftSubjectCounts(true)
+                          } else {
+                            void handleLoadShiftPaper()
+                          }
                         } else if (generationMode === "bank") {
                           void handleLoadChapterWiseQuestions()
                         } else if (generationMode === "auto") {
@@ -8617,7 +8562,8 @@ export function EntranceExamStudio({
                         isGenerating ||
                         (generatedQuestions.length === 0 &&
                           (generationMode === "bank" && bankSubMode === "shift_paper"
-                            ? selectedShiftObjects.length === 0
+                            ? selectedShiftObjects.length === 0 ||
+                              (hasReviewedShiftSubjectCounts && totalPlannedShiftQuestions <= 0)
                             : !isStep2Valid))
                       }
                       title={
@@ -8626,6 +8572,11 @@ export function EntranceExamStudio({
                         bankSubMode === "shift_paper" &&
                         selectedShiftObjects.length === 0
                           ? "Select one or more papers above"
+                          : generatedQuestions.length === 0 &&
+                              generationMode === "bank" &&
+                              bankSubMode === "shift_paper" &&
+                              !hasReviewedShiftSubjectCounts
+                            ? "Scroll down to review per-subject question counts before loading"
                           : generatedQuestions.length === 0 && !isStep2Valid
                             ? validationErrors[0] || "Please resolve configuration alignment issues before proceeding"
                             : "Proceed to next step"
@@ -8656,11 +8607,13 @@ export function EntranceExamStudio({
                               : generationMode === "auto"
                               ? `Auto Generate Test (${totalQuestions} Q)`
                               : generationMode === "bank" && bankSubMode === "shift_paper"
-                              ? selectedShiftObjects.length > 1
-                                ? `Load ${selectedShiftObjects.length} Papers (${totalPlannedShiftQuestions} Q)`
-                                : selectedShiftObjects.length === 1
-                                  ? `Load Paper (${totalPlannedShiftQuestions} Q)`
-                                  : "Load Selected Paper(s)"
+                              ? selectedShiftObjects.length === 0
+                                ? "Load Selected Paper(s)"
+                                : !hasReviewedShiftSubjectCounts
+                                  ? `Next: Set Questions (${selectedShiftObjects.length} ${selectedShiftObjects.length === 1 ? "Paper" : "Papers"})`
+                                  : selectedShiftObjects.length > 1
+                                    ? `Load ${selectedShiftObjects.length} Papers (${totalPlannedShiftQuestions} Q)`
+                                    : `Load Paper (${totalPlannedShiftQuestions} Q)`
                               : generationMode === "bank"
                               ? `Load Chapter Questions (${totalQuestions} Q)`
                               : "Next Step"}
@@ -8778,26 +8731,6 @@ export function EntranceExamStudio({
               </button>
             )}
 
-            {currentStep === 6 && (
-              <button
-                type="button"
-                onClick={handleSaveAsExam}
-                disabled={creatingExam || selectedQuestionIds.size === 0}
-                className="px-4 sm:px-7 py-2.5 sm:py-3 rounded-xl bg-[#0B192C] hover:bg-[#1E293B] text-white font-medium text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-lg active:scale-[0.99]"
-              >
-                {creatingExam ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>{isStudent ? "Creating..." : editingExamId ? "Updating..." : "Publishing..."}</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{isStudent ? "Create Practice Exam" : editingExamId ? "Update Exam Paper" : "Publish Exam"}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            )}
           </div>
             </div>
           )}
