@@ -222,7 +222,7 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
     }
 
     setSubmitting(true)
-    const effectiveRoll = form.roll.trim()
+    const effectiveRoll = isPublicAccess ? "" : form.roll.trim()
     const controller = new AbortController()
     const timeoutId = window.setTimeout(() => controller.abort(), 22000)
     try {
@@ -709,16 +709,18 @@ export default function ExamLoginPage({ params }: { params: Promise<{ id: string
               ...(isPublicAccess
                 ? [{ key: "phone", label: "Mobile Number", icon: Phone, type: "tel", placeholder: "Enter your mobile number", required: true }]
                 : []),
-              {
-                key: "roll",
-                label: isPublicAccess ? "Candidate ID / Roll Number (Optional)" : "Roll Number",
-                icon: Hash,
-                type: "text",
-                placeholder: isPublicAccess ? "Optional (auto-generated if left blank)" : "Enter your roll number",
-                required: !isPublicAccess,
-              },
               ...(!isPublicAccess
-                ? [{ key: "password", label: "Exam Password", icon: LockKeyhole, type: "password", placeholder: "Enter the password given by your organization", required: true }]
+                ? [
+                    {
+                      key: "roll",
+                      label: "Roll Number",
+                      icon: Hash,
+                      type: "text",
+                      placeholder: "Enter your roll number",
+                      required: true,
+                    },
+                    { key: "password", label: "Exam Password", icon: LockKeyhole, type: "password", placeholder: "Enter the password given by your organization", required: true },
+                  ]
                 : []),
             ].map(({ key, label, icon: Icon, type, placeholder, required }) => (
               <div key={key}>
