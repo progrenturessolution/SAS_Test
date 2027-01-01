@@ -223,7 +223,7 @@ export default function InstitutesManagementPage() {
       setLoading(true)
       const res = await fetch("/api/admin/institutes")
       if (res.status === 401 || res.status === 403) {
-        window.location.href = "/admin/login"
+        window.location.href = "/"
         return
       }
       const data = await readApiResponse<{ institutes?: Institute[]; error?: string }>(res)

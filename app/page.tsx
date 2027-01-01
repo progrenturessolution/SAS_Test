@@ -513,7 +513,7 @@ export default function HomePage() {
           {/* Desktop Actions */}
           <div className="hidden items-center gap-2.5 lg:flex">
             <button
-              onClick={() => window.open("https://wa.me/919309470958", "_blank")}
+              onClick={() => window.open("https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you.", "_blank", "noopener,noreferrer")}
               className="flex h-11 items-center gap-2 rounded-lg bg-[#304058] px-4.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#243246] cursor-pointer"
             >
               Schedule Demo
@@ -592,7 +592,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false)
-                  window.open("https://wa.me/919309470958", "_blank")
+                  window.open("https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you.", "_blank", "noopener,noreferrer")
                 }}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#304058] py-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#243246] cursor-pointer"
               >
@@ -654,7 +654,7 @@ export default function HomePage() {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-0.5">
                 <button
                   type="button"
-                  onClick={() => window.open("https://wa.me/919309470958", "_blank")}
+                  onClick={() => window.open("https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you.", "_blank", "noopener,noreferrer")}
                   className="flex h-[44px] sm:h-[46px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#2D3A4A] px-5.5 sm:px-6 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-[#1e2a38] cursor-pointer"
                 >
                   <span>Book a Free Demo</span>
@@ -3170,7 +3170,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => window.open("https://wa.me/919309470958", "_blank")}
+                onClick={() => window.open("https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you.", "_blank", "noopener,noreferrer")}
                 className="rounded-lg border border-[#dce3e9] bg-white px-4 py-3 text-[12px] font-semibold text-[#324158] transition-colors hover:bg-[#f8fafc]"
               >
                 Schedule a Personal Demo
@@ -3308,7 +3308,7 @@ export default function HomePage() {
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
-              href="https://wa.me/919309470958"
+              href="https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you."
               target="_blank"
               rel="noreferrer"
               className="rounded-lg bg-white px-5 py-3 text-[12px] font-semibold text-[#324158] transition-colors hover:bg-[#eef2f6]"
@@ -3370,7 +3370,7 @@ export default function HomePage() {
                 <a href="https://www.progrentures.com" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">About Us</a>
                 <a href="https://progrentures.com/#contact" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">Contact</a>
                 <Link href="#pricing" className="block transition-colors hover:text-white">Pricing</Link>
-                <a href="https://wa.me/919309470958" target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">Schedule a Demo</a>
+                <a href="https://wa.me/919309470958?text=Hello%20Testro%20Lab%20Team%2C%0A%0AI%20am%20interested%20in%20Testro%20Lab%20and%20would%20like%20to%20schedule%20a%20product%20demo%20for%20my%20institution.%0A%0APlease%20share%20your%20available%20demo%20slots.%0A%0AThank%20you." target="_blank" rel="noreferrer" className="block transition-colors hover:text-white">Schedule a Demo</a>
               </div>
             </div>
 

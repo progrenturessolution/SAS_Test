@@ -7,7 +7,7 @@ const SECRET = new TextEncoder().encode(
 )
 const COOKIE_NAME = "admin_token"
 const STUDENT_COOKIE_NAME = "student_token"
-const PUBLIC_ADMIN_PATHS = ["/admin/login", "/admin/register"]
+const PUBLIC_ADMIN_PATHS = ["/admin/register"]
 const PUBLIC_STUDENT_PATHS = ["/student/login"]
 
 async function handleStudentProxy(req: NextRequest, pathname: string) {
@@ -72,6 +72,10 @@ export async function proxy(req: NextRequest) {
   const requestHeaders = new Headers(req.headers)
   requestHeaders.set("x-pathname", pathname)
 
+  if (pathname === "/admin/login" || pathname.startsWith("/admin/login/")) {
+    return NextResponse.next({ request: { headers: requestHeaders } })
+  }
+
   if (PUBLIC_ADMIN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next({ request: { headers: requestHeaders } })
   }
@@ -84,12 +88,14 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith("/admin/question-bank") ||
     pathname.startsWith("/admin/uploaded-papers") ||
     pathname.startsWith("/admin/chapter-wise")
-  const defaultLoginPath = isSuperAdminPath ? "/admin/login" : "/institute/login"
+  const defaultLoginPath = isSuperAdminPath ? "/" : "/institute/login"
 
   const token = req.cookies.get(COOKIE_NAME)?.value
   if (!token) {
     const loginUrl = new URL(defaultLoginPath, req.nextUrl.origin)
-    loginUrl.searchParams.set("callbackUrl", pathname)
+    if (!isSuperAdminPath) {
+      loginUrl.searchParams.set("callbackUrl", pathname)
+    }
     return NextResponse.redirect(loginUrl)
   }
 
@@ -113,9 +119,7 @@ export async function proxy(req: NextRequest) {
     }
 
     if (isSuperAdminPath && !isSuperAdmin) {
-      const loginUrl = new URL("/admin/login", req.nextUrl.origin)
-      loginUrl.searchParams.set("callbackUrl", pathname)
-      return NextResponse.redirect(loginUrl)
+      return NextResponse.redirect(new URL("/", req.nextUrl.origin))
     }
 
     // Department coordinators cannot access College-wide /admin/departments or /admin/queries (Contact Support).

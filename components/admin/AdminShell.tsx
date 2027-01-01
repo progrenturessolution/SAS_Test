@@ -20,7 +20,7 @@ interface AdminShellProps {
   departmentCode?: string
 }
 
-const AUTH_FREE_PATHS = ["/admin/login", "/admin/register"]
+const AUTH_FREE_PATHS = ["/admin/register"]
 
 export default function AdminShell({
   children,

@@ -32,7 +32,7 @@ export default function AdminRegisterPage() {
     if (!res.ok) {
       setError(data.error || "Registration failed")
     } else {
-      router.push("/admin/login?registered=1")
+      router.push("/institute/login?registered=1")
     }
   }
 
@@ -132,7 +132,7 @@ export default function AdminRegisterPage() {
           </form>
           <p className="text-center text-sm text-gray-500 mt-4">
             Already have an account?{" "}
-            <Link href="/admin/login" className="text-[#10B981] font-medium hover:underline">Login</Link>
+            <Link href="/institute/login" className="text-[#10B981] font-medium hover:underline">Login</Link>
           </p>
         </div>
       </div>

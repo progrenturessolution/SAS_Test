@@ -16,7 +16,7 @@ export async function requireAdmin() {
 export async function requireSuperAdmin() {
   const session = await getSession()
   if (!session) {
-    redirect("/admin/login")
+    redirect("/")
   }
   if (!["super_admin", "admin"].includes(session.role) || Boolean(session.instituteId)) {
     redirect("/admin")

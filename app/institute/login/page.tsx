@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import AdminLoginClient from "@/app/admin/login/AdminLoginClient"
+import AdminLoginClient from "@/components/admin/AdminLoginClient"
 
 export const metadata: Metadata = {
   title: "Organization Login | Testro Lab",

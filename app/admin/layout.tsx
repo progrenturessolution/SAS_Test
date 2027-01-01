@@ -28,8 +28,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const headersList = await headers()
   const currentPath = headersList.get("x-pathname") || ""
   const isAuthPage =
-    currentPath === "/admin/login" ||
-    currentPath.startsWith("/admin/login/") ||
     currentPath === "/admin/register" ||
     currentPath.startsWith("/admin/register/")
 

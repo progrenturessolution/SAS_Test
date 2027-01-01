@@ -421,7 +421,7 @@ export default function AdminSidebar({
       await fetch("/api/auth/logout", { method: "POST" })
     } catch {}
     const targetUrl = isSuperAdmin
-      ? "/admin/login"
+      ? "/"
       : isDepartment
         ? "/department/login"
         : "/institute/login"
