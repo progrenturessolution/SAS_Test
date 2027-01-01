@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from "react"
+import { formatWarningAutoSubmitReason } from "@/lib/antiScreenshot"
 
 export interface ProctoringEvent {
   type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face" | "screenshot-attempt"
@@ -10,6 +11,7 @@ export interface ProctoringState {
   warnings: number
   events: ProctoringEvent[]
   autoSubmitted: boolean
+  autoSubmitReason?: string
   isFullscreen: boolean
 }
 
@@ -26,7 +28,7 @@ interface UseProctoringOptions {
   enableFaceDetection: boolean
   enableTabSwitch: boolean
   enableFullscreen: boolean
-  onAutoSubmit: () => void
+  onAutoSubmit: (reason?: string) => void
   onWarning: (type: string, count: number, meta?: { nonPunitive?: boolean }) => void
   initialWarnings?: number
   isActive?: boolean
@@ -43,25 +45,65 @@ export function useProctoring({
   initialWarnings = 0,
   isActive = true,
 }: UseProctoringOptions) {
+  const safeMaxWarnings = Math.min(50, Math.max(1, Math.round(Number(maxWarnings) || 3)))
   const [state, setState] = useState<ProctoringState>({
     warnings: initialWarnings,
     events: [],
     autoSubmitted: false,
+    autoSubmitReason: "",
     isFullscreen: true,
   })
 
   const stateRef = useRef(state)
   stateRef.current = state
+  const warningsRef = useRef(initialWarnings)
   const autoSubmittedRef = useRef(false)
-  const lastWarningTimeRef = useRef<number>(0)
-  const gracePeriodEndRef = useRef<number>(Date.now() + 15000)
+  const lastEventAtByTypeRef = useRef<Record<string, number>>({})
+  const tabHiddenOrBlurredRef = useRef(false)
+  const gracePeriodEndRef = useRef<number>(Date.now() + 2000)
+  const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const onAutoSubmitRef = useRef(onAutoSubmit)
+  onAutoSubmitRef.current = onAutoSubmit
+  const onWarningRef = useRef(onWarning)
+  onWarningRef.current = onWarning
 
-  // Reset 15s grace period whenever proctoring becomes active
+  // Keep local warning count synced if initialWarnings loads asynchronously on reload
+  useEffect(() => {
+    if (typeof initialWarnings === "number" && initialWarnings > warningsRef.current) {
+      warningsRef.current = initialWarnings
+      setState((prev) => ({ ...prev, warnings: Math.max(prev.warnings, initialWarnings) }))
+    }
+  }, [initialWarnings])
+
+  // Brief 2s settle window when proctoring activates (never blocks explicit screenshot attempts)
   useEffect(() => {
     if (isActive) {
-      gracePeriodEndRef.current = Date.now() + 15000
+      gracePeriodEndRef.current = Date.now() + 2000
+      tabHiddenOrBlurredRef.current = false
     }
   }, [isActive])
+
+  useEffect(() => {
+    return () => {
+      if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current)
+    }
+  }, [])
+
+  const triggerAutoSubmit = useCallback((reason: string, finalWarnings: number) => {
+    if (autoSubmittedRef.current) return
+    autoSubmittedRef.current = true
+    warningsRef.current = Math.max(warningsRef.current, finalWarnings)
+    setState((prev) => ({
+      ...prev,
+      warnings: Math.max(prev.warnings, finalWarnings),
+      autoSubmitted: true,
+      autoSubmitReason: reason,
+    }))
+    if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current)
+    autoSubmitTimerRef.current = setTimeout(() => {
+      onAutoSubmitRef.current(reason)
+    }, 1200)
+  }, [])
 
   // Log event to DB and update local state
   const logEvent = useCallback(
@@ -84,36 +126,62 @@ export function useProctoring({
       // Ignore transient startup / resume-from-lock violations during grace window, except explicit screenshot attempts
       if (type !== "screenshot-attempt" && now < gracePeriodEndRef.current) return
 
-      // Enforce at least an 8-second cooldown between consecutive warnings to prevent instant multi-warning jumps
-      if (now - lastWarningTimeRef.current < 8000) return
-      lastWarningTimeRef.current = now
+      // Smart per-type cooldown so rapid duplicate OS events don't double-strike,
+      // while separate tab switches or screenshots are always caught reliably.
+      const cooldownMs =
+        type === "screenshot-attempt" ? 1200 : type === "tab-switch" ? 2000 : 8000
+      const lastForType = lastEventAtByTypeRef.current[type] || 0
+      if (now - lastForType < cooldownMs) return
+      lastEventAtByTypeRef.current[type] = now
 
       const event: ProctoringEvent = { type, timestamp: new Date(), details }
+      const nextWarnings = nonPunitive ? warningsRef.current : warningsRef.current + 1
+      warningsRef.current = nextWarnings
 
-      setState((prev) => {
-        const newWarnings = nonPunitive ? prev.warnings : prev.warnings + 1
-        const newEvents = [...prev.events, event]
+      setState((prev) => ({
+        ...prev,
+        warnings: Math.max(prev.warnings, nextWarnings),
+        events: [...prev.events, event],
+      }))
 
-        if (attemptId) {
-          fetch(`/api/attempts/${attemptId}/proctor`, {
+      onWarningRef.current(type, nextWarnings, { nonPunitive })
+
+      const clientReason =
+        !nonPunitive && nextWarnings >= safeMaxWarnings
+          ? formatWarningAutoSubmitReason(type, nextWarnings, safeMaxWarnings, details)
+          : ""
+
+      if (clientReason) {
+        triggerAutoSubmit(clientReason, nextWarnings)
+      }
+
+      if (attemptId) {
+        try {
+          const res = await fetch(`/api/attempts/${attemptId}/proctor`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ event, warnings: newWarnings, incrementWarning: !nonPunitive }),
-          }).catch(() => { })
+            body: JSON.stringify({ event, warnings: nextWarnings, incrementWarning: !nonPunitive }),
+          })
+          if (res.ok) {
+            const data = await res.json().catch(() => null)
+            const serverWarnings = Number(data?.warnings ?? 0)
+            if (serverWarnings > warningsRef.current) {
+              warningsRef.current = serverWarnings
+              setState((prev) => ({ ...prev, warnings: Math.max(prev.warnings, serverWarnings) }))
+            }
+            if (!nonPunitive && data?.shouldAutoSubmit && !autoSubmittedRef.current) {
+              const reason =
+                (typeof data.autoSubmitReason === "string" && data.autoSubmitReason.trim()) ||
+                formatWarningAutoSubmitReason(type, serverWarnings || nextWarnings, safeMaxWarnings, details)
+              triggerAutoSubmit(reason, serverWarnings || nextWarnings)
+            }
+          }
+        } catch {
+          // Non-fatal: local state & retry on submit preserve consistency
         }
-
-        onWarning(type, newWarnings, { nonPunitive })
-
-        if (!nonPunitive && newWarnings >= maxWarnings && !autoSubmittedRef.current) {
-          autoSubmittedRef.current = true
-          setTimeout(() => onAutoSubmit(), 1500)
-          return { warnings: newWarnings, events: newEvents, autoSubmitted: true, isFullscreen: prev.isFullscreen }
-        }
-
-        return { warnings: newWarnings, events: newEvents, autoSubmitted: false, isFullscreen: prev.isFullscreen }
-      })
+      }
     },
-    [attemptId, maxWarnings, onAutoSubmit, onWarning]
+    [attemptId, safeMaxWarnings, triggerAutoSubmit]
   )
 
   // Tab switch / visibility change & Desktop Window Blur
@@ -125,21 +193,23 @@ export function useProctoring({
 
     const handleVisibility = () => {
       if (document.hidden) {
+        if (tabHiddenOrBlurredRef.current) return
+        tabHiddenOrBlurredRef.current = true
         if (isCompactMobileBrowser()) {
-          logEvent(
+          void logEvent(
             "tab-switch",
             "Mobile call, notification, or screen lock paused exam view",
             { nonPunitive: true }
           )
         } else {
-          logEvent("tab-switch", "Window hidden (switched tab or minimized)")
+          void logEvent("tab-switch", "Window hidden (switched tab or minimized)")
         }
       } else {
-        // Grant a clean recovery grace window when returning from a phone call or unlocking the screen
-        gracePeriodEndRef.current = Math.max(
-          gracePeriodEndRef.current,
-          Date.now() + (isCompactMobileBrowser() ? 10000 : 3000)
-        )
+        tabHiddenOrBlurredRef.current = false
+        // Grant a brief recovery grace window on mobile after phone call / screen unlock
+        if (isCompactMobileBrowser()) {
+          gracePeriodEndRef.current = Math.max(gracePeriodEndRef.current, Date.now() + 8000)
+        }
       }
     }
 
@@ -149,15 +219,27 @@ export function useProctoring({
       if (isCompactMobileBrowser()) return
       if (blurTimer) clearTimeout(blurTimer)
       blurTimer = setTimeout(() => {
-        if (!document.hidden && !document.hasFocus()) {
-          logEvent("tab-switch", "Window lost focus (clicked outside or Alt+Tab)")
+        if (!document.hidden && !document.hasFocus() && !tabHiddenOrBlurredRef.current) {
+          tabHiddenOrBlurredRef.current = true
+          void logEvent("tab-switch", "Window lost focus (clicked outside or Alt+Tab)")
         }
       }, 150)
+    }
+
+    const handleFocus = () => {
+      if (blurTimer) {
+        clearTimeout(blurTimer)
+        blurTimer = null
+      }
+      if (!document.hidden) {
+        tabHiddenOrBlurredRef.current = false
+      }
     }
 
     document.addEventListener("visibilitychange", handleVisibility)
     if (!isMobile) {
       window.addEventListener("blur", handleBlur)
+      window.addEventListener("focus", handleFocus)
     }
 
     return () => {
@@ -165,6 +247,7 @@ export function useProctoring({
       document.removeEventListener("visibilitychange", handleVisibility)
       if (!isMobile) {
         window.removeEventListener("blur", handleBlur)
+        window.removeEventListener("focus", handleFocus)
       }
     }
   }, [enableTabSwitch, logEvent, isActive])
@@ -173,7 +256,7 @@ export function useProctoring({
   useEffect(() => {
     if (!enableFullscreen || !isActive) return
     const handleFullscreen = () => {
-      setState(prev => ({ ...prev, isFullscreen: !!document.fullscreenElement }))
+      setState((prev) => ({ ...prev, isFullscreen: !!document.fullscreenElement }))
     }
     document.addEventListener("fullscreenchange", handleFullscreen)
 

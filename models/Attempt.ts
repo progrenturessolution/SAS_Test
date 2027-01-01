@@ -55,6 +55,7 @@ export interface IAttempt extends Document {
       details?: string
     }[]
     autoSubmitted?: boolean
+    autoSubmitReason?: string
   }
   timeLeft?: number
   sectionTimeLeft?: Record<string, number>
@@ -132,6 +133,7 @@ const AttemptSchema = new Schema<IAttempt>(
         },
       ],
       autoSubmitted: { type: Boolean, default: false },
+      autoSubmitReason: { type: String, default: "" },
     },
     timeLeft: Number,
     sectionTimeLeft: { type: Schema.Types.Mixed },
@@ -149,7 +151,9 @@ AttemptSchema.index({ examId: 1, submittedAt: -1 })
 const existingAttempt = mongoose.models.Attempt as mongoose.Model<IAttempt> | undefined
 if (
   existingAttempt &&
-  (!existingAttempt.schema?.paths?.sectionTimeLeft || !existingAttempt.schema?.paths?.activeSectionId)
+  (!existingAttempt.schema?.paths?.sectionTimeLeft ||
+    !existingAttempt.schema?.paths?.activeSectionId ||
+    !existingAttempt.schema?.paths?.["proctoring.autoSubmitReason"])
 ) {
   mongoose.deleteModel("Attempt")
 }

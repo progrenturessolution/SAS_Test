@@ -9,6 +9,8 @@ interface ConfirmationData {
   studentName?: string
   rollNumber?: string
   submittedAt?: string
+  autoSubmitted?: boolean
+  autoSubmitReason?: string
   isPublic?: boolean
   institute?: {
     name?: string
@@ -47,6 +49,8 @@ function SubmittedPageContent({ examId }: { examId: string }) {
           studentName: attempt?.studentName,
           rollNumber: attempt?.rollNumber,
           submittedAt: attempt?.submittedAt,
+          autoSubmitted: Boolean(attempt?.proctoring?.autoSubmitted),
+          autoSubmitReason: attempt?.proctoring?.autoSubmitReason || "",
           isPublic: hasPublicParam || attempt?.candidateType === "public",
           institute: exam?.institute || attemptExam?.institute || null,
         })
@@ -79,6 +83,8 @@ function SubmittedPageContent({ examId }: { examId: string }) {
       studentName={data.studentName}
       rollNumber={data.rollNumber}
       submittedAt={data.submittedAt}
+      autoSubmitted={data.autoSubmitted}
+      autoSubmitReason={data.autoSubmitReason}
       institute={data.institute}
       isPublic={data.isPublic}
     />

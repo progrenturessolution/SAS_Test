@@ -303,13 +303,11 @@ export default function SettingsPage() {
                   : "Coaching Branding & Theme"
               : "Platform Settings"}
           </h1>
-          {isInstitute && (
+          {isInstitute && (isDepartment || organizationType === "college") && (
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
               {isDepartment
                 ? "View your College affiliation and manage your Department coordinator password. College branding is managed by your College Admin."
-                : organizationType === "college"
-                  ? "Upload your college logo and customize the brand theme color across your college, department portals, and student exams."
-                  : "Upload your coaching logo and customize the brand theme color across your portal and aspirant exams."}
+                : "Upload your college logo and customize the brand theme color across your college, department portals, and student exams."}
             </p>
           )}
         </div>
@@ -947,13 +945,6 @@ export default function SettingsPage() {
                       </div>
                     </div>
                   </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-800 leading-relaxed flex items-start gap-2">
-                  <Info size={15} className="text-blue-600 mt-0.5 shrink-0" />
-                  <p>
-                    These credentials are used by your coaching administration to sign in. Any password change will immediately update across your account and reflect on the Super Admin organization details.
-                  </p>
                 </div>
               </div>
 

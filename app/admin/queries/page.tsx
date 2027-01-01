@@ -763,11 +763,6 @@ export default function AdminQueriesPage() {
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">
             {isSuperAdmin ? "Organization Communications" : "Platform Support & Communications"}
           </h1>
-          {!isSuperAdmin && (
-            <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">
-              Live support chat with Progrentures Platform Administrator.
-            </p>
-          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-start sm:justify-end">

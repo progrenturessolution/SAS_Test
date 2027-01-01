@@ -32,6 +32,7 @@ interface AttemptDetail {
   proctoring: {
     warnings: number
     autoSubmitted?: boolean
+    autoSubmitReason?: string
     events: ProcEvent[]
   }
 }
@@ -263,6 +264,11 @@ export default function ResultDetailPage({ params }: { params: Promise<{ id: str
               <p className="text-[11px] text-slate-500 mt-1">
                 {events.length} proctoring telemetry event{events.length !== 1 ? "s" : ""} recorded
               </p>
+              {attempt.proctoring?.autoSubmitted && attempt.proctoring?.autoSubmitReason && (
+                <p className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 leading-snug">
+                  {attempt.proctoring.autoSubmitReason}
+                </p>
+              )}
             </div>
 
             <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-400">

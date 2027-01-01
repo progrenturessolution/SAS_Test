@@ -83,7 +83,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     })
   }, [id, attemptId, router])
 
-  const handleAutoSubmit = useCallback(() => {
+  const handleAutoSubmit = useCallback((reason?: string) => {
     if (!attemptId || !exam) return
     setSubmitting(true)
     const section = exam.sections.find((s) => s.type === "coding")
@@ -96,7 +96,12 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
     fetch(`/api/attempts/${attemptId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, autoSubmit: true, timeLeft }),
+      body: JSON.stringify({
+        answers,
+        autoSubmit: true,
+        autoSubmitReason: reason || "Auto-submitted automatically",
+        timeLeft,
+      }),
     })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}))
@@ -143,7 +148,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
 
   useEffect(() => {
     if (!exam || timeLeft <= 0) return
-    const t = setInterval(() => setTimeLeft((p) => { if (p <= 1) { clearInterval(t); handleAutoSubmit(); return 0 } return p - 1 }), 1000)
+    const t = setInterval(() => setTimeLeft((p) => { if (p <= 1) { clearInterval(t); handleAutoSubmit("Auto-submitted: Exam time limit reached"); return 0 } return p - 1 }), 1000)
     return () => clearInterval(t)
   }, [exam, handleAutoSubmit, timeLeft])
 
@@ -260,6 +265,7 @@ export default function CodingPage({ params }: { params: Promise<{ id: string }>
         warningType={activeWarning}
         onDismiss={() => setActiveWarning(null)}
         autoSubmitted={procState.autoSubmitted}
+        autoSubmitReason={procState.autoSubmitReason}
       />
 
       <ExamHeader

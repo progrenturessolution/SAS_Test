@@ -940,7 +940,12 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
   // Resilient submit without Chromium 64 KB keepalive ceiling, with fast per-attempt timeout
   // and 3x auto-retry so submissions complete in 1–3s even on mobile networks.
-  const submitAttemptWithRetry = async (payload: { answers: Answer[]; autoSubmit: boolean; timeLeft: number }) => {
+  const submitAttemptWithRetry = async (payload: {
+    answers: Answer[]
+    autoSubmit: boolean
+    autoSubmitReason?: string
+    timeLeft: number
+  }) => {
     if (payload.autoSubmit) {
       const jitterMs = Math.floor(Math.random() * 1000)
       if (jitterMs > 0) await new Promise((res) => setTimeout(res, jitterMs))
@@ -996,7 +1001,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   }
 
   // Auto-submit with thundering herd jitter & retry (always uses live answersRef & timeLeftRef)
-  const handleAutoSubmit = useCallback(async () => {
+  const handleAutoSubmit = useCallback(async (reason?: string) => {
     if (!attemptId || submittingRef.current) return
     submittingRef.current = true
     if (syncTimerRef.current) {
@@ -1008,6 +1013,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       const data = await submitAttemptWithRetry({
         answers: answersRef.current,
         autoSubmit: true,
+        autoSubmitReason: reason || "Auto-submitted automatically",
         timeLeft: timeLeftRef.current,
       })
 
@@ -1038,9 +1044,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       addToast("Screen paused for call/lock — your exam & answers stayed safe.", "info")
       return
     }
-    if (type !== "screenshot-attempt") {
-      setActiveWarning(type)
-    }
+    setActiveWarning(type)
     const msgs: Record<string, string> = {
       "tab-switch": "Tab switch detected — stay on this page",
       "fullscreen-exit": "Fullscreen exited — please stay fullscreen",
@@ -1079,18 +1083,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       (!procState.isFullscreen && fullscreenEnabled),
     onActionBlocked: (message) => addToast(message, "danger"),
     onCaptureAttempt: (_kind, details) => {
-      if (anyProctoringEnabled) {
-        void logEvent("screenshot-attempt", details)
-      } else if (attemptId) {
-        fetch(`/api/attempts/${attemptId}/proctor`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            event: { type: "screenshot-attempt", details },
-            incrementWarning: false,
-          }),
-        }).catch(() => {})
-      }
+      void logEvent("screenshot-attempt", details)
     },
   })
 
@@ -1121,7 +1114,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         clearInterval(t)
         setTimeLeft(0)
         addToast("Scheduled exam end time reached. Submitting your exam automatically...", "danger")
-        handleAutoSubmit()
+        handleAutoSubmit("Auto-submitted: Scheduled exam end time reached")
         return
       }
 
@@ -1171,7 +1164,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
           } else {
             clearInterval(t)
             addToast("All section timers completed! Submitting your exam automatically...", "danger")
-            handleAutoSubmit()
+            handleAutoSubmit("Auto-submitted: All section timers completed")
           }
           return
         }
@@ -1192,7 +1185,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         if (p <= 1) {
           clearInterval(t)
           addToast("Time is up! Submitting your exam automatically...", "danger")
-          handleAutoSubmit()
+          handleAutoSubmit("Auto-submitted: Exam time limit reached")
           return 0
         }
         return p - 1
@@ -2532,6 +2525,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         warningType={activeWarning}
         onDismiss={() => { if (!procState.autoSubmitted) setActiveWarning(null) }}
         autoSubmitted={procState.autoSubmitted}
+        autoSubmitReason={procState.autoSubmitReason}
       />
 
       {(() => {

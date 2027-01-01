@@ -10,6 +10,8 @@ export interface ResultPendingEvaluationProps {
   studentName?: string
   rollNumber?: string
   submittedAt?: string
+  autoSubmitted?: boolean
+  autoSubmitReason?: string
 }
 
 function formatSubmittedTimestamp(value?: string): string | null {
@@ -29,6 +31,8 @@ export function ResultPendingEvaluation({
   studentName,
   rollNumber,
   submittedAt,
+  autoSubmitted,
+  autoSubmitReason,
 }: ResultPendingEvaluationProps) {
   const formattedTime = formatSubmittedTimestamp(submittedAt)
 
@@ -114,6 +118,15 @@ export function ResultPendingEvaluation({
       <p className="mt-2.5 text-sm text-slate-500 leading-relaxed max-w-md mx-auto">
         Results are not shown immediately for this exam. They will be generated and published by the organizer once the evaluation is complete.
       </p>
+
+      {autoSubmitted && autoSubmitReason && (
+        <div className="mt-4 w-full max-w-lg rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs text-rose-800 leading-relaxed">
+          <span className="font-bold uppercase tracking-wide text-[10px] text-rose-600 block mb-0.5">
+            Exam Auto-Submitted
+          </span>
+          {autoSubmitReason}
+        </div>
+      )}
 
       {(examTitle || studentName || rollNumber || formattedTime) && (
         <section className="mt-5 w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm">

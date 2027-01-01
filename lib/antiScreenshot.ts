@@ -25,11 +25,14 @@ export function classifyCaptureShortcut(e: CaptureKeyEventLike): CaptureShortcut
     return "screenshot-key"
   }
 
-  // Windows Snipping Tool (Win+Shift+S), Game Bar capture (Win+Shift+R / Win+Alt+R),
+  // Windows Snipping Tool (Win+Shift+S), Edge Web Capture (Ctrl+Shift+S), Game Bar capture (Win+Shift+R / Win+Alt+R),
   // and macOS screen capture shortcuts (Cmd+Shift+3/4/5/6)
+  const isCaptureCode =
+    ["KeyS", "KeyR", "Digit3", "Digit4", "Digit5", "Digit6"].includes(code)
   if (
-    (metaHeld && shiftHeld && ["s", "r", "3", "4", "5", "6"].includes(lowerKey)) ||
-    (metaHeld && altHeld && lowerKey === "r")
+    (metaHeld && shiftHeld && (["s", "r", "3", "4", "5", "6"].includes(lowerKey) || isCaptureCode)) ||
+    (metaHeld && altHeld && (lowerKey === "r" || code === "KeyR")) ||
+    (ctrlHeld && shiftHeld && !altHeld && (lowerKey === "s" || code === "KeyS"))
   ) {
     return "screenshot-key"
   }
@@ -58,6 +61,39 @@ export function classifyCaptureShortcut(e: CaptureKeyEventLike): CaptureShortcut
   }
 
   return null
+}
+
+export function formatProctoringEventLabel(type?: string | null): string {
+  switch (type) {
+    case "tab-switch":
+      return "Tab switch detected"
+    case "screenshot-attempt":
+      return "Screenshot attempt detected"
+    case "fullscreen-exit":
+      return "Fullscreen exit detected"
+    case "multiple-faces":
+      return "Multiple faces detected"
+    case "no-face":
+    case "face-not-detected":
+      return "No face detected"
+    default:
+      return "Proctoring violation detected"
+  }
+}
+
+export function formatWarningAutoSubmitReason(
+  type: string | null | undefined,
+  warnings: number,
+  maxWarnings: number,
+  details?: string
+): string {
+  const label = formatProctoringEventLabel(type)
+  const safeMax = Math.max(1, Math.round(Number(maxWarnings) || 3))
+  const safeWarnings = Math.max(safeMax, Math.round(Number(warnings) || safeMax))
+  const cleanDetail = typeof details === "string" ? details.trim() : ""
+  return cleanDetail
+    ? `Auto-submitted: Warning limit reached (${safeWarnings}/${safeMax}) — ${label} (${cleanDetail})`
+    : `Auto-submitted: Warning limit reached (${safeWarnings}/${safeMax}) — ${label}`
 }
 
 export async function wipeClipboardOnCapture(

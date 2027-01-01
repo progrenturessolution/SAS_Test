@@ -292,3 +292,40 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
+
+// DELETE /api/exams - bulk delete exams strictly within the caller's tenant scope
+export async function DELETE(req: Request) {
+  const session = await getSession(req)
+  if (!session || (!isTeamMemberSession(session) && !canManageExamsSession(session))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    await connectDB()
+    const body = await req.json().catch(() => ({}))
+    if (body?.confirm !== "DELETE") {
+      return NextResponse.json(
+        { error: "Confirmation required. Send { confirm: \"DELETE\" } to delete all exams." },
+        { status: 400 }
+      )
+    }
+
+    if (isTeamMemberSession(session)) {
+      const actor = await resolveTeamMemberActor(session)
+      if (!actor.ok) {
+        return NextResponse.json({ error: actor.error }, { status: actor.status })
+      }
+    }
+
+    const query = buildScopedExamQuery(session)
+    const result = await Exam.deleteMany(query)
+
+    return NextResponse.json({
+      deletedCount: result.deletedCount || 0,
+      message: `Deleted ${result.deletedCount || 0} exam(s).`,
+    })
+  } catch (error) {
+    console.error("Bulk delete exams error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}

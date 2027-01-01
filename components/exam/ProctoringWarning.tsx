@@ -1,6 +1,5 @@
 "use client"
 
-import { useState, useEffect } from "react"
 import { AlertTriangle, X, Shield } from "lucide-react"
 
 interface ProctoringWarningProps {
@@ -9,6 +8,7 @@ interface ProctoringWarningProps {
   warningType: string | null
   onDismiss: () => void
   autoSubmitted: boolean
+  autoSubmitReason?: string | null
 }
 
 export function ProctoringWarning({
@@ -17,6 +17,7 @@ export function ProctoringWarning({
   warningType,
   onDismiss,
   autoSubmitted,
+  autoSubmitReason,
 }: ProctoringWarningProps) {
   if (!warningType && !autoSubmitted) return null
 
@@ -33,24 +34,32 @@ export function ProctoringWarning({
 
   if (autoSubmitted) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-        <div className="bg-white rounded-2xl p-8 max-w-md w-full mx-4 text-center shadow-2xl">
+      <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/75 p-4">
+        <div className="bg-white rounded-2xl p-7 sm:p-8 max-w-md w-full text-center shadow-2xl border-t-4 border-red-500">
           <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
             <Shield size={28} className="text-red-500" />
           </div>
           <h2 className="text-xl font-bold text-gray-900 mb-2">Exam Auto-Submitted</h2>
           <p className="text-gray-600 text-sm leading-relaxed">
-            Your exam has been automatically submitted due to exceeding the maximum number of proctoring violations ({maxWarnings} warnings).
+            Your exam has been automatically submitted because you reached the maximum warning limit ({warningCount} of {maxWarnings}).
           </p>
-          <p className="text-gray-500 text-xs mt-3">Redirecting to results...</p>
+          {autoSubmitReason && (
+            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-left text-xs text-red-800 leading-relaxed">
+              <span className="font-bold uppercase tracking-wide text-[10px] text-red-600 block mb-0.5">
+                Reason
+              </span>
+              {autoSubmitReason}
+            </div>
+          )}
+          <p className="text-gray-500 text-xs mt-4">Redirecting to results...</p>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-2xl p-7 max-w-md w-full mx-4 shadow-2xl border-t-4 border-red-500">
+    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4">
+      <div className="bg-white rounded-2xl p-7 max-w-md w-full shadow-2xl border-t-4 border-red-500">
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center shrink-0">
@@ -78,7 +87,7 @@ export function ProctoringWarning({
 
         <button
           onClick={onDismiss}
-          className="mt-4 w-full py-3 bg-[#2D3A4A] text-white font-semibold rounded-xl text-sm hover:bg-[#1e2a38] transition-colors"
+          className="mt-4 w-full py-3 bg-[#2D3A4A] text-white font-semibold rounded-xl text-sm hover:bg-[#1e2a38] transition-colors cursor-pointer"
         >
           I Understand - Continue Exam
         </button>

@@ -60,7 +60,7 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
     }))
   }, [])
 
-  const handleAutoSubmit = useCallback(() => {
+  const handleAutoSubmit = useCallback((reason?: string) => {
     if (!attemptId || !exam) return
     setSubmitting(true)
     const section = exam.sections.find((s) => s.type === "descriptive")
@@ -68,7 +68,11 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
     fetch(`/api/attempts/${attemptId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers, autoSubmit: true }),
+      body: JSON.stringify({
+        answers,
+        autoSubmit: true,
+        autoSubmitReason: reason || "Auto-submitted automatically",
+      }),
     })
       .then((r) => r.json().catch(() => ({})))
       .then((data) => {
@@ -106,7 +110,7 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
 
   useEffect(() => {
     if (!exam || timeLeft <= 0) return
-    const t = setInterval(() => setTimeLeft((p) => { if (p <= 1) { clearInterval(t); handleAutoSubmit(); return 0 } return p - 1 }), 1000)
+    const t = setInterval(() => setTimeLeft((p) => { if (p <= 1) { clearInterval(t); handleAutoSubmit("Auto-submitted: Exam time limit reached"); return 0 } return p - 1 }), 1000)
     return () => clearInterval(t)
   }, [exam, handleAutoSubmit, timeLeft])
 
@@ -200,6 +204,7 @@ export default function DescriptivePage({ params }: { params: Promise<{ id: stri
         warningType={activeWarning}
         onDismiss={() => setActiveWarning(null)}
         autoSubmitted={procState.autoSubmitted}
+        autoSubmitReason={procState.autoSubmitReason}
       />
 
       <ExamHeader

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
-import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Plus, Share2, GraduationCap, Lock, Layers, Search, X, FileText, UserCheck } from "lucide-react"
+import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Plus, Share2, GraduationCap, Lock, Layers, Search, X, FileText, UserCheck, Loader2, AlertTriangle } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { ExamActionMenu } from "@/components/ExamActionMenu"
 import { toast } from "sonner"
@@ -52,6 +52,9 @@ export default function ExamsListPage() {
   const [isExamQuotaReached, setIsExamQuotaReached] = useState(false)
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false)
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = useState("")
+  const [deletingAll, setDeletingAll] = useState(false)
 
   useEffect(() => {
     fetch("/api/exams", { credentials: "include" })
@@ -122,6 +125,33 @@ export default function ExamsListPage() {
     if (!confirm("Delete this exam?")) return
     await fetch(`/api/exams/${id}`, { method: "DELETE", credentials: "include" })
     setExams((prev) => prev.filter((e) => e._id !== id))
+  }
+
+  const handleDeleteAllExams = async () => {
+    if (deleteAllConfirmText.trim() !== "DELETE" || deletingAll) return
+    setDeletingAll(true)
+    try {
+      const res = await fetch("/api/exams", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ confirm: "DELETE" }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete exams")
+      }
+      setExams([])
+      setExamCount(0)
+      setIsExamQuotaReached(false)
+      setShowDeleteAllModal(false)
+      setDeleteAllConfirmText("")
+      toast.success(data.message || "All exams deleted successfully.")
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete all exams")
+    } finally {
+      setDeletingAll(false)
+    }
   }
 
   const handleShare = async (id: string, email: string) => {
@@ -251,6 +281,19 @@ export default function ExamsListPage() {
           <h1 className="text-lg sm:text-xl font-medium tracking-tight text-slate-900">All Exams</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {!loading && exams.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteAllConfirmText("")
+                setShowDeleteAllModal(true)
+              }}
+              className="flex items-center gap-2 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-sm font-medium shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Trash2 size={15} />
+              <span>Delete All Exams</span>
+            </button>
+          )}
           {/* Create Exam Button */}
           <div className="relative group">
             {!quotaReached && hasExamAccess ? (
@@ -710,6 +753,90 @@ export default function ExamsListPage() {
           </>
         )}
       </div>
+
+      {/* Delete All Exams Confirmation Modal */}
+      {showDeleteAllModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !deletingAll && setShowDeleteAllModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Delete All Exams</h2>
+                  <p className="text-xs text-slate-500">
+                    This will permanently delete <strong>{exams.length}</strong> exam{exams.length === 1 ? "" : "s"}.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={() => setShowDeleteAllModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
+                aria-label="Close modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-rose-50 border border-rose-200/80 p-3 text-xs text-rose-800 leading-relaxed">
+              This action cannot be undone. Only exams inside your account scope will be deleted (student self-practice exams are not affected).
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-700 block">
+                Type <span className="font-bold text-rose-700">DELETE</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteAllConfirmText}
+                onChange={(e) => setDeleteAllConfirmText(e.target.value)}
+                placeholder="DELETE"
+                disabled={deletingAll}
+                autoFocus
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={() => setShowDeleteAllModal(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingAll || deleteAllConfirmText.trim() !== "DELETE"}
+                onClick={() => void handleDeleteAllExams()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {deletingAll ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Delete All ({exams.length})</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

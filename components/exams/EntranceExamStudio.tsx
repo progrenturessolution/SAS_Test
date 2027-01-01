@@ -1506,7 +1506,7 @@ export function EntranceExamStudio({
   // Proctoring Security
   const [proctoringSettings, setProctoringSettings] = useState({
     faceDetection: false,
-    tabSwitchPrevention: false,
+    tabSwitchPrevention: !isStudent,
     enforceFullscreen: false,
     aiStatusAnalysis: false,
     maxWarnings: 3,

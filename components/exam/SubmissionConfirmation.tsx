@@ -19,6 +19,8 @@ export interface SubmissionConfirmationProps {
   studentName?: string
   rollNumber?: string
   submittedAt?: string
+  autoSubmitted?: boolean
+  autoSubmitReason?: string
   institute?: InstituteBrand | null
   isPublic?: boolean
 }
@@ -29,6 +31,8 @@ export function SubmissionConfirmation({
   studentName,
   rollNumber,
   submittedAt,
+  autoSubmitted,
+  autoSubmitReason,
   institute,
   isPublic = false,
 }: SubmissionConfirmationProps) {
@@ -66,6 +70,8 @@ export function SubmissionConfirmation({
           studentName={studentName}
           rollNumber={rollNumber}
           submittedAt={submittedAt}
+          autoSubmitted={autoSubmitted}
+          autoSubmitReason={autoSubmitReason}
         />
       </main>
     </div>

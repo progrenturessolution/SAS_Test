@@ -482,7 +482,7 @@ function OtherExamsContent() {
   // Proctoring Security
   const [proctoringSettings, setProctoringSettings] = useState({
     faceDetection: false,
-    tabSwitchPrevention: false,
+    tabSwitchPrevention: true,
     enforceFullscreen: false,
     aiStatusAnalysis: false,
     maxWarnings: 3,

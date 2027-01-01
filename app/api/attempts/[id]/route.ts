@@ -352,6 +352,15 @@ function sanitizeAttemptPayload(
       candidateType: attemptDoc.candidateType,
       submittedAt: attemptDoc.submittedAt,
       timeSpent: attemptDoc.timeSpent,
+      ...(attemptDoc.proctoring
+        ? {
+            proctoring: {
+              warnings: attemptDoc.proctoring.warnings || 0,
+              autoSubmitted: Boolean(attemptDoc.proctoring.autoSubmitted),
+              autoSubmitReason: attemptDoc.proctoring.autoSubmitReason || "",
+            },
+          }
+        : {}),
       ...(showResults
         ? {
             score: attemptDoc.score,
@@ -421,9 +430,43 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           }) as any[])
         : [...(attempt.answers || [])]
 
+    const incomingAutoSubmitReason =
+      typeof body.autoSubmitReason === "string" ? body.autoSubmitReason.trim().slice(0, 300) : ""
+    const existingAutoSubmitReason =
+      typeof attempt.proctoring?.autoSubmitReason === "string"
+        ? attempt.proctoring.autoSubmitReason.trim()
+        : ""
+    const isAutoSubmitted = Boolean(
+      body.autoSubmit || body.proctoring?.autoSubmitted || attempt.proctoring?.autoSubmitted
+    )
+    const resolvedAutoSubmitReason =
+      incomingAutoSubmitReason ||
+      (typeof body.proctoring?.autoSubmitReason === "string"
+        ? body.proctoring.autoSubmitReason.trim().slice(0, 300)
+        : "") ||
+      existingAutoSubmitReason ||
+      (isAutoSubmitted ? "Auto-submitted automatically" : "")
+
     const nextProctoring = body.proctoring
-      ? { ...body.proctoring, autoSubmitted: Boolean(body.autoSubmit || body.proctoring.autoSubmitted) }
-      : { ...(attempt.proctoring || {}), ...(body.autoSubmit ? { autoSubmitted: true } : {}) }
+      ? {
+          ...(attempt.proctoring || {}),
+          ...body.proctoring,
+          warnings: Math.max(
+            Number(attempt.proctoring?.warnings || 0),
+            Number(body.proctoring?.warnings || 0)
+          ),
+          events:
+            Array.isArray(attempt.proctoring?.events) && attempt.proctoring.events.length > 0
+              ? attempt.proctoring.events
+              : body.proctoring?.events || [],
+          autoSubmitted: isAutoSubmitted,
+          ...(resolvedAutoSubmitReason ? { autoSubmitReason: resolvedAutoSubmitReason } : {}),
+        }
+      : {
+          ...(attempt.proctoring || {}),
+          ...(isAutoSubmitted ? { autoSubmitted: true } : {}),
+          ...(resolvedAutoSubmitReason ? { autoSubmitReason: resolvedAutoSubmitReason } : {}),
+        }
 
     const descriptiveAiResults = new Map<
       string,
