@@ -38,7 +38,7 @@ async function fetchJsonWithTimeoutAndRetry(url: string, timeoutMs = 18000, maxA
 import { ProcrentureLogo } from "@/components/exam/BrandLogo"
 
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
-import { Code, Shield, AlertCircle, FileText, Clock, CheckCircle2, Monitor, Wifi, Camera, Info, Play, ChevronLeft, ChevronRight, Sparkles, LayoutGrid, Layers, ArrowRight, HelpCircle, BookOpen, Calculator, CheckSquare, Check, X, Lock } from "lucide-react"
+import { Code, Shield, AlertCircle, FileText, Clock, CheckCircle2, Monitor, Wifi, Camera, Info, Play, ChevronLeft, ChevronRight, ChevronDown, Sparkles, LayoutGrid, Layers, ArrowRight, HelpCircle, BookOpen, Calculator, CheckSquare, Check, X, Lock } from "lucide-react"
 import { ScientificCalculator } from "@/components/exam/ScientificCalculator"
 import { CodingProblemView } from "@/components/exam/CodingProblemView"
 import { getTemplateForLanguage, NEUTRAL_DRIVER_TEMPLATES, normalizeCodingLangKey } from "@/lib/codingProblem"
@@ -460,6 +460,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const [testCaseResults, setTestCaseResults] = useState<Record<string, TCResult[]>>({})
   const [activeTestCase, setActiveTestCase] = useState<Record<string, number>>({})
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [expandedPaletteTabIds, setExpandedPaletteTabIds] = useState<Record<string, boolean>>({})
   const [showCodingDescription, setShowCodingDescription] = useState(true)
   const [testPanelOpen, setTestPanelOpen] = useState(true)
   const [codeSubmitted, setCodeSubmitted] = useState<Record<string, boolean>>({})
@@ -1612,11 +1613,16 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
 
     const nonEmptyCount = Math.max(1, exam.sections.filter((s) => s.questions?.length > 0).length)
     const fallbackMins = Math.max(1, Math.round((exam.duration || 30) / nonEmptyCount))
+    const SLATE_SUBJECT_STYLE = {
+      activeColor: "bg-[#324158] text-white",
+      badgeBg: "bg-[#eaf0f8] text-[#324158] border-[#324158]/20",
+      dotColor: "bg-[#324158]",
+    }
     const SUBJECT_COLOR_PALETTE = [
-      { activeColor: "bg-[#324158] text-white", badgeBg: "bg-[#eaf0f8] text-[#324158] border-[#324158]/20", dotColor: "bg-[#324158]" },
-      { activeColor: "bg-indigo-600 text-white", badgeBg: "bg-indigo-50 text-indigo-700 border-indigo-200", dotColor: "bg-indigo-600" },
-      { activeColor: "bg-emerald-600 text-white", badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200", dotColor: "bg-emerald-600" },
-      { activeColor: "bg-amber-600 text-white", badgeBg: "bg-amber-50 text-amber-800 border-amber-200", dotColor: "bg-amber-600" },
+      SLATE_SUBJECT_STYLE,
+      SLATE_SUBJECT_STYLE,
+      SLATE_SUBJECT_STYLE,
+      SLATE_SUBJECT_STYLE,
     ]
 
     if (hasMultipleNamedSections) {
@@ -1790,6 +1796,12 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   }, [sectionTabs, activeSectionId, isStarted, isSectionLocked])
 
   const activeTab = sectionTabs.find(t => t.id === activeSectionId) || sectionTabs[0]
+
+  useEffect(() => {
+    if (activeTab?.id) {
+      setExpandedPaletteTabIds({ [activeTab.id]: true })
+    }
+  }, [activeTab?.id])
   const filteredQuestions: Question[] = activeTab ? activeTab.questions : []
   const question: Question | null = filteredQuestions[currentQ] || filteredQuestions[0] || null
 
@@ -3391,18 +3403,31 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
             </div>
           </div>
 
-          {/* Per-section palette grouped by section */}
-          <div className="p-3 flex-1 space-y-4">
+          {/* Per-section palette grouped by section (collapsible dropdowns) */}
+          <div className="p-3 flex-1 space-y-2.5">
             {specificTabs.map((tab) => {
               const isCurrentSec = activeTab?.id === tab.id;
+              const isExpanded = Boolean(expandedPaletteTabIds[tab.id]);
               const lockState = getTabLockState(tab.id);
               const locked = lockState.locked;
               const tabRemaining = sectionTimeLeft[tab.timerKey];
               const tabAnswered = tab.questions.filter((q) => answeredQuestionIds.has(q._id)).length;
 
               return (
-                <div key={tab.id} className={`rounded-2xl border border-gray-200/80 p-3 space-y-2 ${locked ? "bg-gray-100/70 opacity-75" : "bg-gray-50/50"}`}>
-                  <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-gray-200/60">
+                <div key={tab.id} className={`rounded-2xl border border-gray-200/80 p-3 ${isExpanded ? "space-y-2" : ""} ${locked ? "bg-gray-100/70 opacity-75" : "bg-gray-50/50"}`}>
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedPaletteTabIds((prev) => ({
+                        ...prev,
+                        [tab.id]: !prev[tab.id],
+                      }))
+                    }
+                    className={`w-full flex items-center justify-between gap-1.5 text-left cursor-pointer ${
+                      isExpanded ? "pb-1.5 border-b border-gray-200/60" : ""
+                    }`}
+                  >
                     <div className="flex items-center gap-1.5 min-w-0">
                       {locked && <Lock className="w-3 h-3 text-gray-400 shrink-0" />}
                       <p className="text-xs font-bold text-gray-800 truncate">{tab.title}</p>
@@ -3424,37 +3449,44 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       <span className="text-[10px] text-emerald-700 font-black shrink-0 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200">
                         {tabAnswered}/{tab.questions.length}
                       </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform duration-200 ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
                     </div>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {tab.questions.map((q, qi) => {
-                      const isMarked = getAnswer(q._id)?.isMarkedForReview;
-                      const hasAns = answeredQuestionIds.has(q._id);
-                      const isVisited = visitedQuestionIds.includes(q._id);
-                      const status = isMarked
-                        ? "review"
-                        : hasAns
-                          ? "answered"
-                          : isVisited
-                            ? "not-answered"
-                            : "not-visited";
-                      const isCurrentQ = isCurrentSec && currentQ === qi;
-                      return (
-                        <button
-                          key={q._id}
-                          type="button"
-                          onClick={() => handleSelectQuestionFromPalette(q)}
-                          className={`w-8 h-8 rounded-lg text-xs font-bold transition-all flex items-center justify-center ${
-                            locked ? "cursor-not-allowed opacity-70" : "cursor-pointer"
-                          } ${
-                            isCurrentQ ? "ring-2 ring-offset-1 ring-[#2D3A4A] scale-105 shadow-xs" : ""
-                          } ${statusColorMap[status]}`}
-                        >
-                          {qi + 1}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  </button>
+                  {isExpanded && (
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {tab.questions.map((q, qi) => {
+                        const isMarked = getAnswer(q._id)?.isMarkedForReview;
+                        const hasAns = answeredQuestionIds.has(q._id);
+                        const isVisited = visitedQuestionIds.includes(q._id);
+                        const status = isMarked
+                          ? "review"
+                          : hasAns
+                            ? "answered"
+                            : isVisited
+                              ? "not-answered"
+                              : "not-visited";
+                        const isCurrentQ = isCurrentSec && currentQ === qi;
+                        return (
+                          <button
+                            key={q._id}
+                            type="button"
+                            onClick={() => handleSelectQuestionFromPalette(q)}
+                            className={`w-8 h-8 rounded-lg text-xs font-bold transition-all flex items-center justify-center ${
+                              locked ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                            } ${
+                              isCurrentQ ? "ring-2 ring-offset-1 ring-[#2D3A4A] scale-105 shadow-xs" : ""
+                            } ${statusColorMap[status]}`}
+                          >
+                            {qi + 1}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
