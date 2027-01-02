@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react"
 import { createPortal } from "react-dom"
-import { Printer, X, CheckCircle2, BookOpen, Clock, Award, FileText, Check, HelpCircle } from "lucide-react"
+import { Printer, FileDown, Loader2, X, CheckCircle2, BookOpen, Clock, Award, FileText, Check, HelpCircle } from "lucide-react"
+import { toast } from "sonner"
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import {
@@ -11,6 +12,11 @@ import {
   resolveSingleOptionAnswer,
   normalizeCompareText,
 } from "@/lib/ai/canonicalSchema"
+import {
+  groupQuestionsForPaper,
+  type PaperLayoutMode,
+} from "@/lib/otherExamTopics"
+import { downloadExamDocx } from "@/lib/exportExamDocx"
 
 export interface GeneratedCompetitiveQuestion {
   id: string
@@ -50,6 +56,9 @@ interface PrintableExamPaperProps {
   defaultMode?: "student" | "teacher"
   studentOnly?: boolean
   instituteName?: string
+  paperLayoutMode?: PaperLayoutMode
+  formatOrder?: string[]
+  topicOrder?: string[]
 }
 
 export function PrintableExamPaper({
@@ -64,9 +73,15 @@ export function PrintableExamPaper({
   defaultMode = "student",
   studentOnly = false,
   instituteName: initialInstitute = "",
+  paperLayoutMode,
+  formatOrder,
+  topicOrder,
 }: PrintableExamPaperProps) {
   const [printMode, setPrintMode] = useState<"student" | "teacher">(
     studentOnly ? "student" : defaultMode
+  )
+  const [activeLayoutMode, setActiveLayoutMode] = useState<PaperLayoutMode | "default">(
+    paperLayoutMode || "default"
   )
   const effectivePrintMode: "student" | "teacher" = studentOnly ? "student" : printMode
   const [scope, setScope] = useState<"all" | "selected">("all")
@@ -79,6 +94,7 @@ export function PrintableExamPaper({
   const [customInstitute, setCustomInstitute] = useState(cleanInitialName)
   const [customSubject, setCustomSubject] = useState(subject || "Physics")
   const [showAnswerKeyGrid, setShowAnswerKeyGrid] = useState(true)
+  const [isExportingDocx, setIsExportingDocx] = useState(false)
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -88,8 +104,9 @@ export function PrintableExamPaper({
   useEffect(() => {
     if (isOpen) {
       setPrintMode(studentOnly ? "student" : defaultMode)
+      setActiveLayoutMode(paperLayoutMode || "default")
     }
-  }, [defaultMode, studentOnly, isOpen])
+  }, [defaultMode, studentOnly, isOpen, paperLayoutMode])
 
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return
@@ -118,13 +135,36 @@ export function PrintableExamPaper({
 
   const parseAssertionReason = (text: string) => {
     if (!text) return null
+    const cleanClause = (raw: string, labelRe: RegExp) => {
+      const lines = raw
+        .split(/\r?\n+/)
+        .map((line) => line.replace(labelRe, "").trim())
+        .filter(Boolean)
+      const unique: string[] = []
+      const seen = new Set<string>()
+      for (const line of lines) {
+        const key = line.toLowerCase().replace(/\s+/g, " ")
+        if (!seen.has(key)) {
+          seen.add(key)
+          unique.push(line)
+        }
+      }
+      return unique.join(" ")
+    }
     const match = text.match(
       /(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*([\s\S]*?)(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*([\s\S]*)$/i
     )
     if (match && match[1]?.trim() && match[2]?.trim()) {
-      return {
-        assertion: match[1].trim(),
-        reason: match[2].trim(),
+      const assertion = cleanClause(
+        match[1],
+        /^(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*/i
+      )
+      const reason = cleanClause(
+        match[2],
+        /^(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*/i
+      )
+      if (assertion && reason) {
+        return { assertion, reason }
       }
     }
     return null
@@ -305,7 +345,27 @@ export function PrintableExamPaper({
     return issues
   }
 
-  const structuralChecks = questions.map((question, index) => ({
+  const sectionGroups =
+    activeLayoutMode === "by_format" || activeLayoutMode === "by_topic"
+      ? groupQuestionsForPaper(questions, {
+          layoutMode: activeLayoutMode,
+          formatOrder,
+          topicOrder,
+          normalizeFormat: (q) => getQuestionFormat(q),
+          fallbackTopic: subject || examTarget || "General",
+        })
+      : null
+
+  const displayQuestions = sectionGroups
+    ? sectionGroups.flatMap((sec) => sec.subsections.flatMap((sub) => sub.questions))
+    : questions
+
+  const hasMultipleSectionHeaders =
+    Boolean(sectionGroups) &&
+    ((sectionGroups?.length || 0) > 1 ||
+      (sectionGroups?.[0]?.subsections.length || 0) > 1)
+
+  const structuralChecks = displayQuestions.map((question, index) => ({
     questionNumber: index + 1,
     issues: getStructuralIssues(question),
     normalizedText: typeof question.questionText === "string" ? normalizeQuestionText(question.questionText) : "",
@@ -327,6 +387,42 @@ export function PrintableExamPaper({
 
   const handlePrint = () => {
     window.print()
+  }
+
+  const handleDownloadWord = async () => {
+    if (isExportingDocx) return
+    setIsExportingDocx(true)
+    try {
+      const effectiveSubject = customSubject || subject
+      const resolvedTitle = examTitle
+        ? subject && examTitle.includes(subject)
+          ? examTitle.replaceAll(subject, effectiveSubject)
+          : examTitle
+        : `${examTarget.replace(/_/g, " ")} ${effectiveSubject} Mock Examination`
+      const filename = await downloadExamDocx({
+        questions,
+        examTitle: resolvedTitle,
+        instituteName: customInstitute,
+        subject: effectiveSubject,
+        examTarget,
+        grade,
+        durationMinutes,
+        printMode: effectivePrintMode,
+        showAnswerKeyGrid,
+        paperLayoutMode:
+          activeLayoutMode === "by_format" || activeLayoutMode === "by_topic"
+            ? activeLayoutMode
+            : undefined,
+        formatOrder,
+        topicOrder,
+      })
+      toast.success(`Downloaded editable Word file: ${filename}`)
+    } catch (err: any) {
+      console.error("[DocxExport] Failed:", err)
+      toast.error(err?.message || "Failed to generate Word document")
+    } finally {
+      setIsExportingDocx(false)
+    }
   }
 
   const gradeText = String(grade || "").trim()
@@ -360,7 +456,20 @@ export function PrintableExamPaper({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+            <button
+              type="button"
+              onClick={handleDownloadWord}
+              disabled={isExportingDocx}
+              className="px-4 py-2 rounded-xl border border-[#324158]/25 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] font-semibold text-xs sm:text-sm flex items-center gap-2 shadow-2xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+            >
+              {isExportingDocx ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#324158]" />
+              ) : (
+                <FileDown className="w-4 h-4 text-[#324158]" />
+              )}
+              <span>{isExportingDocx ? "Preparing Word..." : "Download Word (.docx)"}</span>
+            </button>
             <button
               type="button"
               onClick={handlePrint}
@@ -448,6 +557,33 @@ export function PrintableExamPaper({
                 <span>Show Master Answer Grid</span>
               </label>
             )}
+
+            {(paperLayoutMode || (formatOrder && formatOrder.length > 0) || (topicOrder && topicOrder.length > 1)) && (
+              <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setActiveLayoutMode("by_format")}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    activeLayoutMode === "by_format"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  By Format
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveLayoutMode("by_topic")}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    activeLayoutMode === "by_topic"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  By Topic
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -464,7 +600,7 @@ export function PrintableExamPaper({
               {customInstitute}
             </h1>
             <div className="text-xs sm:text-sm font-semibold tracking-wide text-slate-700 uppercase">
-              {examTarget.replace(/_/g, " ")} EXAMINATION PREPARATION &amp; ASSESSMENT
+              {examTarget.replace(/_/g, " ").trim()}{" "}EXAMINATION PREPARATION &amp; ASSESSMENT
             </div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900 pt-1">
               {examTitle ? (subject && examTitle.includes(subject) ? examTitle.replaceAll(subject, customSubject) : examTitle) : `${examTarget.replace(/_/g, " ")} ${customSubject} Mock Examination`}
@@ -553,7 +689,7 @@ export function PrintableExamPaper({
               <span className="text-[10px] text-emerald-700 font-semibold">Total: {questions.length} Questions</span>
             </div>
             <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 text-xs">
-              {questions.map((q, idx) => {
+              {displayQuestions.map((q, idx) => {
                 const answerLabel = getCorrectAnswerLabel(q)
                 return (
                   <div
@@ -605,7 +741,8 @@ export function PrintableExamPaper({
         )}
 
         <main className="space-y-6">
-          {questions.map((q, idx) => {
+          {(() => {
+            const renderQuestionArticle = (q: GeneratedCompetitiveQuestion, idx: number) => {
             const qFormat = getQuestionFormat(q)
             const isTF = qFormat === "true_false"
             const isMulti = qFormat === "mcq_multi"
@@ -853,7 +990,55 @@ export function PrintableExamPaper({
                 )}
               </article>
             )
-          })}
+            }
+
+            if (sectionGroups && hasMultipleSectionHeaders) {
+              let runningNumber = 0
+              return sectionGroups.map((sec, secIdx) => {
+                const secLetter = String.fromCharCode(65 + (secIdx % 26))
+                return (
+                  <section key={sec.key} className="space-y-4">
+                    <div className="print-avoid-break rounded-md border border-slate-900 bg-slate-100 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-950">
+                        Section {secLetter} — {sec.title}
+                      </h3>
+                      <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
+                        {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks
+                      </span>
+                    </div>
+
+                    {sec.subsections.map((sub) => {
+                      const showSubHeader =
+                        sec.subsections.length > 1 || (topicOrder && topicOrder.length > 1)
+                      return (
+                        <div key={`${sec.key}::${sub.key}`} className="space-y-4">
+                          {showSubHeader && (
+                            <div className="print-avoid-break border-b border-slate-300 pb-1 flex items-center justify-between">
+                              <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                                {sub.title}
+                              </h4>
+                              <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                                {sub.count} Q
+                              </span>
+                            </div>
+                          )}
+                          <div className="space-y-5">
+                            {sub.questions.map((q) => {
+                              const currentIdx = runningNumber
+                              runningNumber += 1
+                              return renderQuestionArticle(q, currentIdx)
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </section>
+                )
+              })
+            }
+
+            return displayQuestions.map((q, idx) => renderQuestionArticle(q, idx))
+          })()}
         </main>
 
         {/* ─── Footer of Document ─── */}

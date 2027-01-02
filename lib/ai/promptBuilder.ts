@@ -210,6 +210,7 @@ Required shared JSON keys on EVERY item:
 - "explanation": string (concise 2-4 line step-by-step verification showing the exact calculation/reasoning and why the correct answer holds; wrap formulas in $...$)
 ${pyqReferenceRule}
 - CRITICAL LATEX RULE FOR OPTIONS & TEXT: In "questionText", EVERY item of "options", and "explanation", NEVER output un-delimited LaTeX or raw underscores/powers like "2.5 \\\\mu\\\\text{F}", "f_0/2", "2 \\\\Omega", "10^{-4} \\\\text{ T}", or "(2n+1)\\\\frac{\\\\lambda}{2}" without dollar signs — ALWAYS wrap them inside $...$ (e.g. "$2.5\\\\,\\\\mu\\\\text{F}$", "$f_0/2$", "$2\\\\,\\\\Omega$", "$10^{-4}\\\\text{ T}$").
+- CHEMICAL FORMULAS RULE: For science/chemistry text, ALWAYS wrap chemical formulas in "questionText", "options", and "explanation" inside "$\\\\ce{...}$" (e.g. "$\\\\ce{Na2SO4}$", "0.050 mol $\\\\ce{H2}$", "Dil. $\\\\ce{H2SO4}$") — never plain ASCII like "Na2SO4" or "H2".
 `
 
   switch (format) {
@@ -287,6 +288,7 @@ ${baseFields}
 Format-specific schema requirements:
 - "questionFormat": "fib"
 - "questionText": sentence containing ONE clear "___" blank marker where a key term/value is missing
+- MATH BLANK RULE (CRITICAL): NEVER place raw "___" inside a LaTeX command like "\\\\frac{___}{20}" or "\\\\left(...{___}...\\\\right)" — write the formula cleanly with a named variable and put the blank AFTER the formula (e.g., "The probability is $P$, where $P = \\\\frac{k}{20}$. The value of $k$ is ___.").
 - "options": array of EXACTLY 4 distinct plausible strings
 - "correctAnswer": exact string from "options" that completes the blank accurately
 - "blanks": [{"id": 1, "label": "Blank 1", "answer": "<exact correctAnswer>", "alsoAccept": []}]`
@@ -296,6 +298,7 @@ ${baseFields}
 Format-specific schema requirements:
 - "questionFormat": "fib"
 - "questionText": sentence containing 1 or 2 explicit "___" blank markers (using three underscores ___). The count of "___" markers MUST match "blanks.length".
+- MATH BLANK RULE (CRITICAL): NEVER place raw "___" inside a LaTeX command like "\\\\frac{___}{20}" or "\\\\left(...{___}...\\\\right)" — write the formula clearly with a named variable and put the blank AFTER the formula (e.g., "The probability is $P$, where $P = \\\\frac{k}{20}$. The value of $k$ is ___.").
 - "blanks": array with ONE object per blank marker: { "id": 1, "label": "Blank 1", "answer": "<exact canonical answer>", "alsoAccept": ["<valid synonym/alt form>"], "caseInsensitive": true }
 - "correctAnswer": string (for 1 blank: exact blank answer; for multiple blanks: comma-separated answers)
 - Do NOT include an "options" array.`
@@ -319,9 +322,18 @@ Format-specific schema requirements:
 ${baseFields}
 Format-specific schema requirements:
 - "questionFormat": "diagram"
-- "questionText": MUST explicitly refer to the accompanying SVG diagram (e.g. "In the circuit shown in the diagram below...") so answering requires inspecting the diagram.
-- "questionImage": a complete, clean, self-contained inline "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 400 280\\">...</svg>" diagram illustrating the exact values/labels asked in the question!
-  * SVG Rules: valid balanced tags, >= 3 geometric primitives (<rect>, <circle>, <line>, <path>, <polygon>), legible <text> labels placed neatly INSIDE 15..385 x 15..265 without overlapping, stroke-width >= 1.5, high-contrast dark strokes (#1e293b / #2563eb / #dc2626) on clean background.
+- "questionText": MUST explicitly refer to the accompanying SVG diagram (e.g. "In the figure shown below...") so answering requires inspecting the diagram.
+- "questionImage": a complete, crisp, textbook-grade inline "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 420 280\\" preserveAspectRatio=\\"xMidYMid meet\\">...</svg>" diagram illustrating the EXACT values, labels, arrows, and geometry asked in the question!
+  * Start with a clean light background: <rect x="0" y="0" width="420" height="280" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  * Safe drawing area: keep ALL apparatus, curves, axes, and shape labels strictly inside x=46..392 and y=34..222. Reserve y=246..264 ONLY for an optional bottom title/caption so it NEVER overlaps shapes or U-tubes.
+  * NO ANSWER LEAKS (CRITICAL): If the question asks to identify an unknown substance, gas, or solution (A, B, C, X, Y), label it strictly as "Solution A", "Gas B", "Gas C" in the SVG — NEVER write its chemical identity (like "Dil. H₂SO₄", "O₂", "H₂") inside the diagram!
+  * Rotated Y-axis label: place at <text x="18" y="128" transform="rotate(-90 18 128)" text-anchor="middle" font-size="12" fill="#1e293b">Label</text> so it never clips.
+  * Symmetric U-tube template (if drawing a U-tube): outer wall M 140 55 V 175 A 65 38 0 0 0 270 175 V 55, inner wall M 162 55 V 172 A 43 20 0 0 0 248 172 V 55 (no inverted arcs).
+  * Typography & zero overlap: use font-family="system-ui, Arial, sans-serif", font-size="11" or "12", text-anchor="middle", dominant-baseline="middle", fill="#1e293b". Keep >= 22px clear spacing between adjacent labels and put a crisp <rect rx="3" fill="#f8fafc"/> pill behind any label sitting near a line, electrode, or curve.
+  * NEVER put raw LaTeX (\\frac, \\theta, \\ce, $...$) inside <svg><text>. Use plain Unicode (θ, π, Ω, °, α, β, μ, →, ², ₃, ⁺, ⁻, √, ≤, ≥).
+  * Arrows & axes: define <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/></marker></defs> for vectors, rays, number lines, flowcharts, and axes.
+  * Clean geometry: balanced valid XML tags, >= 4 crisp geometric primitives (<rect>, <circle>, <line>, <path>, <polygon>), stroke-width >= 1.8, high-contrast palette (#1e293b primary, #2563eb accent, #dc2626 highlight, #0f766e secondary).
+  * Double-check that EVERY number, angle, length, label, and arrow direction in the SVG matches your questionText and computed correctAnswer exactly.
   * SECURITY: NO <script>, NO <foreignObject>, NO onclick/onload attributes, NO external URLs.
 - "options": array of EXACTLY 4 distinct, non-empty option strings
 - "correctAnswer": exact string matching ONE entry from "options" verbatim.`

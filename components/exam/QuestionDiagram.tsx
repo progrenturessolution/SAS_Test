@@ -81,7 +81,7 @@ export const QuestionDiagram = memo(function QuestionDiagram({ src, alt = "Quest
 
         {isSvg ? (
           <div
-            className="w-full flex items-center justify-center overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-72 sm:[&_svg]:max-h-84 select-none cursor-pointer print:[&_svg]:max-h-56 print:cursor-default"
+            className="w-full flex items-center justify-center overflow-x-auto [&_svg]:w-full [&_svg]:max-w-[460px] [&_svg]:h-auto [&_svg]:max-h-80 select-none cursor-pointer print:[&_svg]:max-h-56 print:[&_svg]:max-w-[360px] print:cursor-default"
             onClick={() => setIsZoomed(true)}
             dangerouslySetInnerHTML={{ __html: cleanSvg }}
           />
@@ -129,7 +129,7 @@ export const QuestionDiagram = memo(function QuestionDiagram({ src, alt = "Quest
             <div className="w-full flex items-center justify-center py-2 overflow-auto">
               {isSvg ? (
                 <div
-                  className="w-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:h-auto [&_svg]:max-h-[65vh]"
+                  className="w-full flex items-center justify-center [&_svg]:w-full [&_svg]:max-w-[680px] [&_svg]:h-auto [&_svg]:max-h-[65vh]"
                   dangerouslySetInnerHTML={{ __html: cleanSvg }}
                 />
               ) : (

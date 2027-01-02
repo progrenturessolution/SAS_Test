@@ -20,6 +20,7 @@ export interface IUser extends Document {
   departmentId?: mongoose.Types.ObjectId
   designation?: string
   phone?: string
+  parentPhone?: string
   batch?: string
   totalFees?: number
   completedFees?: number
@@ -63,6 +64,7 @@ const UserSchema = new Schema<IUser>(
     departmentId: { type: Schema.Types.ObjectId, ref: "Department" },
     designation: { type: String, trim: true, default: "" },
     phone: { type: String, trim: true, default: "" },
+    parentPhone: { type: String, trim: true, default: "" },
     batch: { type: String, trim: true, default: "" },
     totalFees: { type: Number, default: 0 },
     completedFees: { type: Number, default: 0 },
@@ -103,6 +105,7 @@ if (mongoose.models.User) {
   if (
     !paths.totalFees ||
     !paths.phone ||
+    !paths.parentPhone ||
     !paths.batch ||
     !paths.status ||
     !paths.deactivationReason ||

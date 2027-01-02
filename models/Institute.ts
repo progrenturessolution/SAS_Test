@@ -20,6 +20,14 @@ export interface IInstituteLimits {
   }
 }
 
+export interface IInstituteSmsGateway {
+  enabled: boolean
+  provider: "textbee"
+  apiKey?: string
+  deviceId?: string
+  simSlotIndex?: number | null
+}
+
 export interface IInstitute extends Document {
   name: string
   organizationType: OrganizationType
@@ -33,6 +41,7 @@ export interface IInstitute extends Document {
   contactPerson?: string
   logo?: string
   themeColor?: string
+  smsGateway?: IInstituteSmsGateway
   limits: IInstituteLimits
   validUntil?: Date
   status: "active" | "suspended" | "expired"
@@ -58,6 +67,13 @@ const InstituteSchema = new Schema<IInstitute>(
     contactPerson: { type: String, trim: true },
     logo: { type: String },
     themeColor: { type: String, default: "#2D3A4A" },
+    smsGateway: {
+      enabled: { type: Boolean, default: false },
+      provider: { type: String, enum: ["textbee"], default: "textbee" },
+      apiKey: { type: String, trim: true, default: "" },
+      deviceId: { type: String, trim: true, default: "" },
+      simSlotIndex: { type: Number, default: null },
+    },
     limits: {
       maxStudents: { type: Number, default: 100 },
       maxExams: { type: Number, default: 20 },
@@ -93,7 +109,11 @@ const InstituteSchema = new Schema<IInstitute>(
 )
 
 const existingInstitute = mongoose.models.Institute as mongoose.Model<IInstitute> | undefined
-if (existingInstitute && !existingInstitute.schema?.paths?.organizationType) {
+if (
+  existingInstitute &&
+  (!existingInstitute.schema?.paths?.organizationType ||
+    !existingInstitute.schema?.paths?.["smsGateway.apiKey"])
+) {
   mongoose.deleteModel("Institute")
 }
 const Institute =

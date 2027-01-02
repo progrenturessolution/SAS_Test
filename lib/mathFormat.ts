@@ -51,6 +51,8 @@ export function repairControlAndDelimiters(value: string): string {
     .replace(/\\\[|\\\]/g, "$$")
     .replace(/\\ce\s+([A-Z(][A-Za-z0-9()_^{}+=-]*)/g, "\\ce{$1}")
     .replace(/\\ce(?=[A-Z(][A-Za-z0-9]*(?:\d|[()]))([A-Za-z0-9()_^{}+=-]+)/g, "\\ce{$1}")
+    .replace(/Land\\\\?'e/gi, "Landé")
+    .replace(/\\\\'/g, "'")
 }
 
 export function wrapBareMhchemBlocks(input: string): string {
@@ -249,6 +251,23 @@ export function wrapBareInlineMath(text: string): string {
       out += `$${numGreekOnly[0]}$`
       i += numGreekOnly[0].length
       continue
+    }
+
+    // 1.5. Bare \left...\right expressions (e.g. \left( \frac{x_1+x_2+x_3}{___}, ... \right))
+    if (rest.startsWith("\\left")) {
+      const rightIdx = rest.indexOf("\\right")
+      if (rightIdx > 5) {
+        let end = i + rightIdx + 6
+        if (text[end] === "\\") {
+          const escDelim = text.slice(end).match(/^\\[{}()\[\]|.]/)
+          end += escDelim ? escDelim[0].length : 1
+        } else if (end < text.length && /[()\[\]|.]/.test(text[end])) {
+          end += 1
+        }
+        out += `$${text.slice(i, end)}$`
+        i = end
+        continue
+      }
     }
 
     // 2. Balanced structural LaTeX commands (\frac{...}{...}, \sqrt{...}, etc.)

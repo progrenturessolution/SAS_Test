@@ -395,15 +395,38 @@ export function resolveMultiOptionAnswers(rawAnswer: unknown, options: string[])
   return resolved
 }
 
+function cleanAssertionClause(text: string, labelPattern: RegExp): string {
+  const lines = String(text || "")
+    .split(/\r?\n+/)
+    .map((line) => line.replace(labelPattern, "").trim())
+    .filter(Boolean)
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const line of lines) {
+    const key = line.toLowerCase().replace(/\s+/g, " ")
+    if (!seen.has(key)) {
+      seen.add(key)
+      unique.push(line)
+    }
+  }
+  return unique.join(" ")
+}
+
 export function parseAssertionReasonParts(questionText: string): { assertionText: string; reasonText: string } | null {
   const m = String(questionText || "").match(
-    /Assertion\s*(?:\(A\))?\s*:\s*([\s\S]*?)\s*(?:\n+|\r+|\s+)Reason\s*(?:\(R\))?\s*:\s*([\s\S]*)/i
+    /(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*([\s\S]*?)\s*(?:\n+|\r+|\s+)(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*([\s\S]*)/i
   )
   if (!m) return null
-  return {
-    assertionText: m[1].trim(),
-    reasonText: m[2].trim(),
-  }
+  const assertionText = cleanAssertionClause(
+    m[1],
+    /^(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*/i
+  )
+  const reasonText = cleanAssertionClause(
+    m[2],
+    /^(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*/i
+  )
+  if (!assertionText || !reasonText) return null
+  return { assertionText, reasonText }
 }
 
 export function countBlankMarkers(questionText: string): number {
@@ -521,14 +544,17 @@ export function normalizeStoredQuestion(raw: any, fallbackIndex = 0): CanonicalQ
 
   if (format === "assertion") {
     const parsed = parseAssertionReasonParts(base.questionText)
-    const aText = String(raw?.assertionText || parsed?.assertionText || "").trim()
-    const rText = String(raw?.reasonText || parsed?.reasonText || "").trim()
+    const rawA = String(raw?.assertionText || parsed?.assertionText || "")
+    const rawR = String(raw?.reasonText || parsed?.reasonText || "")
+    const aText = cleanAssertionClause(rawA, /^(?:Assertion|Statement\s*1)\s*(?:\([Aa1]\))?\s*:\s*/i)
+    const rText = cleanAssertionClause(rawR, /^(?:Reason|Statement\s*2)\s*(?:\([Rr2]\))?\s*:\s*/i)
     const cleanOpts = cleanOptionList(raw?.options)
     const opts = cleanOpts.length === 4 ? cleanOpts : [...STANDARD_ASSERTION_OPTIONS]
     const resolved = resolveSingleOptionAnswer(raw?.correctAnswer, opts)
     const fullText =
-      base.questionText ||
-      (aText && rText ? `Assertion (A): ${aText}\nReason (R): ${rText}` : "")
+      aText && rText
+        ? `Assertion (A): ${aText}\nReason (R): ${rText}`
+        : base.questionText
     return {
       ...base,
       questionText: fullText,

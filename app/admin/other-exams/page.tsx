@@ -8,6 +8,8 @@ import {
   Search,
   ArrowRight,
   ArrowLeft,
+  ArrowUp,
+  ArrowDown,
   Check,
   CheckCircle2,
   Sparkles,
@@ -43,6 +45,11 @@ import {
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
 import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
+import {
+  QuestionBankQuestionEditorModal,
+  normalizeQuestionBeforeSave,
+  type BankQuestionRow,
+} from "@/components/admin/QuestionBankQuestionEditorModal"
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { FlowStepper } from "@/components/ui/FlowStepper"
 import { getCleanExamDescription } from "@/lib/attemptHelpers"
@@ -56,6 +63,22 @@ import { toast } from "sonner"
 import { computeDifficultyCounts } from "@/lib/ai/promptBuilder"
 import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
 import { normalizeFormatInput, normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
+import { QuestionDeduplicator } from "@/lib/ai/deduplication"
+import {
+  computeTopicFormatMatrix,
+  distributeTopicCountsEvenly,
+  getFormatSectionTitle,
+  groupQuestionsForPaper,
+  orderQuestionsForPaper,
+  pickNextDeficitTopicFormat,
+  planTopicFormatBatches,
+  resolveEffectiveTopicCounts,
+  resolveQuestionTopicLabel,
+  scaleDifficultyCountsToTotal,
+  sliceDifficultyDeficit,
+  sortQuestionsByTopics,
+  type PaperLayoutMode,
+} from "@/lib/otherExamTopics"
 
 export interface ExamCategory {
   id: string
@@ -311,11 +334,22 @@ export interface GeneratedQuestionItem {
   marks: number
   negativeMark: number
   options: string[]
+  optionImages?: string[]
+  blanks?: Array<{
+    id: number
+    label?: string
+    answer: string
+    alsoAccept?: string[]
+    caseInsensitive?: boolean
+  }>
   correctAnswer: string | string[]
   explanation: string
   chapter: string
+  topic?: string
   subject?: string
   grade?: string
+  isPYQ?: boolean
+  pyqYear?: number | null
   pyqReference?: string
 }
 
@@ -385,6 +419,9 @@ function OtherExamsContent() {
 
   // Step 3: Content & Blueprint (Page 8 of PDF)
   const [selectedTopics, setSelectedTopics] = useState<string[]>([])
+  const [topicCounts, setTopicCounts] = useState<Record<string, number>>({})
+  const [topicCountDrafts, setTopicCountDrafts] = useState<Record<string, string>>({})
+  const [hasCustomTopicCounts, setHasCustomTopicCounts] = useState(false)
   const [manualTopicInput, setManualTopicInput] = useState("")
   const [uploadedSyllabusText, setUploadedSyllabusText] = useState("")
   const [uploadedPdf, setUploadedPdf] = useState<{ name: string; size: number } | null>(null)
@@ -392,9 +429,14 @@ function OtherExamsContent() {
   const pdfInputRef = useRef<HTMLInputElement>(null)
 
   const [blueprintFormats, setBlueprintFormats] = useState<BlueprintFormatRow[]>(DEFAULT_BLUEPRINT_FORMATS)
+  const [paperLayoutMode, setPaperLayoutMode] = useState<PaperLayoutMode>("by_format")
   const [negativeMarkingEnabled, setNegativeMarkingEnabled] = useState(false)
   const [negativeMarkPenalty, setNegativeMarkPenalty] = useState(1)
-  const [difficultyRatio, setDifficultyRatio] = useState<"mixed" | "easy" | "medium" | "hard">("mixed")
+  const [difficultyRatio, setDifficultyRatio] = useState<"mixed" | "easy" | "medium" | "hard" | "custom">("mixed")
+  const [customDifficultyCounts, setCustomDifficultyCounts] = useState<{ easy: number; medium: number; hard: number }>(
+    () => computeDifficultyCounts(25, "mixed")
+  )
+  const [difficultyDrafts, setDifficultyDrafts] = useState<Partial<Record<"easy" | "medium" | "hard", string>>>({})
   const [examDuration, setExamDuration] = useState<number>(60)
 
   // Step 4: Questions & Generation States
@@ -404,7 +446,8 @@ function OtherExamsContent() {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set())
   const [expandedSolutions, setExpandedSolutions] = useState<Set<string>>(new Set())
   const [formatFilter, setFormatFilter] = useState<string>("all")
-  const [editingQuestion, setEditingQuestion] = useState<GeneratedQuestionItem | null>(null)
+  const [topicFilter, setTopicFilter] = useState<string>("all")
+  const [editingQuestion, setEditingQuestion] = useState<BankQuestionRow | null>(null)
   const [isGeneratingMissing, setIsGeneratingMissing] = useState(false)
 
   // Print Preview
@@ -719,12 +762,17 @@ function OtherExamsContent() {
             marks: q.marks || 4,
             negativeMark: q.negativeMark || (exam.settings?.negativeMarking ? 1 : 0),
             options: Array.isArray(q.options) ? q.options : [],
+            optionImages: Array.isArray(q.optionImages) ? q.optionImages : undefined,
+            blanks: Array.isArray(q.blanks) ? q.blanks : undefined,
             correctAnswer: q.correctAnswer || "",
             explanation: q.explanation || "",
             difficulty: q.difficulty || "medium",
             chapter: q.chapter || cleanName || exam.title || "General",
+            topic: q.topic || q.chapter || "",
             subject: q.subject || exam.subject || "",
             grade: q.grade || "",
+            isPYQ: Boolean(q.isPYQ || q.pyqReference),
+            pyqYear: q.pyqYear ?? null,
             pyqReference: q.pyqReference,
           }))
         )
@@ -761,6 +809,14 @@ function OtherExamsContent() {
               })
             )
           }
+
+          setDifficultyRatio("custom")
+          setCustomDifficultyCounts({
+            easy: loadedQuestions.filter((q) => q.difficulty === "easy").length,
+            medium: loadedQuestions.filter((q) => q.difficulty === "medium").length,
+            hard: loadedQuestions.filter((q) => q.difficulty === "hard").length,
+          })
+          setDifficultyDrafts({})
 
           setCurrentStep(4) // Directly land on Questions workspace!
         }
@@ -864,18 +920,308 @@ function OtherExamsContent() {
     )
   }
 
+  const moveFormatRow = (index: number, delta: -1 | 1) => {
+    setBlueprintFormats((prev) => {
+      const targetIdx = index + delta
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(index, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const moveTopicRow = (index: number, delta: -1 | 1) => {
+    setSelectedTopics((prev) => {
+      const targetIdx = index + delta
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(index, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const formatOrder = useMemo(
+    () => blueprintFormats.map((f) => normalizeFormatInput(f.id)),
+    [blueprintFormats]
+  )
+
+  const layoutPreviewText = useMemo(() => {
+    const activeFmtNames = blueprintFormats
+      .filter((f) => f.checked && Number(f.count) > 0)
+      .map((f) => getFormatSectionTitle(normalizeFormatInput(f.id)).replace(/\s+Section$/i, ""))
+    const topicList = selectedTopics.filter(Boolean)
+    if (activeFmtNames.length === 0) return ""
+    if (paperLayoutMode === "by_format") {
+      const inner = topicList.length > 0 ? ` (${topicList.join(" → ")})` : ""
+      return `${activeFmtNames.join(" → ")}${inner}`
+    }
+    if (topicList.length === 0) return activeFmtNames.join(" → ")
+    return `${topicList.join(" → ")} (${activeFmtNames.join(" → ")})`
+  }, [blueprintFormats, selectedTopics, paperLayoutMode])
+
+  // Per-topic effective allocation (auto-split evenly until user customizes counts)
+  const effectiveTopicCounts = useMemo(
+    () =>
+      resolveEffectiveTopicCounts(
+        selectedTopics,
+        hasCustomTopicCounts ? topicCounts : {},
+        totalQuestions
+      ),
+    [selectedTopics, topicCounts, hasCustomTopicCounts, totalQuestions]
+  )
+
+  const totalTopicAllocated = useMemo(
+    () => selectedTopics.reduce((sum, topic) => sum + (effectiveTopicCounts[topic] || 0), 0),
+    [selectedTopics, effectiveTopicCounts]
+  )
+
+  const hasTopicCountMismatch =
+    selectedTopics.length > 0 && totalQuestions > 0 && totalTopicAllocated !== totalQuestions
+
+  // Difficulty counts (exact Easy / Medium / Hard counts synced across Step 2 & Step 3)
+  const effectiveDifficultyCounts = useMemo(
+    () =>
+      difficultyRatio === "custom"
+        ? customDifficultyCounts
+        : computeDifficultyCounts(totalQuestions, difficultyRatio),
+    [difficultyRatio, customDifficultyCounts, totalQuestions]
+  )
+
+  const totalDifficultyAllocated =
+    effectiveDifficultyCounts.easy +
+    effectiveDifficultyCounts.medium +
+    effectiveDifficultyCounts.hard
+
+  const hasDifficultyCountMismatch =
+    difficultyRatio === "custom" && totalQuestions > 0 && totalDifficultyAllocated !== totalQuestions
+
+  const actualDifficultyCounts = useMemo(
+    () => ({
+      easy: generatedQuestions.filter((q) => q.difficulty === "easy").length,
+      medium: generatedQuestions.filter((q) => q.difficulty === "medium").length,
+      hard: generatedQuestions.filter((q) => q.difficulty === "hard").length,
+    }),
+    [generatedQuestions]
+  )
+
+  const handleDifficultyModeChange = (mode: "mixed" | "easy" | "medium" | "hard" | "custom") => {
+    setDifficultyDrafts({})
+    if (mode === "custom") {
+      setCustomDifficultyCounts(effectiveDifficultyCounts)
+      setDifficultyRatio("custom")
+      return
+    }
+    setDifficultyRatio(mode)
+    setCustomDifficultyCounts(computeDifficultyCounts(totalQuestions, mode))
+  }
+
+  const handleDifficultyInputChange = (key: "easy" | "medium" | "hard", raw: string) => {
+    const seed = difficultyRatio === "custom" ? customDifficultyCounts : effectiveDifficultyCounts
+    setDifficultyRatio("custom")
+    setDifficultyDrafts((prev) => ({ ...prev, [key]: raw }))
+    const parsed = Math.round(Number(raw))
+    if (raw.trim() !== "" && Number.isFinite(parsed) && parsed >= 0) {
+      setCustomDifficultyCounts({
+        ...seed,
+        [key]: Math.min(200, parsed),
+      })
+    }
+  }
+
+  const handleDifficultyInputBlur = (key: "easy" | "medium" | "hard") => {
+    const seed = difficultyRatio === "custom" ? customDifficultyCounts : effectiveDifficultyCounts
+    const fallbackVal = seed[key]
+    const rawVal = difficultyDrafts[key]
+    const resolved = Math.min(
+      200,
+      Math.max(0, Math.round(Number(rawVal !== undefined ? rawVal : fallbackVal) || 0))
+    )
+    setCustomDifficultyCounts({
+      ...seed,
+      [key]: resolved,
+    })
+    setDifficultyDrafts((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  const handleAutoFitDifficulty = () => {
+    setDifficultyDrafts({})
+    setCustomDifficultyCounts(scaleDifficultyCountsToTotal(effectiveDifficultyCounts, totalQuestions))
+    setDifficultyRatio("custom")
+  }
+
+  const renderDifficultyDistributionCard = () => {
+    const difficultyLevels: Array<{ key: "easy" | "medium" | "hard"; label: string }> = [
+      { key: "easy", label: "Easy" },
+      { key: "medium", label: "Medium" },
+      { key: "hard", label: "Hard" },
+    ]
+    const modes: Array<{ id: "mixed" | "easy" | "medium" | "hard" | "custom"; label: string }> = [
+      { id: "mixed", label: "Balanced" },
+      { id: "easy", label: "Easy" },
+      { id: "medium", label: "Medium" },
+      { id: "hard", label: "Hard" },
+      { id: "custom", label: "Custom" },
+    ]
+
+    return (
+      <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-800 shrink-0">
+              Difficulty Distribution
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              {modes.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => handleDifficultyModeChange(mode.id)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                    difficultyRatio === mode.id
+                      ? "bg-[#1E293B] text-white"
+                      : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <span
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-bold tabular-nums shrink-0 ${
+              hasDifficultyCountMismatch
+                ? "bg-rose-50 border-rose-200 text-rose-700"
+                : "bg-[#eaf0f8] border-[#324158]/20 text-[#324158]"
+            }`}
+          >
+            {totalDifficultyAllocated} / {totalQuestions} Q
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {difficultyLevels.map((lvl) => {
+            const val = effectiveDifficultyCounts[lvl.key]
+            const draft =
+              difficultyDrafts[lvl.key] !== undefined ? difficultyDrafts[lvl.key] : String(val)
+            const pct = totalQuestions > 0 ? Math.round((val / totalQuestions) * 100) : 0
+            return (
+              <div
+                key={lvl.key}
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 h-9"
+              >
+                <div className="flex items-baseline gap-1 min-w-0">
+                  <label
+                    htmlFor={`step3-diff-${lvl.key}`}
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    {lvl.label}
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-400 tabular-nums">
+                    {pct}%
+                  </span>
+                </div>
+                <input
+                  id={`step3-diff-${lvl.key}`}
+                  type="number"
+                  min={0}
+                  max={200}
+                  value={draft}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => handleDifficultyInputChange(lvl.key, e.target.value)}
+                  onBlur={() => handleDifficultyInputBlur(lvl.key)}
+                  aria-label={`${lvl.label} questions count`}
+                  className="w-14 h-7 px-1.5 text-center rounded-md border border-slate-200 bg-slate-50/70 text-xs font-bold text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158] focus:bg-white shrink-0"
+                />
+              </div>
+            )
+          })}
+        </div>
+
+        {hasDifficultyCountMismatch && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-700">
+            <span>
+              Total ({totalDifficultyAllocated} Q) must equal Blueprint Total ({totalQuestions} Q).
+            </span>
+            <button
+              type="button"
+              onClick={handleAutoFitDifficulty}
+              className="px-2 py-0.5 rounded bg-white border border-rose-200 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer text-[11px]"
+            >
+              Auto-fit to {totalQuestions} Q
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const applyAddedTopics = (incoming: string[]) => {
+    const cleanIncoming = incoming.map((s) => s.trim()).filter(Boolean)
+    if (cleanIncoming.length === 0) return
+    const nextTopics = Array.from(new Set([...selectedTopics, ...cleanIncoming]))
+    if (nextTopics.length === selectedTopics.length) return
+    setSelectedTopics(nextTopics)
+    if (hasCustomTopicCounts) {
+      const currentSum = selectedTopics.reduce((sum, t) => sum + (effectiveTopicCounts[t] || 0), 0)
+      let rem = Math.max(0, totalQuestions - currentSum)
+      setTopicCounts((prev) => {
+        const next = { ...prev }
+        for (const t of nextTopics) {
+          if (next[t] === undefined) {
+            next[t] = rem > 0 ? rem : 0
+            rem = 0
+          }
+        }
+        return next
+      })
+    } else {
+      setTopicCounts(distributeTopicCountsEvenly(nextTopics, totalQuestions))
+    }
+  }
+
   // Topic chips handling
   const handleAddTopic = () => {
     if (!manualTopicInput.trim()) return
     const splitted = manualTopicInput.split(/[,]+/).map((s) => s.trim()).filter(Boolean)
     if (splitted.length > 0) {
-      setSelectedTopics((prev) => Array.from(new Set([...prev, ...splitted])))
+      applyAddedTopics(splitted)
       setManualTopicInput("")
     }
   }
 
   const handleRemoveTopic = (topic: string) => {
-    setSelectedTopics((prev) => prev.filter((t) => t !== topic))
+    const nextTopics = selectedTopics.filter((t) => t !== topic)
+    setSelectedTopics(nextTopics)
+    setTopicCountDrafts((prev) => {
+      const next = { ...prev }
+      delete next[topic]
+      return next
+    })
+    if (nextTopics.length === 0) {
+      setTopicCounts({})
+      setHasCustomTopicCounts(false)
+    } else if (!hasCustomTopicCounts) {
+      setTopicCounts(distributeTopicCountsEvenly(nextTopics, totalQuestions))
+    } else {
+      setTopicCounts((prev) => {
+        const next = { ...prev }
+        delete next[topic]
+        return next
+      })
+    }
+  }
+
+  const handleSplitTopicCountsEvenly = () => {
+    setHasCustomTopicCounts(false)
+    setTopicCountDrafts({})
+    setTopicCounts(distributeTopicCountsEvenly(selectedTopics, totalQuestions))
   }
 
   // Syllabus PDF upload
@@ -927,6 +1273,20 @@ function OtherExamsContent() {
       return
     }
 
+    if (selectedTopics.length > 0 && totalTopicAllocated !== totalQuestions) {
+      const msg = `Allocated topic questions (${totalTopicAllocated}) must equal Total Questions (${totalQuestions}). Adjust the topic counts or click "Split Evenly".`
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
+
+    if (difficultyRatio === "custom" && totalDifficultyAllocated !== totalQuestions) {
+      const msg = `Easy + Medium + Hard (${totalDifficultyAllocated}) must equal Total Questions (${totalQuestions}). Adjust the counts or click "Auto-fit to ${totalQuestions} Q".`
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
+
     const prevBackup = generatedQuestions
     const prevSelectedBackup = selectedQuestionIds
     if (editingExamId) {
@@ -942,6 +1302,7 @@ function OtherExamsContent() {
     setGeneratedQuestions([])
     setSelectedQuestionIds(new Set())
     setFormatFilter("all")
+    setTopicFilter("all")
 
     const timer1 = setTimeout(() => setGenerationStep(2), 1500)
     const timer2 = setTimeout(() => setGenerationStep(3), 3500)
@@ -949,49 +1310,52 @@ function OtherExamsContent() {
     const defaultTitle = `${activeExamName} (${selectedStage}) - Mock Test Paper`
 
     const showQuestions = (questions: GeneratedQuestionItem[]) => {
-      setGeneratedQuestions(questions)
-      setSelectedQuestionIds(new Set(questions.map((q) => q.id)))
+      const sorted =
+        selectedTopics.length > 0 ? sortQuestionsByTopics(questions, selectedTopics) : questions
+      setGeneratedQuestions(sorted)
+      setSelectedQuestionIds(new Set(sorted.map((q) => q.id)))
       setExamTitle((prev) => prev.trim() || defaultTitle)
-      const calculatedTotal = questions.reduce((sum, q) => sum + (q.marks || 4), 0) || totalCalculatedMarks || 100
+      const calculatedTotal = sorted.reduce((sum, q) => sum + (q.marks || 4), 0) || totalCalculatedMarks || 100
       setExamTotalMarks(calculatedTotal)
       setPassMarks(Math.round(calculatedTotal * 0.4))
       setCurrentStep(4)
     }
 
     try {
-      // Keep requests small enough for Vercel while reducing per-request overhead.
+      // Keep requests small enough for Vercel while honoring both format counts and per-topic counts.
       interface BatchItem {
         id: string
         formatId: string
         formatLabel: string
         count: number
         marks: number
+        targetTopic: string | null
+        topicIndex: number
         difficultyCounts?: { easy: number; medium: number; hard: number }
       }
 
       const activeFormats = blueprintFormats.filter((f) => f.checked && Number(f.count) > 0)
-      const batches: BatchItem[] = []
-
-      for (const fmt of activeFormats) {
-        let remaining = Number(fmt.count) || 0
-        const marks = Number(fmt.marks) || 4
-        const chunkSize = fmt.id === "diagram" ? 2 : 5
-        while (remaining > 0) {
-          const take = Math.min(remaining, chunkSize)
-          batches.push({
-            id: `${fmt.id}_${batches.length}_${Math.random().toString(36).slice(2, 6)}`,
-            formatId: normalizeFormatInput(fmt.id),
-            formatLabel: fmt.name,
-            count: take,
-            marks,
-          })
-          remaining -= take
-        }
-      }
+      const formatAllocations = activeFormats.map((fmt) => ({
+        formatId: normalizeFormatInput(fmt.id),
+        formatLabel: fmt.name,
+        count: Number(fmt.count) || 0,
+        marks: Number(fmt.marks) || 4,
+      }))
+      const topicTargets = selectedTopics.map((topic) => ({
+        topic,
+        count: effectiveTopicCounts[topic] || 0,
+      }))
+      const plannedMatrix = computeTopicFormatMatrix(formatAllocations, topicTargets)
+      const planned = planTopicFormatBatches(formatAllocations, topicTargets)
+      const batches: BatchItem[] = planned.map((b) => ({ ...b }))
 
       const totalScheduled = batches.reduce((s, b) => s + b.count, 0)
+      const globalDiffPlan =
+        totalScheduled === totalQuestions && difficultyRatio === "custom"
+          ? effectiveDifficultyCounts
+          : scaleDifficultyCountsToTotal(effectiveDifficultyCounts, totalScheduled)
       const batchDiffTargets = partitionDifficultyAcrossBatches(
-        computeDifficultyCounts(totalScheduled, difficultyRatio),
+        globalDiffPlan,
         batches.map((b) => b.count)
       )
       batches.forEach((b, idx) => {
@@ -1000,98 +1364,140 @@ function OtherExamsContent() {
 
       const queue = [...batches]
       let allGenerated: GeneratedQuestionItem[] = []
-      const seenTexts = new Set<string>()
+      const clientDedup = new QuestionDeduplicator()
       let openedReview = false
       const batchErrors: string[] = []
+      let batchSeq = 0
 
-      // Scale concurrency across rotated Gemini API keys
-      const CONCURRENCY = 5
+      // Helper to compute exact remaining (topic, format) cell deficit so every topic keeps balanced formats
+      const pickNextDeficitCell = (currentItems: GeneratedQuestionItem[]) => {
+        const byTopicFormat = new Map<string, number>()
+        const byFormat = new Map<string, number>()
+        const byTopic = new Map<string, number>()
+        for (const q of currentItems) {
+          const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
+          const tLabel = resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General")
+          byFormat.set(norm, (byFormat.get(norm) || 0) + 1)
+          byTopic.set(tLabel, (byTopic.get(tLabel) || 0) + 1)
+          byTopicFormat.set(`${tLabel}::${norm}`, (byTopicFormat.get(`${tLabel}::${norm}`) || 0) + 1)
+        }
+        return pickNextDeficitTopicFormat(
+          plannedMatrix,
+          formatAllocations,
+          topicTargets,
+          byTopicFormat,
+          byFormat,
+          byTopic,
+          Math.max(0, totalQuestions - currentItems.length)
+        )
+      }
+
+      const appendUniqueClamped = (incoming: any[], fallbackTopic: string | null): number => {
+        const remainingRoom = totalQuestions - allGenerated.length
+        if (remainingRoom <= 0) return 0
+        const uniqueNew: GeneratedQuestionItem[] = []
+        for (const q of incoming) {
+          if (uniqueNew.length >= remainingRoom) break
+          const candidate = {
+            ...q,
+            type: q.type || "mcq",
+            chapter: fallbackTopic || q.chapter || activeExamName,
+          }
+          if (!clientDedup.check(candidate as any).isDuplicate) {
+            clientDedup.add(candidate as any)
+            uniqueNew.push(candidate)
+          }
+        }
+        if (uniqueNew.length > 0) {
+          if (editingExamId) setHasRegeneratedQuestions(true)
+          allGenerated = [...allGenerated, ...uniqueNew]
+          showQuestions(allGenerated)
+          if (!openedReview) {
+            openedReview = true
+            window.scrollTo({ top: 0, behavior: "auto" })
+          }
+        }
+        return uniqueNew.length
+      }
+
+      const runSingleBatch = async (batch: BatchItem, allowServerRetry: boolean) => {
+        const seq = batchSeq++
+        const existingTexts = allGenerated
+          .map((q) => (q.questionText || "").trim().slice(0, 220))
+          .filter(Boolean)
+          .slice(-80)
+
+        const res = await fetch("/api/admin/generate-competitive-questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            exam: activeExamName,
+            grade: selectedStage || "Comprehensive",
+            subject: selectedCategoryObj.title,
+            chapters: batch.targetTopic
+              ? [batch.targetTopic]
+              : selectedTopics.length > 0
+                ? selectedTopics
+                : [activeExamName],
+            topics: batch.targetTopic ? [batch.targetTopic] : selectedTopics,
+            syllabusText: uploadedSyllabusText,
+            difficulty: difficultyRatio === "custom" ? "mixed" : difficultyRatio,
+            difficultyRatio: effectiveDifficultyCounts,
+            difficultyCounts: batch.difficultyCounts,
+            questionCount: batch.count,
+            questionPattern: "mixed",
+            batchIndex: seq,
+            blueprintFormats: [
+              {
+                id: batch.formatId,
+                label: batch.formatLabel,
+                count: batch.count,
+                marks: batch.marks,
+                checked: true,
+              },
+            ],
+            marksPerQuestion: batch.marks || 4,
+            negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
+            focusPYQ: true,
+            isEditSession: Boolean(editingExamId),
+            ...(editingExamId
+              ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
+              : {}),
+            existingQuestions: existingTexts,
+            fastPartialReturn: !allowServerRetry,
+            stream: false,
+          }),
+        })
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}))
+          throw new Error(errData.error || `Server error ${res.status}`)
+        }
+
+        const data = await res.json()
+        if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
+          appendUniqueClamped(data.questions, batch.targetTopic)
+          return
+        }
+        throw new Error("No questions in batch")
+      }
+
+      // Moderate concurrency reduces duplicate stems generated simultaneously for the same topic
+      const CONCURRENCY = 3
 
       const runWorker = async () => {
-        while (queue.length > 0) {
+        while (queue.length > 0 && allGenerated.length < totalQuestions) {
           const batch = queue.shift()
           if (!batch) break
 
           let retries = 1
           let batchSuccess = false
 
-          while (retries >= 0 && !batchSuccess) {
+          while (retries >= 0 && !batchSuccess && allGenerated.length < totalQuestions) {
             try {
-              const existingTexts = allGenerated
-                .map((q) => (q.questionText || "").slice(0, 90))
-                .slice(-60)
-
-              const res = await fetch("/api/admin/generate-competitive-questions", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                credentials: "include",
-                body: JSON.stringify({
-                  exam: activeExamName,
-                  grade: selectedStage || "Comprehensive",
-                  subject: selectedCategoryObj.title,
-                  chapters: selectedTopics.length > 0 ? selectedTopics : [activeExamName],
-                  topics: selectedTopics,
-                  syllabusText: uploadedSyllabusText,
-                  difficulty: difficultyRatio,
-                  difficultyCounts: batch.difficultyCounts,
-                  questionCount: batch.count,
-                  questionPattern: "mixed",
-                  blueprintFormats: [
-                    {
-                      id: batch.formatId,
-                      label: batch.formatLabel,
-                      count: batch.count,
-                      marks: batch.marks,
-                      checked: true,
-                    },
-                  ],
-                  marksPerQuestion: batch.marks || 4,
-                  negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
-                  focusPYQ: true,
-                  isEditSession: Boolean(editingExamId),
-                  ...(editingExamId
-                    ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
-                    : {}),
-                  existingQuestions: existingTexts,
-                  fastPartialReturn: true,
-                  stream: false,
-                }),
-              })
-
-              if (!res.ok) {
-                const errData = await res.json().catch(() => ({}))
-                throw new Error(errData.error || `Server error ${res.status}`)
-              }
-
-              const data = await res.json()
-              if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
-                const uniqueNew: GeneratedQuestionItem[] = []
-                for (const q of data.questions) {
-                  const norm = (q.questionText || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                  if (norm && !seenTexts.has(norm)) {
-                    seenTexts.add(norm)
-                    uniqueNew.push({
-                      ...q,
-                      type: q.type || "mcq",
-                      chapter: q.chapter || activeExamName,
-                    })
-                  }
-                }
-
-                if (uniqueNew.length > 0) {
-                  if (editingExamId) setHasRegeneratedQuestions(true)
-                  allGenerated = [...allGenerated, ...uniqueNew]
-                  showQuestions(allGenerated)
-
-                  if (!openedReview) {
-                    openedReview = true
-                    window.scrollTo({ top: 0, behavior: "auto" })
-                  }
-                }
-                batchSuccess = true
-              } else {
-                throw new Error("No questions in batch")
-              }
+              await runSingleBatch(batch, batch.formatId === "diagram")
+              batchSuccess = true
             } catch (bErr: any) {
               retries--
               if (retries < 0) {
@@ -1110,6 +1516,33 @@ function OtherExamsContent() {
 
       await Promise.all(activeWorkers)
 
+      // Automatic deficit top-up (up to 3 sequential passes with full dedup list) so papers finish cleanly at exact target
+      for (let topUpPass = 0; topUpPass < 3 && allGenerated.length < totalQuestions; topUpPass++) {
+        const deficit = totalQuestions - allGenerated.length
+        const cellDef = pickNextDeficitCell(allGenerated)
+        const chunkLimit = cellDef.formatId === "diagram" ? 2 : 5
+        const take = Math.min(deficit, Math.max(1, cellDef.needed), chunkLimit)
+        if (take <= 0) break
+
+        try {
+          await runSingleBatch(
+            {
+              id: `topup_${topUpPass}_${cellDef.formatId}`,
+              formatId: cellDef.formatId,
+              formatLabel: cellDef.formatLabel,
+              count: take,
+              marks: cellDef.marks,
+              targetTopic: cellDef.targetTopic,
+              topicIndex: cellDef.topicIndex,
+              difficultyCounts: sliceDifficultyDeficit(effectiveDifficultyCounts, allGenerated, take),
+            },
+            true
+          )
+        } catch (tErr: any) {
+          console.warn("[OtherExams] Auto top-up pass failed:", tErr?.message)
+        }
+      }
+
       if (allGenerated.length === 0) {
         throw new Error(batchErrors[0] || "No questions were created. Please verify your connection and try again.")
       }
@@ -1117,7 +1550,11 @@ function OtherExamsContent() {
       if (editingExamId && typeof window !== "undefined") {
         window.dispatchEvent(new Event("institute-settings-updated"))
       }
-      toast.success(`Generated ${allGenerated.length} questions successfully!`)
+      if (allGenerated.length === totalQuestions) {
+        toast.success(`Generated all ${allGenerated.length} unique questions successfully!`)
+      } else {
+        toast.success(`Generated ${allGenerated.length} of ${totalQuestions} unique questions.`)
+      }
     } catch (err: any) {
       if (prevBackup.length > 0) {
         setGeneratedQuestions(prevBackup)
@@ -1135,10 +1572,10 @@ function OtherExamsContent() {
     }
   }
 
-  // Generate missing questions
+  // Generate missing questions — strictly respects exact deficit format, topic, dedup, and totalQuestions cap
   const handleGenerateMissing = async () => {
-    const missingCount = Math.max(0, totalQuestions - generatedQuestions.length)
-    if (missingCount <= 0 || isGeneratingMissing) return
+    const initialMissing = Math.max(0, totalQuestions - generatedQuestions.length)
+    if (initialMissing <= 0 || isGeneratingMissing) return
 
     if (editingExamId && !activeEditRegenBatchRef.current) {
       activeEditRegenBatchRef.current =
@@ -1148,61 +1585,152 @@ function OtherExamsContent() {
     }
     setIsGeneratingMissing(true)
     setErrorMsg(null)
-    const existingTexts = generatedQuestions.map((q) => q.questionText)
+
+    const dedup = new QuestionDeduplicator(
+      generatedQuestions.map((q) => ({
+        id: q.id,
+        questionText: q.questionText,
+        options: q.options,
+        questionImage: q.questionImage,
+      }))
+    )
+    let working = [...generatedQuestions]
+    let addedTotal = 0
+    const activeFormats = blueprintFormats.filter((f) => f.checked && Number(f.count) > 0)
+    const formatAllocations = activeFormats.map((fmt) => ({
+      formatId: normalizeFormatInput(fmt.id),
+      formatLabel: fmt.name,
+      count: Number(fmt.count) || 0,
+      marks: Number(fmt.marks) || 4,
+    }))
+    const topicTargets = selectedTopics.map((topic) => ({
+      topic,
+      count: effectiveTopicCounts[topic] || 0,
+    }))
+    const plannedMatrix = computeTopicFormatMatrix(formatAllocations, topicTargets)
 
     try {
-      const requestCount = Math.min(missingCount, 3)
-      const res = await fetch("/api/admin/generate-competitive-questions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          exam: activeExamName,
-          grade: selectedStage || "Comprehensive",
-          subject: selectedCategoryObj.title,
-          chapters: selectedTopics.length > 0 ? selectedTopics : [activeExamName],
-          topics: selectedTopics,
-          syllabusText: uploadedSyllabusText,
-          difficulty: difficultyRatio,
-          questionCount: requestCount,
-          questionPattern: "mixed",
-          blueprintFormats: blueprintFormats.map((f) => ({
-            ...f,
-            count: Math.min(Number(f.count) || 0, requestCount),
-          })),
-          marksPerQuestion: 4,
-          negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
-          focusPYQ: true,
-          isEditSession: Boolean(editingExamId),
-          ...(editingExamId
-            ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
-            : {}),
-          existingQuestions: existingTexts.map((t) => (t || "").slice(0, 90)).slice(-60),
-          isDeficitTopUp: true,
-          fastPartialReturn: true,
-          stream: false,
-        }),
-      })
+      for (let pass = 0; pass < 3 && working.length < totalQuestions; pass++) {
+        const missingCount = totalQuestions - working.length
+        if (missingCount <= 0) break
 
-      const data = await res.json()
-      if (res.ok && data.success && Array.isArray(data.questions) && data.questions.length > 0) {
+        // Pick the exact (topic, format) cell with largest remaining deficit so formats stay balanced per topic
+        const byTopicFormat = new Map<string, number>()
+        const byFormat = new Map<string, number>()
+        const byTopic = new Map<string, number>()
+        for (const q of working) {
+          const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
+          const tLabel = resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General")
+          byFormat.set(norm, (byFormat.get(norm) || 0) + 1)
+          byTopic.set(tLabel, (byTopic.get(tLabel) || 0) + 1)
+          byTopicFormat.set(`${tLabel}::${norm}`, (byTopicFormat.get(`${tLabel}::${norm}`) || 0) + 1)
+        }
+        const cellDef = pickNextDeficitTopicFormat(
+          plannedMatrix,
+          formatAllocations,
+          topicTargets,
+          byTopicFormat,
+          byFormat,
+          byTopic,
+          missingCount
+        )
+        const canonicalFmt = cellDef.formatId
+        const chunkCap = canonicalFmt === "diagram" ? 2 : 5
+        const requestCount = Math.min(missingCount, Math.max(1, cellDef.needed), chunkCap)
+        const deficitTopic = cellDef.targetTopic
+        const targetFmt = activeFormats.find((f) => normalizeFormatInput(f.id) === canonicalFmt) || activeFormats[0]
+
+        const existingTexts = working
+          .map((q) => (q.questionText || "").trim().slice(0, 220))
+          .filter(Boolean)
+          .slice(-80)
+
+        const res = await fetch("/api/admin/generate-competitive-questions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            exam: activeExamName,
+            grade: selectedStage || "Comprehensive",
+            subject: selectedCategoryObj.title,
+            chapters: deficitTopic
+              ? [deficitTopic]
+              : selectedTopics.length > 0
+                ? selectedTopics
+                : [activeExamName],
+            topics: deficitTopic ? [deficitTopic] : selectedTopics,
+            syllabusText: uploadedSyllabusText,
+            difficulty: difficultyRatio === "custom" ? "mixed" : difficultyRatio,
+            difficultyRatio: effectiveDifficultyCounts,
+            difficultyCounts: sliceDifficultyDeficit(effectiveDifficultyCounts, working, requestCount),
+            questionCount: requestCount,
+            questionPattern: canonicalFmt,
+            batchIndex: pass + working.length,
+            blueprintFormats: [
+              {
+                id: canonicalFmt,
+                label: targetFmt?.name || canonicalFmt,
+                count: requestCount,
+                marks: Number(targetFmt?.marks) || 4,
+                checked: true,
+              },
+            ],
+            marksPerQuestion: Number(targetFmt?.marks) || 4,
+            negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
+            focusPYQ: true,
+            isEditSession: Boolean(editingExamId),
+            ...(editingExamId
+              ? { editExamId, editRegenBatchId: activeEditRegenBatchRef.current || undefined }
+              : {}),
+            existingQuestions: existingTexts,
+            isDeficitTopUp: true,
+            fastPartialReturn: false,
+            stream: false,
+          }),
+        })
+
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.success || !Array.isArray(data.questions) || data.questions.length === 0) {
+          break
+        }
+
+        const remainingRoom = totalQuestions - working.length
+        const uniqueNew: GeneratedQuestionItem[] = []
+        for (const q of data.questions) {
+          if (uniqueNew.length >= remainingRoom) break
+          const candidate: GeneratedQuestionItem = {
+            ...q,
+            type: q.type || "mcq",
+            chapter: deficitTopic || q.chapter || activeExamName,
+          }
+          if (!dedup.check(candidate as any).isDuplicate) {
+            dedup.add(candidate as any)
+            uniqueNew.push(candidate)
+          }
+        }
+
+        if (uniqueNew.length === 0) {
+          break
+        }
+
+        addedTotal += uniqueNew.length
+        const combined = [...working, ...uniqueNew]
+        working =
+          selectedTopics.length > 0 ? sortQuestionsByTopics(combined, selectedTopics) : combined
+        setGeneratedQuestions(working)
+        setSelectedQuestionIds(new Set(working.map((q) => q.id)))
+      }
+
+      if (addedTotal > 0) {
         if (editingExamId) {
           setHasRegeneratedQuestions(true)
           if (typeof window !== "undefined") {
             window.dispatchEvent(new Event("institute-settings-updated"))
           }
         }
-        const newItems: GeneratedQuestionItem[] = data.questions.map((q: any) => ({
-          ...q,
-          type: q.type || "mcq",
-          chapter: q.chapter || activeExamName,
-        }))
-        const updated = [...generatedQuestions, ...newItems]
-        setGeneratedQuestions(updated)
-        setSelectedQuestionIds(new Set(updated.map((q) => q.id)))
-        toast.success(`Generated ${data.questions.length} more question(s)! Total: ${updated.length}/${totalQuestions}`)
+        toast.success(`Generated ${addedTotal} unique question(s)! Total: ${working.length}/${totalQuestions}`)
       } else {
-        toast.error("Could not generate remaining questions.")
+        toast.error("Could not generate unique remaining questions. Please try again.")
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to generate missing questions.")
@@ -1230,31 +1758,179 @@ function OtherExamsContent() {
     })
   }
 
-  const handleSaveEdit = () => {
+  const openEditQuestion = (q: GeneratedQuestionItem) => {
+    const normFmt = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
+    const isChoiceFormat = normFmt !== "fib" && normFmt !== "descriptive" && normFmt !== "true_false"
+    const normalizedOptions = isChoiceFormat
+      ? (() => {
+          const opts = Array.isArray(q.options) ? [...q.options] : ["", "", "", ""]
+          while (opts.length < 4) opts.push("")
+          return opts
+        })()
+      : Array.isArray(q.options)
+        ? [...q.options]
+        : []
+    const normalizedOptImgs = Array.isArray(q.optionImages) ? [...q.optionImages] : ["", "", "", ""]
+    while (normalizedOptImgs.length < 4) normalizedOptImgs.push("")
+
+    setEditingQuestion({
+      _id: q.id,
+      examTargets: [],
+      subject: q.subject || selectedCategoryObj.title,
+      classLevel: q.grade || selectedStage || "12",
+      chapter: q.chapter || activeExamName || "General",
+      topic: q.topic || q.chapter || "",
+      isPYQ: Boolean(q.isPYQ || q.pyqReference),
+      pyqYear: q.pyqYear ?? null,
+      pyqReference: q.pyqReference || "",
+      questionFormat: normFmt,
+      type: q.type || "mcq",
+      difficulty: q.difficulty || "medium",
+      questionText: q.questionText || "",
+      questionImage: q.questionImage || "",
+      options: normalizedOptions,
+      optionImages: normalizedOptImgs,
+      correctAnswer: Array.isArray(q.correctAnswer)
+        ? [...q.correctAnswer]
+        : String(q.correctAnswer ?? ""),
+      blanks: Array.isArray(q.blanks) ? q.blanks : undefined,
+      explanation: q.explanation || "",
+      marks: q.marks || 4,
+      negativeMark: q.negativeMark ?? (negativeMarkingEnabled ? negativeMarkPenalty : 0),
+    })
+  }
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault()
     if (!editingQuestion) return
+    const check = normalizeQuestionBeforeSave(editingQuestion)
+    if (!check.ok) {
+      toast.error(check.error)
+      return
+    }
+    const q = check.question
+    const id = q._id || ""
+    const hasOptImgs =
+      Array.isArray(q.optionImages) && q.optionImages.some((u) => Boolean(u && u.trim()))
+    const cleanType: GeneratedQuestionItem["type"] =
+      q.questionFormat === "mcq_multi"
+        ? "mcq_multi"
+        : q.questionFormat === "assertion"
+          ? "assertion"
+          : q.questionFormat === "diagram"
+            ? "diagram"
+            : q.questionFormat === "true_false"
+              ? "truefalse"
+              : q.questionFormat === "fib"
+                ? "fillblanks"
+                : q.questionFormat === "descriptive"
+                  ? "descriptive"
+                  : "mcq"
+
     setGeneratedQuestions((prev) =>
-      prev.map((q) => (q.id === editingQuestion.id ? editingQuestion : q))
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              type: cleanType,
+              questionFormat: q.questionFormat,
+              questionText: q.questionText,
+              questionImage: q.questionImage?.trim() || undefined,
+              options: q.options,
+              optionImages: hasOptImgs ? q.optionImages : undefined,
+              blanks: q.blanks,
+              correctAnswer: q.correctAnswer,
+              explanation: q.explanation,
+              difficulty: q.difficulty,
+              chapter: q.chapter,
+              topic: q.topic || q.chapter,
+              subject: q.subject,
+              grade: q.classLevel,
+              marks: Number(q.marks) || item.marks || 4,
+              negativeMark: Math.max(0, Number(q.negativeMark) || 0),
+              pyqReference: q.pyqReference || undefined,
+            }
+          : item
+      )
     )
     setEditingQuestion(null)
     toast.success("Question updated successfully")
   }
 
-  // Format counts for filter pills in Step 4
-  const formatCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: generatedQuestions.length }
+  // Topic groups for Step 4 filter pills (matches Entrance Exam subject tabs)
+  const topicGroups = useMemo(() => {
+    const counts = new Map<string, number>()
     for (const q of generatedQuestions) {
+      const label = resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General")
+      counts.set(label, (counts.get(label) || 0) + 1)
+    }
+    const ordered: Array<{ name: string; count: number }> = []
+    const added = new Set<string>()
+    for (const t of selectedTopics) {
+      const cnt = counts.get(t) || 0
+      if (cnt > 0) {
+        ordered.push({ name: t, count: cnt })
+        added.add(t)
+      }
+    }
+    for (const [name, count] of counts.entries()) {
+      if (!added.has(name)) ordered.push({ name, count })
+    }
+    return ordered
+  }, [generatedQuestions, selectedTopics, activeExamName])
+
+  // Format counts for filter pills in Step 4 (scoped to active topicFilter)
+  const topicScopedQuestions = useMemo(() => {
+    if (topicFilter === "all") return generatedQuestions
+    return generatedQuestions.filter(
+      (q) => resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General") === topicFilter
+    )
+  }, [generatedQuestions, topicFilter, selectedTopics, activeExamName])
+
+  const formatCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: topicScopedQuestions.length }
+    for (const q of topicScopedQuestions) {
       const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
       const f = norm === "mcq_single" ? "mcq" : norm
       counts[f] = (counts[f] || 0) + 1
     }
     return counts
-  }, [generatedQuestions])
+  }, [topicScopedQuestions])
 
-  // Filter questions by format in Step 4
+  // Filter questions by both topic and format in Step 4
   const filteredQuestions = useMemo(() => {
-    if (formatFilter === "all") return generatedQuestions
-    return generatedQuestions.filter((q) => (q.questionFormat || q.type) === formatFilter)
-  }, [generatedQuestions, formatFilter])
+    if (formatFilter === "all") return topicScopedQuestions
+    return topicScopedQuestions.filter((q) => {
+      const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
+      const f = norm === "mcq_single" ? "mcq" : norm
+      return f === formatFilter || (q.questionFormat || q.type) === formatFilter
+    })
+  }, [topicScopedQuestions, formatFilter])
+
+  const orderedPaperSections = useMemo(
+    () =>
+      groupQuestionsForPaper(filteredQuestions, {
+        layoutMode: paperLayoutMode,
+        formatOrder,
+        topicOrder: selectedTopics,
+        normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
+        fallbackTopic: activeExamName || "General",
+      }),
+    [filteredQuestions, paperLayoutMode, formatOrder, selectedTopics, activeExamName]
+  )
+
+  const orderedQuestionNumberMap = useMemo(() => {
+    const orderedAll = orderQuestionsForPaper(generatedQuestions, {
+      layoutMode: paperLayoutMode,
+      formatOrder,
+      topicOrder: selectedTopics,
+      normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
+      fallbackTopic: activeExamName || "General",
+    })
+    const map = new Map<string, number>()
+    orderedAll.forEach((q, idx) => map.set(q.id, idx + 1))
+    return map
+  }, [generatedQuestions, paperLayoutMode, formatOrder, selectedTopics, activeExamName])
 
   // Step 7: Final Publish Exam
   const handlePublishExam = async () => {
@@ -1305,22 +1981,42 @@ function OtherExamsContent() {
         } as any
       })
 
-      const sectionTypeOrder = ["mcq", "mcq_multi", "diagram", "assertion", "truefalse", "fillblanks", "descriptive"]
-      const sectionTypeLabels: Record<string, string> = {
-        mcq: "Multiple Choice Questions",
-        mcq_multi: "Multiple-Correct Questions",
-        diagram: "Diagram & Visual Questions",
-        assertion: "Assertion & Reason",
-        truefalse: "True / False Questions",
-        fillblanks: "Fill in the Blanks",
-        descriptive: "Descriptive Questions",
-      }
-      const presentTypes = sectionTypeOrder.filter((t) => normalizedQuestions.some((q) => q.type === t))
+      const groupedSections = groupQuestionsForPaper(normalizedQuestions, {
+        layoutMode: paperLayoutMode,
+        formatOrder,
+        topicOrder: selectedTopics,
+        normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
+        fallbackTopic: activeExamName || "General",
+      })
 
       let runningCount = 1
       const sections =
-        presentTypes.length <= 1
-          ? [
+        groupedSections.length > 0
+          ? groupedSections.map((group) => {
+              const qs = group.subsections.flatMap((sub) => sub.questions)
+              const startNum = runningCount
+              const endNum = runningCount + qs.length - 1
+              runningCount = endNum + 1
+              const allDescriptive = qs.every((q) => q.type === "descriptive")
+              const dominantType = qs[0]?.type || "mcq"
+              return {
+                name:
+                  groupedSections.length === 1 && paperLayoutMode === "by_format"
+                    ? `${activeExamName} (${selectedStage})`
+                    : group.title,
+                ...(paperLayoutMode === "by_topic" ? { subject: group.title } : {}),
+                type: dominantType,
+                questionRange: `${startNum}-${endNum}`,
+                negativeMarking: allDescriptive ? false : isNegativeEnabled,
+                sectionNegativeMark: allDescriptive
+                  ? 0
+                  : isNegativeEnabled
+                    ? negativeMarkPenalty
+                    : 0,
+                questions: qs,
+              }
+            })
+          : [
               {
                 name: `${activeExamName} (${selectedStage})`,
                 type: normalizedQuestions[0]?.type || "mcq",
@@ -1330,20 +2026,6 @@ function OtherExamsContent() {
                 questions: normalizedQuestions,
               },
             ]
-          : presentTypes.map((secType) => {
-              const qs = normalizedQuestions.filter((q) => q.type === secType)
-              const startNum = runningCount
-              const endNum = runningCount + qs.length - 1
-              runningCount = endNum + 1
-              return {
-                name: `${activeExamName} — ${sectionTypeLabels[secType] || "Questions"}`,
-                type: secType,
-                questionRange: `${startNum}-${endNum}`,
-                negativeMarking: secType === "descriptive" ? false : isNegativeEnabled,
-                sectionNegativeMark: secType === "descriptive" ? 0 : (isNegativeEnabled ? negativeMarkPenalty : 0),
-                questions: qs,
-              }
-            })
 
       const endpoint = editingExamId ? `/api/exams/${editingExamId}` : "/api/exams"
       const method = editingExamId ? "PUT" : "POST"
@@ -2014,9 +2696,9 @@ function OtherExamsContent() {
                           type="button"
                           onClick={() => {
                             if (isAdded) {
-                              setSelectedTopics((prev) => prev.filter((t) => t !== sug))
+                              handleRemoveTopic(sug)
                             } else {
-                              setSelectedTopics((prev) => [...prev, sug])
+                              applyAddedTopics([sug])
                             }
                           }}
                           className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-all cursor-pointer ${
@@ -2088,13 +2770,205 @@ function OtherExamsContent() {
               </div>
             </div>
 
+            {/* Per-Topic Question Count Allocation & Order (matches PYQ section UI) */}
+            {selectedTopics.length > 0 && (
+              <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                    Set How Many Questions per Topic
+                  </h4>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedTopics.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleSplitTopicCountsEvenly}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-[#324158] cursor-pointer"
+                      >
+                        Split Evenly
+                      </button>
+                    )}
+                    <span
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold tabular-nums ${
+                        hasTopicCountMismatch
+                          ? "bg-rose-50 border-rose-200 text-rose-700"
+                          : "bg-[#eaf0f8] border-[#324158]/20 text-[#324158]"
+                      }`}
+                    >
+                      Allocated: {totalTopicAllocated} / {totalQuestions} Q
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200/80 overflow-hidden bg-white">
+                  <div className="hidden sm:grid grid-cols-12 gap-3 px-4 py-2.5 bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-700">
+                    <span className="col-span-2">Order</span>
+                    <span className="col-span-6">Topic</span>
+                    <span className="col-span-3 text-center">Questions Count</span>
+                    <span className="col-span-1 text-right">Remove</span>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {selectedTopics.map((topic, idx) => {
+                      const val = effectiveTopicCounts[topic] ?? 0
+                      const draftVal =
+                        topicCountDrafts[topic] !== undefined
+                          ? topicCountDrafts[topic]
+                          : String(val)
+                      return (
+                        <div
+                          key={topic}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 px-4 py-2.5 items-center"
+                        >
+                          <div className="sm:col-span-2 flex items-center gap-1.5">
+                            <span className="w-6 h-6 rounded-full bg-[#324158] text-white text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            {selectedTopics.length > 1 && (
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveTopicRow(idx, -1)}
+                                  title="Move topic up"
+                                  aria-label={`Move ${topic} up`}
+                                  className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === selectedTopics.length - 1}
+                                  onClick={() => moveTopicRow(idx, 1)}
+                                  title="Move topic down"
+                                  aria-label={`Move ${topic} down`}
+                                  className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="sm:col-span-6 min-w-0">
+                            <span className="text-xs sm:text-sm font-semibold text-slate-800 break-words">
+                              {topic}
+                            </span>
+                          </div>
+
+                          <div className="sm:col-span-3 flex items-center justify-between sm:justify-center gap-2">
+                            <span className="sm:hidden text-[11px] font-semibold text-slate-500">
+                              Questions:
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={200}
+                              value={draftVal}
+                              onFocus={(e) => e.target.select()}
+                              aria-label={`${topic} questions count`}
+                              onChange={(e) => {
+                                const raw = e.target.value
+                                setHasCustomTopicCounts(true)
+                                setTopicCountDrafts((prev) => ({
+                                  ...prev,
+                                  [topic]: raw,
+                                }))
+                                const parsed = Math.round(Number(raw))
+                                if (raw.trim() !== "" && Number.isFinite(parsed) && parsed >= 0) {
+                                  setTopicCounts((prev) => ({
+                                    ...resolveEffectiveTopicCounts(
+                                      selectedTopics,
+                                      hasCustomTopicCounts ? prev : {},
+                                      totalQuestions
+                                    ),
+                                    [topic]: Math.min(200, parsed),
+                                  }))
+                                }
+                              }}
+                              onBlur={() => {
+                                const resolved = Math.min(
+                                  200,
+                                  Math.max(0, Math.round(Number(topicCountDrafts[topic] ?? val) || 0))
+                                )
+                                setTopicCounts((prev) => ({
+                                  ...resolveEffectiveTopicCounts(
+                                    selectedTopics,
+                                    hasCustomTopicCounts ? prev : {},
+                                    totalQuestions
+                                  ),
+                                  [topic]: resolved,
+                                }))
+                                setTopicCountDrafts((prev) => {
+                                  const next = { ...prev }
+                                  delete next[topic]
+                                  return next
+                                })
+                              }}
+                              className="w-24 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158]"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTopic(topic)}
+                              title="Remove topic"
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Editable Question Formats Table (12 Formats from Page 8 of PDF) */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <span className="text-xs sm:text-sm font-semibold text-slate-900">
                   Question Format Breakdown (Page 8 Blueprint)
                 </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500">Paper / PDF Order:</span>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setPaperLayoutMode("by_format")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                        paperLayoutMode === "by_format"
+                          ? "bg-[#1E293B] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      By Format (Section-wise)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaperLayoutMode("by_topic")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                        paperLayoutMode === "by_topic"
+                          ? "bg-[#1E293B] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      By Topic (Subject-wise)
+                    </button>
+                  </div>
+                </div>
               </div>
+
+              {layoutPreviewText && (
+                <div className="px-3 py-1.5 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[11px] text-[#324158] font-medium flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold">PDF Order:</span>
+                  <span>{layoutPreviewText}</span>
+                </div>
+              )}
 
               <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -2103,6 +2977,7 @@ function OtherExamsContent() {
                       <th className="py-2.5 px-3.5 w-10 text-center">
                         <Check className="w-3.5 h-3.5 mx-auto text-slate-400" />
                       </th>
+                      <th className="py-2.5 px-2 w-20 text-center">ORDER</th>
                       <th className="py-2.5 px-3">QUESTION FORMAT</th>
                       <th className="py-2.5 px-3 w-36 text-center">QUANTITY</th>
                       <th className="py-2.5 px-3 w-36 text-center">MARKS / QUES</th>
@@ -2110,7 +2985,7 @@ function OtherExamsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {blueprintFormats.map((row) => {
+                    {blueprintFormats.map((row, rowIdx) => {
                       const isRowActive = row.checked
                       const subtotal = isRowActive ? (Number(row.count) || 0) * (Number(row.marks) || 0) : 0
 
@@ -2128,6 +3003,30 @@ function OtherExamsContent() {
                               onChange={(e) => updateFormatRow(row.id, { checked: e.target.checked })}
                               className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
                             />
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <div className="flex items-center justify-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={rowIdx === 0}
+                                onClick={() => moveFormatRow(rowIdx, -1)}
+                                title="Move format up"
+                                aria-label={`Move ${row.name} up`}
+                                className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={rowIdx === blueprintFormats.length - 1}
+                                onClick={() => moveFormatRow(rowIdx, 1)}
+                                title="Move format down"
+                                aria-label={`Move ${row.name} down`}
+                                className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
+                            </div>
                           </td>
                           <td className="py-2.5 px-3 font-medium text-slate-800">
                             <span>{row.name}</span>
@@ -2173,10 +3072,25 @@ function OtherExamsContent() {
               </div>
             </div>
 
+            {hasTopicCountMismatch && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700">
+                <span>
+                  Topic total ({totalTopicAllocated} Q) does not match blueprint total ({totalQuestions} Q).
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSplitTopicCountsEvenly}
+                  className="px-2.5 py-1 rounded-md bg-white border border-rose-200 font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer text-[11px]"
+                >
+                  Split Evenly ({totalQuestions} Q)
+                </button>
+              </div>
+            )}
+
             {/* Additional Settings (Page 8 of PDF) */}
-            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* Negative Marking */}
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+              <div className="lg:col-span-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800">Negative Marking</span>
                   <input
@@ -2189,8 +3103,8 @@ function OtherExamsContent() {
                     className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
                   />
                 </div>
-                {negativeMarkingEnabled && (
-                  <div className="flex items-center gap-2 pt-1 flex-wrap">
+                {negativeMarkingEnabled ? (
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-slate-600 font-medium">Penalty:</span>
                     <select
                       value={[0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) ? negativeMarkPenalty : "custom"}
@@ -2201,7 +3115,7 @@ function OtherExamsContent() {
                           setNegativeMarkPenalty(parseFloat(e.target.value))
                         }
                       }}
-                      className="py-1 px-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-slate-800"
+                      className="h-9 flex-1 min-w-[120px] px-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-slate-800"
                     >
                       <option value={0.25}>-0.25 (1/4th penalty)</option>
                       <option value={0.33}>-0.33 (1/3rd penalty)</option>
@@ -2220,51 +3134,36 @@ function OtherExamsContent() {
                           max="10"
                           value={negativeMarkPenalty}
                           onChange={(e) => setNegativeMarkPenalty(Math.max(0, parseFloat(e.target.value) || 0))}
-                          className="w-16 py-1 px-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-slate-800"
+                          className="w-16 h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-slate-800"
                         />
                         <span className="text-[11px] text-slate-500">marks</span>
                       </div>
                     )}
                   </div>
+                ) : (
+                  <div className="h-9 flex items-center px-2.5 rounded-lg border border-dashed border-slate-200 bg-white/70 text-[11px] font-medium text-slate-500">
+                    Disabled — no penalty
+                  </div>
                 )}
               </div>
 
               {/* Difficulty Distribution */}
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
-                <span className="text-xs font-bold text-slate-800 block">Difficulty Distribution</span>
-                <p className="text-[11px] text-slate-500">
-                  Balanced entrance exam standard.
-                </p>
-                <div className="flex gap-1.5 pt-1">
-                  {(["mixed", "easy", "medium", "hard"] as const).map((diff) => (
-                    <button
-                      key={diff}
-                      type="button"
-                      onClick={() => setDifficultyRatio(diff)}
-                      className={`flex-1 py-1 rounded-md text-xs font-semibold capitalize transition-all cursor-pointer ${
-                        difficultyRatio === diff
-                          ? "bg-[#1E293B] text-white"
-                          : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      {diff}
-                    </button>
-                  ))}
-                </div>
+              <div className="lg:col-span-6">
+                {renderDifficultyDistributionCard()}
               </div>
 
               {/* Blueprint Summary */}
-              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+              <div className="lg:col-span-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
                 <span className="text-xs font-bold text-slate-800 block">Paper Blueprint Summary</span>
-                <div className="flex items-center gap-4 pt-1">
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Questions</span>
-                    <span className="text-sm font-bold text-slate-900">{totalQuestions}</span>
+                <div className="h-9 flex items-center gap-4 px-3 rounded-lg border border-slate-200 bg-white">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[10px] uppercase font-bold text-slate-400">Questions</span>
+                    <span className="text-sm font-bold text-slate-900 tabular-nums">{totalQuestions}</span>
                   </div>
-                  <div className="h-6 w-px bg-slate-200" />
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Marks</span>
-                    <span className="text-sm font-bold text-slate-900">{totalCalculatedMarks}</span>
+                  <div className="h-4 w-px bg-slate-200" />
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[10px] uppercase font-bold text-slate-400">Marks</span>
+                    <span className="text-sm font-bold text-slate-900 tabular-nums">{totalCalculatedMarks}</span>
                   </div>
                 </div>
               </div>
@@ -2358,10 +3257,15 @@ function OtherExamsContent() {
             {/* Top Header & Exam Title */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
                     {generatedQuestions.length} Questions Generated for {activeExamName}
                   </h2>
+                  {generatedQuestions.length > 0 && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] text-[11px] font-semibold tabular-nums">
+                      Easy: {actualDifficultyCounts.easy} · Medium: {actualDifficultyCounts.medium} · Hard: {actualDifficultyCounts.hard}
+                    </span>
+                  )}
                   {isGenerating && <Loader2 className="w-4 h-4 animate-spin text-[#324158]" />}
                 </div>
               </div>
@@ -2440,6 +3344,32 @@ function OtherExamsContent() {
                   <FileText className="w-3.5 h-3.5 text-[#324158]" />
                   <span>Print Teacher Solutions</span>
                 </button>
+
+                {/* Paper / PDF Layout Order Switch */}
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setPaperLayoutMode("by_format")}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                      paperLayoutMode === "by_format"
+                        ? "bg-[#324158] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    By Format
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaperLayoutMode("by_topic")}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                      paperLayoutMode === "by_topic"
+                        ? "bg-[#324158] text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    By Topic
+                  </button>
+                </div>
               </div>
 
               {/* Right Side: Proceed Button */}
@@ -2457,6 +3387,43 @@ function OtherExamsContent() {
               </button>
             </div>
 
+            {/* Topic Filter Tabs (matches PYQ/Entrance Exam subject tabs) */}
+            {topicGroups.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex-wrap pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopicFilter("all")
+                    setFormatFilter("all")
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer border ${
+                    topicFilter === "all"
+                      ? "bg-[#324158] border-[#324158] text-white shadow-xs"
+                      : "bg-white border-slate-200 text-slate-600 hover:bg-[#eaf0f8] hover:border-[#324158]/30"
+                  }`}
+                >
+                  All Topics ({generatedQuestions.length})
+                </button>
+                {topicGroups.map((tg) => (
+                  <button
+                    key={tg.name}
+                    type="button"
+                    onClick={() => {
+                      setTopicFilter(tg.name)
+                      setFormatFilter("all")
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer border ${
+                      topicFilter === tg.name
+                        ? "bg-[#324158] border-[#324158] text-white shadow-xs"
+                        : "bg-white border-slate-200 text-slate-600 hover:bg-[#eaf0f8] hover:border-[#324158]/30"
+                    }`}
+                  >
+                    {tg.name} ({tg.count})
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Format Filter Tabs */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex-wrap pt-1">
               <button
@@ -2468,7 +3435,7 @@ function OtherExamsContent() {
                     : "bg-white border-slate-200 text-slate-600 hover:bg-primary/5 hover:border-primary/30"
                 }`}
               >
-                All ({generatedQuestions.length})
+                All ({topicScopedQuestions.length})
               </button>
               {Object.entries(formatCounts)
                 .filter(([k]) => k !== "all")
@@ -2557,40 +3524,75 @@ function OtherExamsContent() {
               </div>
             )}
 
-            {/* Questions List */}
-            <div className="space-y-4">
+            {/* Questions List (Grouped by Format or Topic matching PDF & Published Exam) */}
+            <div className="space-y-6">
               {filteredQuestions.length === 0 ? (
                 <div className="py-12 text-center text-slate-400 text-sm">
                   No questions match the current filter.
                 </div>
               ) : (
-                filteredQuestions.map((q, idx) => {
-                  const isSelected = selectedQuestionIds.has(q.id)
-                  const isExpanded = expandedSolutions.has(q.id)
-                  const parsedAR = parseAssertionReason(q.questionText)
-                  const qFormat = q.questionFormat || q.type || "mcq"
-
+                orderedPaperSections.map((sec, secIdx) => {
+                  const secLetter = String.fromCharCode(65 + (secIdx % 26))
+                  const showSectionHeader =
+                    orderedPaperSections.length > 1 || sec.subsections.length > 1
                   return (
-                    <div
-                      key={q.id}
-                      className={`p-5 rounded-2xl border transition-all ${
-                        isSelected
-                          ? "bg-white border-slate-300 shadow-xs"
-                          : "bg-slate-50/60 border-slate-200 opacity-60"
-                      }`}
-                    >
-                      {/* Top Header of Question Card */}
-                      <div className="flex items-start justify-between gap-3 mb-3">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleQuestionSelection(q.id)}
-                            className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
-                          />
-                          <span className="font-bold text-xs sm:text-sm text-slate-900">
-                            Q{idx + 1}
+                    <div key={sec.key} className="space-y-4">
+                      {showSectionHeader && (
+                        <div className="rounded-xl border border-[#324158]/25 bg-[#eaf0f8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wide text-[#324158]">
+                            Section {secLetter} — {sec.title}
+                          </h3>
+                          <span className="text-[11px] font-semibold text-[#324158] tabular-nums">
+                            {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks
                           </span>
+                        </div>
+                      )}
+
+                      {sec.subsections.map((sub) => {
+                        const showSubHeader =
+                          sec.subsections.length > 1 || (showSectionHeader && selectedTopics.length > 1)
+                        return (
+                          <div key={`${sec.key}::${sub.key}`} className="space-y-3">
+                            {showSubHeader && (
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-1.5 px-1">
+                                <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                                  {sub.title}
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                  {sub.count} Q
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="space-y-4">
+                              {sub.questions.map((q) => {
+                                const displayQNum = orderedQuestionNumberMap.get(q.id) || 1
+                                const isSelected = selectedQuestionIds.has(q.id)
+                                const isExpanded = expandedSolutions.has(q.id)
+                                const parsedAR = parseAssertionReason(q.questionText)
+                                const qFormat = q.questionFormat || q.type || "mcq"
+
+                                return (
+                                  <div
+                                    key={q.id}
+                                    className={`p-5 rounded-2xl border transition-all ${
+                                      isSelected
+                                        ? "bg-white border-slate-300 shadow-xs"
+                                        : "bg-slate-50/60 border-slate-200 opacity-60"
+                                    }`}
+                                  >
+                                    {/* Top Header of Question Card */}
+                                    <div className="flex items-start justify-between gap-3 mb-3">
+                                      <div className="flex items-center gap-2.5 flex-wrap">
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          onChange={() => toggleQuestionSelection(q.id)}
+                                          className="w-4 h-4 rounded text-slate-900 focus:ring-slate-900 cursor-pointer"
+                                        />
+                                        <span className="font-bold text-xs sm:text-sm text-slate-900">
+                                          Q{displayQNum}
+                                        </span>
                           <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase border ${
                             qFormat === "assertion"
                               ? "bg-[#eaf0f8] text-[#324158] border-[#324158]/20"
@@ -2622,7 +3624,7 @@ function OtherExamsContent() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setEditingQuestion(q)}
+                            onClick={() => openEditQuestion(q)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                             title="Edit Question"
                           >
@@ -2704,7 +3706,15 @@ function OtherExamsContent() {
                                   }`}>
                                     {optLetter}
                                   </span>
-                                  <div className="flex-1 leading-snug">
+                                  <div className="flex-1 leading-snug space-y-1.5">
+                                    {q.optionImages?.[oi] && (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={q.optionImages[oi]}
+                                        alt={`Option ${optLetter}`}
+                                        className="max-h-28 max-w-full rounded-lg border border-slate-200 bg-white object-contain p-1"
+                                      />
+                                    )}
                                     <MathRenderer content={opt} />
                                   </div>
                                 </div>
@@ -2740,6 +3750,13 @@ function OtherExamsContent() {
                           <MathRenderer content={q.explanation || "No explanation provided."} />
                         </div>
                       )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
                   )
                 })
@@ -3027,7 +4044,7 @@ function OtherExamsContent() {
                         Difficulty Level
                       </span>
                       <span className="text-xs font-medium text-slate-800 text-left sm:text-right break-words">
-                        {difficultyRatio.toUpperCase()}
+                        {difficultyRatio === "mixed" ? "BALANCED" : difficultyRatio.toUpperCase()} (Easy: {effectiveDifficultyCounts.easy}, Medium: {effectiveDifficultyCounts.medium}, Hard: {effectiveDifficultyCounts.hard})
                       </span>
                     </div>
                   </div>
@@ -3681,88 +4698,16 @@ function OtherExamsContent() {
           </div>
         )}
 
-        {/* ─── INLINE EDIT MODAL ─── */}
-        {editingQuestion && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-slate-900">Edit Question</h3>
-                <button onClick={() => setEditingQuestion(null)} className="text-slate-400 hover:text-slate-700">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-900 block mb-1">Question Statement:</label>
-                <textarea
-                  rows={3}
-                  value={editingQuestion.questionText}
-                  onChange={(e) => setEditingQuestion({ ...editingQuestion, questionText: e.target.value })}
-                  className="w-full p-2.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-slate-800"
-                />
-              </div>
-
-              {/* Options */}
-              {Array.isArray(editingQuestion.options) && (
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-slate-900 block">Options:</label>
-                  {editingQuestion.options.map((opt, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <span className="w-5 text-xs font-bold text-slate-500">{["A", "B", "C", "D"][i] || i + 1}:</span>
-                      <input
-                        type="text"
-                        value={opt}
-                        onChange={(e) => {
-                          const updated = [...editingQuestion.options]
-                          updated[i] = e.target.value
-                          setEditingQuestion({ ...editingQuestion, options: updated })
-                        }}
-                        className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs font-semibold text-slate-900 block mb-1">Correct Answer:</label>
-                <input
-                  type="text"
-                  value={Array.isArray(editingQuestion.correctAnswer) ? editingQuestion.correctAnswer.join(", ") : editingQuestion.correctAnswer}
-                  onChange={(e) => setEditingQuestion({ ...editingQuestion, correctAnswer: e.target.value })}
-                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-900 block mb-1">Explanation:</label>
-                <textarea
-                  rows={2}
-                  value={editingQuestion.explanation}
-                  onChange={(e) => setEditingQuestion({ ...editingQuestion, explanation: e.target.value })}
-                  className="w-full p-2.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-slate-800"
-                />
-              </div>
-
-              <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingQuestion(null)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEdit}
-                  className="px-5 py-2 rounded-lg bg-[#1E293B] text-white text-xs font-semibold shadow-sm"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* ─── QUESTION EDITOR MODAL (Same editor as Admin PYQ Question Bank) ─── */}
+        <QuestionBankQuestionEditorModal
+          question={editingQuestion}
+          mode="edit"
+          variant="other"
+          topicSuggestions={selectedTopics}
+          onClose={() => setEditingQuestion(null)}
+          onChange={setEditingQuestion}
+          onSubmit={handleSaveEdit}
+        />
 
         {/* ─── PRINTABLE EXAM PAPER MODAL ─── */}
         {showPrintModal && (
@@ -3785,6 +4730,9 @@ function OtherExamsContent() {
             durationMinutes={examDuration}
             defaultMode={printMode}
             instituteName={coachingName}
+            paperLayoutMode={paperLayoutMode}
+            formatOrder={formatOrder}
+            topicOrder={selectedTopics}
           />
         )}
       </div>

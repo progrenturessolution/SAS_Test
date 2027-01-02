@@ -5,6 +5,7 @@ import GlobalSettings from "@/models/GlobalSettings"
 import Institute from "@/models/Institute"
 import Department from "@/models/Department"
 import User from "@/models/User"
+import { maskApiKey } from "@/lib/smsGateway"
 import { isDepartmentSession, isTeamMemberSession, normalizeOrganizationType } from "@/lib/tenantScope"
 
 // GET /api/admin/settings
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
     // 1. If logged in as Coaching Institute, College, or Department Coordinator, return organization profile & branding
     if (session.instituteId) {
       const institute = (await Institute.findById(session.instituteId)
-        .select("name code email phone address city contactPerson logo themeColor validUntil status limits adminPassword organizationType")
+        .select("name code email phone address city contactPerson logo themeColor validUntil status limits adminPassword organizationType smsGateway")
         .lean()) as any
 
       if (!institute) {
@@ -91,6 +92,20 @@ export async function GET(req: Request) {
           validUntil: institute.validUntil ? new Date(institute.validUntil).toISOString() : null,
           status: institute.status || "active",
           limits: institute.limits || null,
+          smsGateway: isDept
+            ? null
+            : {
+                enabled: Boolean(institute.smsGateway?.enabled),
+                provider: "textbee",
+                deviceId: institute.smsGateway?.deviceId || "",
+                simSlotIndex:
+                  institute.smsGateway?.simSlotIndex === 0 ||
+                  institute.smsGateway?.simSlotIndex === 1
+                    ? institute.smsGateway.simSlotIndex
+                    : null,
+                hasApiKey: Boolean(institute.smsGateway?.apiKey),
+                apiKeyMasked: maskApiKey(institute.smsGateway?.apiKey),
+              },
         },
       })
     }
@@ -225,6 +240,51 @@ export async function POST(req: Request) {
         }
       }
 
+      // Handle per-organization Android SMS Gateway (TextBee) settings
+      if (body.smsGateway && typeof body.smsGateway === "object") {
+        const currentGw = institute.smsGateway || {
+          enabled: false,
+          provider: "textbee" as const,
+          apiKey: "",
+          deviceId: "",
+          simSlotIndex: null,
+        }
+        const incoming = body.smsGateway as Record<string, unknown>
+        const nextApiKey =
+          incoming.clearApiKey === true
+            ? ""
+            : typeof incoming.apiKey === "string" && incoming.apiKey.trim()
+              ? incoming.apiKey.trim()
+              : currentGw.apiKey || ""
+        const nextDeviceId =
+          typeof incoming.deviceId === "string"
+            ? incoming.deviceId.trim()
+            : currentGw.deviceId || ""
+        const rawSlot = incoming.simSlotIndex
+        const nextSimSlot =
+          rawSlot === 0 || rawSlot === "0"
+            ? 0
+            : rawSlot === 1 || rawSlot === "1"
+              ? 1
+              : rawSlot === "" || rawSlot === null
+                ? null
+                : currentGw.simSlotIndex ?? null
+
+        const nextGateway = {
+          enabled: Boolean(incoming.enabled),
+          provider: "textbee" as const,
+          apiKey: nextApiKey,
+          deviceId: nextDeviceId,
+          simSlotIndex: nextSimSlot,
+        }
+        institute.smsGateway = nextGateway
+        institute.markModified("smsGateway")
+        await Institute.collection.updateOne(
+          { _id: institute._id },
+          { $set: { smsGateway: nextGateway } }
+        )
+      }
+
       await institute.save()
 
       return NextResponse.json({
@@ -248,6 +308,18 @@ export async function POST(req: Request) {
           themeColor: institute.themeColor || "#2D3A4A",
           adminPassword: institute.adminPassword || "",
           limits: institute.limits || null,
+          smsGateway: {
+            enabled: Boolean(institute.smsGateway?.enabled),
+            provider: "textbee",
+            deviceId: institute.smsGateway?.deviceId || "",
+            simSlotIndex:
+              institute.smsGateway?.simSlotIndex === 0 ||
+              institute.smsGateway?.simSlotIndex === 1
+                ? institute.smsGateway.simSlotIndex
+                : null,
+            hasApiKey: Boolean(institute.smsGateway?.apiKey),
+            apiKeyMasked: maskApiKey(institute.smsGateway?.apiKey),
+          },
         },
       })
     }

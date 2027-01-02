@@ -169,17 +169,22 @@ export async function generateQuestionBatch(req: GenerationBatchRequest): Promis
     })
 
     const batchTimeoutMs =
-      requestCount <= 5
-        ? (req.format === "diagram" ? 14000 : 11000)
-        : requestCount <= 8
-          ? 17000
-          : 21000
+      req.format === "diagram"
+        ? (requestCount <= 3 ? 18000 : 22000)
+        : requestCount <= 5
+          ? 11000
+          : requestCount <= 8
+            ? 17000
+            : 21000
     const { data, meta } = await callGeminiJson<unknown>(
       {
         systemInstruction: prompt.systemInstruction,
         userPrompt: prompt.taskPrompt,
         temperature: attempt === 0 ? 0.55 : 0.4,
-        maxOutputTokens: Math.min(24576, Math.max(3072, requestCount * 1100)),
+        maxOutputTokens: Math.min(
+          24576,
+          Math.max(3072, requestCount * (req.format === "diagram" ? 1800 : 1100))
+        ),
         preferredModel: req.preferredModel,
         timeoutMs: batchTimeoutMs,
         fastThinking: true,

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
-import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Share2, MoreVertical, Check, Globe, CheckCircle2, Clock } from "lucide-react"
+import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Share2, MoreVertical, Check, Globe, CheckCircle2, Clock, MessageSquare } from "lucide-react"
 import { toast } from "sonner"
 import { getExamEditUrl } from "@/lib/examEditHelper"
 
@@ -25,6 +25,7 @@ interface ExamActionMenuProps {
   onShare: (id: string, email: string) => Promise<void>
   onCopy: (id: string) => void
   onCopyPublic?: (id: string) => void
+  onNotifyParents?: (exam: { _id: string; title: string }) => void
   copied: boolean
   copiedPublic?: boolean
 }
@@ -44,6 +45,7 @@ export function ExamActionMenu({
   onShare,
   onCopy,
   onCopyPublic,
+  onNotifyParents,
   copied,
   copiedPublic = false,
 }: ExamActionMenuProps) {
@@ -337,6 +339,25 @@ export function ExamActionMenu({
                 </>
               )}
             </button>
+
+            {/* Send Result / Absent SMS to Parents */}
+            {onNotifyParents && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onNotifyParents({ _id: exam._id, title: exam.title })
+                }}
+                disabled={loading}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#eaf0f8] hover:text-[#324158] transition-colors text-sm text-left font-medium text-gray-700 cursor-pointer"
+              >
+                <MessageSquare size={15} className="text-[#324158] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <span className="block leading-tight">Send Parent SMS</span>
+                  <span className="text-[10px] text-gray-400 block font-normal">Marks &amp; absent alerts</span>
+                </div>
+              </button>
+            )}
 
             {/* Edit */}
             <Link

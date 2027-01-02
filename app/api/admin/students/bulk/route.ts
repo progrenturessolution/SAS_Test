@@ -15,6 +15,7 @@ interface RawBulkStudentRow {
   rollNumber?: unknown
   password?: unknown
   phone?: unknown
+  parentPhone?: unknown
   batch?: unknown
   totalFees?: unknown
   completedFees?: unknown
@@ -28,6 +29,7 @@ interface ValidatedBulkStudent {
   rollNumber: string
   password: string
   phone: string
+  parentPhone: string
   batch: string
   totalFees: number
   completedFees: number
@@ -145,6 +147,7 @@ export async function POST(req: Request) {
       const rollNumber = String(raw.rollNumber ?? "").trim()
       const password = String(raw.password ?? "").trim()
       const phone = String(raw.phone ?? "").trim()
+      const parentPhone = String(raw.parentPhone ?? "").trim()
       const batch = String(raw.batch ?? "").trim()
       const totalFees = Math.max(0, Number(raw.totalFees) || 0)
       const completedFees = Math.max(0, Number(raw.completedFees) || 0)
@@ -221,6 +224,7 @@ export async function POST(req: Request) {
         rollNumber,
         password,
         phone,
+        parentPhone,
         batch,
         totalFees,
         completedFees,
@@ -341,6 +345,7 @@ export async function POST(req: Request) {
           instituteId: instituteId || undefined,
           departmentId: targetDepartmentId || undefined,
           phone: row.phone,
+          parentPhone: row.parentPhone,
           batch: row.batch,
           totalFees: row.totalFees,
           completedFees: row.completedFees,

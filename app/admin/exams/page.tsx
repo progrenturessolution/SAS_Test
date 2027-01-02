@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Eye, EyeOff, Pencil, Trash2, Link2, BarChart2, Plus, Share2, GraduationCap, Lock, Layers, Search, X, FileText, UserCheck, Loader2, AlertTriangle } from "lucide-react"
 import { AdminListSkeleton } from "@/components/SkeletonLoaders"
 import { ExamActionMenu } from "@/components/ExamActionMenu"
+import { SendParentSmsModal } from "@/components/admin/SendParentSmsModal"
 import { toast } from "sonner"
 import { getExamEditUrl, getExamSectionLabel, getExamSectionSource, type ExamSectionSource } from "@/lib/examEditHelper"
 import { formatScheduleDateTime, getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
@@ -55,6 +56,7 @@ export default function ExamsListPage() {
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false)
   const [deleteAllConfirmText, setDeleteAllConfirmText] = useState("")
   const [deletingAll, setDeletingAll] = useState(false)
+  const [smsExam, setSmsExam] = useState<{ _id: string; title: string } | null>(null)
 
   useEffect(() => {
     fetch("/api/exams", { credentials: "include" })
@@ -582,6 +584,7 @@ export default function ExamsListPage() {
                           onShare={handleShare}
                           onCopy={handleCopy}
                           onCopyPublic={handleCopyPublic}
+                          onNotifyParents={(ex) => setSmsExam(ex)}
                           copied={copied === exam._id}
                           copiedPublic={copiedPublic === exam._id}
                         />
@@ -741,6 +744,7 @@ export default function ExamsListPage() {
                           onShare={handleShare}
                           onCopy={handleCopy}
                           onCopyPublic={handleCopyPublic}
+                          onNotifyParents={(ex) => setSmsExam(ex)}
                           copied={copied === exam._id}
                           copiedPublic={copiedPublic === exam._id}
                         />
@@ -837,6 +841,7 @@ export default function ExamsListPage() {
           </div>
         </div>
       )}
+      <SendParentSmsModal exam={smsExam} onClose={() => setSmsExam(null)} />
     </div>
   )
 }

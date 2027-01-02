@@ -22,7 +22,12 @@ function isStandaloneFormula(value: string): boolean {
 const formulaCache = new Map<string, string>()
 
 function renderFormula(formula: string, displayMode: boolean): string {
-  const trimmed = formula.trim()
+  // KaTeX rejects consecutive underscores (___) as double subscript errors and prints raw red text.
+  // Convert fill-in-the-blank markers inside math expressions into crisp underline blanks.
+  const trimmed = formula
+    .trim()
+    .replace(/_{2,}/g, "\\underline{\\hspace{1.4em}}")
+    .replace(/\\\\'/g, "'")
   const cacheKey = `${displayMode ? "d" : "i"}:${trimmed}`
   const cached = formulaCache.get(cacheKey)
   if (cached) return cached
@@ -169,15 +174,22 @@ function isAllowedInlineImageUrl(url: string): boolean {
 }
 
 function renderInlineMarkdownBold(text: string, keyPrefix: string): React.ReactNode {
-  if (!text.includes("**")) return text
+  if (!text.includes("*")) return text
 
-  const parts = text.split(/(\*\*[^*\n]+?\*\*)/g)
+  const parts = text.split(/(\*\*[^*\n]+?\*\*|(?<!\*)\*[^*\n]{1,60}?\*(?!\*))/g)
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold">
           {part.slice(2, -2)}
         </strong>
+      )
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={`${keyPrefix}-i-${idx}`} className="italic">
+          {part.slice(1, -1)}
+        </em>
       )
     }
     const cleaned = part.replace(/\*\*/g, "")

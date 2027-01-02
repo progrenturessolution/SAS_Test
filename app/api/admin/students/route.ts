@@ -38,6 +38,7 @@ export async function POST(req: Request) {
       rollNumber,
       password,
       phone,
+      parentPhone,
       batch,
       departmentId: bodyDepartmentId,
       totalFees,
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
     const cleanEmail = String(email || "").trim().toLowerCase()
     const cleanRollNumber = String(rollNumber || "").trim()
     const cleanPhone = String(phone || "").trim()
+    const cleanParentPhone = String(parentPhone || "").trim()
     const cleanBatch = String(batch || "").trim()
 
     const parsedTotalFees = Math.max(0, Number(totalFees) || 0)
@@ -171,6 +173,7 @@ export async function POST(req: Request) {
       instituteId: instituteId || undefined,
       departmentId: resolvedDepartmentId || undefined,
       phone: cleanPhone,
+      parentPhone: cleanParentPhone,
       batch: cleanBatch,
       totalFees: parsedTotalFees,
       completedFees: parsedCompletedFees,
@@ -344,6 +347,7 @@ export async function GET(req: Request) {
           email: s.email,
           rollNumber: s.rollNumber || "",
           phone: s.phone || "",
+          parentPhone: s.parentPhone || "",
           batch: s.batch || "",
           departmentId: dId || undefined,
           departmentName: dept?.name || undefined,
@@ -398,6 +402,7 @@ export async function PUT(req: Request) {
       rollNumber,
       password,
       phone,
+      parentPhone,
       batch,
       departmentId: bodyDepartmentId,
       totalFees,
@@ -460,6 +465,7 @@ export async function PUT(req: Request) {
           email: updated.email,
           rollNumber: updated.rollNumber,
           phone: (updated as any).phone || "",
+          parentPhone: (updated as any).parentPhone || "",
           batch: (updated as any).batch || "",
           departmentId: (updated as any).departmentId ? String((updated as any).departmentId) : undefined,
           totalFees: (updated as any).totalFees || 0,
@@ -477,6 +483,7 @@ export async function PUT(req: Request) {
     const cleanEmail = email !== undefined ? String(email).trim().toLowerCase() : student.email
     const cleanRollNumber = rollNumber !== undefined ? String(rollNumber).trim() : student.rollNumber
     const cleanPhone = phone !== undefined ? String(phone).trim() : ((student as any).phone || "")
+    const cleanParentPhone = parentPhone !== undefined ? String(parentPhone).trim() : ((student as any).parentPhone || "")
     const cleanBatch = batch !== undefined ? String(batch).trim() : ((student as any).batch || "")
 
     if (!cleanName || !cleanEmail || !cleanRollNumber) {
@@ -516,6 +523,7 @@ export async function PUT(req: Request) {
       email: cleanEmail,
       rollNumber: cleanRollNumber,
       phone: cleanPhone,
+      parentPhone: cleanParentPhone,
       batch: cleanBatch,
       totalFees: parsedTotalFees,
       completedFees: parsedCompletedFees,

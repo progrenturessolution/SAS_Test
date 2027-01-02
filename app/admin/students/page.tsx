@@ -50,6 +50,7 @@ interface Student {
   departmentName?: string
   departmentCode?: string
   phone?: string
+  parentPhone?: string
   batch?: string
   totalFees?: number
   completedFees?: number
@@ -73,6 +74,7 @@ interface ParsedExcelStudentRow {
   rollNumber: string
   password: string
   phone: string
+  parentPhone: string
   batch: string
   totalFees: number
   completedFees: number
@@ -344,6 +346,7 @@ export default function StudentsPage() {
     departmentId: "",
     password: "",
     phone: "",
+    parentPhone: "",
     batch: "",
     totalFees: "",
     completedFees: "",
@@ -361,6 +364,7 @@ export default function StudentsPage() {
     departmentId: "",
     password: "",
     phone: "",
+    parentPhone: "",
     batch: "",
     totalFees: "",
     completedFees: "",
@@ -458,6 +462,7 @@ export default function StudentsPage() {
         ...(addForm.departmentId ? { departmentId: addForm.departmentId } : {}),
         password: addForm.password,
         phone: addForm.phone.trim(),
+        parentPhone: addForm.parentPhone.trim(),
         batch: addForm.batch.trim(),
         totalFees: parsedTotal,
         completedFees: parsedCompleted,
@@ -487,6 +492,7 @@ export default function StudentsPage() {
           departmentName: data.student.departmentName,
           departmentCode: data.student.departmentCode,
           phone: data.student.phone || "",
+          parentPhone: data.student.parentPhone || "",
           batch: data.student.batch || "",
           totalFees: data.student.totalFees ?? parsedTotal,
           completedFees: data.student.completedFees ?? parsedCompleted,
@@ -512,6 +518,7 @@ export default function StudentsPage() {
         departmentId: "",
         password: "",
         phone: "",
+        parentPhone: "",
         batch: "",
         totalFees: "",
         completedFees: "",
@@ -537,6 +544,7 @@ export default function StudentsPage() {
       departmentId: student.departmentId || "",
       password: "",
       phone: student.phone || "",
+      parentPhone: student.parentPhone || "",
       batch: student.batch || "",
       totalFees: student.totalFees !== undefined ? String(student.totalFees) : "0",
       completedFees: student.completedFees !== undefined ? String(student.completedFees) : "0",
@@ -562,6 +570,7 @@ export default function StudentsPage() {
         rollNumber: editForm.rollNumber.trim(),
         ...(isCollegeAdmin ? { departmentId: editForm.departmentId } : {}),
         phone: editForm.phone.trim(),
+        parentPhone: editForm.parentPhone.trim(),
         batch: editForm.batch.trim(),
         totalFees: parsedTotal,
         completedFees: parsedCompleted,
@@ -594,6 +603,7 @@ export default function StudentsPage() {
                 email: payload.email,
                 rollNumber: payload.rollNumber,
                 phone: payload.phone,
+                parentPhone: payload.parentPhone,
                 batch: payload.batch,
                 totalFees: parsedTotal,
                 completedFees: parsedCompleted,
@@ -614,6 +624,7 @@ export default function StudentsPage() {
                 email: payload.email,
                 rollNumber: payload.rollNumber,
                 phone: payload.phone,
+                parentPhone: payload.parentPhone,
                 batch: payload.batch,
                 totalFees: parsedTotal,
                 completedFees: parsedCompleted,
@@ -760,6 +771,7 @@ export default function StudentsPage() {
         "Roll Number": "JEE-2026-001",
         Password: "pass1234",
         Phone: "9876543210",
+        "Parent Phone": "9876500001",
         Batch: "JEE Batch A - 2026",
         "Total Fees": 25000,
         "Completed Fees": 15000,
@@ -770,6 +782,7 @@ export default function StudentsPage() {
         "Roll Number": "NEET-2026-002",
         Password: "diya2026",
         Phone: "9123456789",
+        "Parent Phone": "9123400002",
         Batch: "NEET Target - 2026",
         "Total Fees": 30000,
         "Completed Fees": 30000,
@@ -783,6 +796,7 @@ export default function StudentsPage() {
       { wch: 16 },
       { wch: 14 },
       { wch: 15 },
+      { wch: 16 },
       { wch: 22 },
       { wch: 12 },
       { wch: 15 },
@@ -858,6 +872,7 @@ export default function StudentsPage() {
           const rollNumber = pickField(row, ["rollnumber", "rollno", "roll", "candidateid", "studentid", "id"])
           const password = pickField(row, ["password", "exampassword", "pass", "loginpassword"])
           const phone = pickField(row, ["phone", "phonenumber", "mobile", "mobilenumber", "contact", "contactnumber"])
+          const parentPhone = pickField(row, ["parentphone", "parentphonenumber", "parentmobile", "parentmobilenumber", "parentnumber", "parentno", "guardianphone", "guardianmobile", "fathermobile", "mothermobile"])
           const batch = pickField(row, ["batch", "class", "course", "batchclass"])
           const totalFees = Math.max(0, Number(pickField(row, ["totalfees", "totalfee", "fees", "fee"])) || 0)
           const completedFees = Math.max(0, Number(pickField(row, ["completedfees", "paidfees", "paid", "feespaid", "completedfee"])) || 0)
@@ -893,6 +908,7 @@ export default function StudentsPage() {
             rollNumber,
             password,
             phone,
+            parentPhone,
             batch,
             totalFees,
             completedFees,
@@ -1782,6 +1798,17 @@ export default function StudentsPage() {
                   </div>
 
                   <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Parent Mobile (SMS Results)</label>
+                    <input
+                      type="tel"
+                      value={addForm.parentPhone}
+                      onChange={(e) => setAddForm({ ...addForm, parentPhone: e.target.value })}
+                      placeholder="e.g. 9876543210"
+                      className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-gray-700 mb-1">Batch / Class (Optional)</label>
                     <input
                       type="text"
@@ -2040,6 +2067,17 @@ export default function StudentsPage() {
                   </div>
 
                   <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Parent Mobile (SMS Results)</label>
+                    <input
+                      type="tel"
+                      value={editForm.parentPhone}
+                      onChange={(e) => setEditForm({ ...editForm, parentPhone: e.target.value })}
+                      placeholder="e.g. 9876543210"
+                      className="w-full rounded-xl border border-gray-200 px-3.5 py-2.5 text-xs sm:text-sm font-normal outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-800 transition-all"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-gray-700 mb-1">Batch / Class</label>
                     <input
                       type="text"
@@ -2419,6 +2457,18 @@ export default function StudentsPage() {
                           <p className="text-[10px] uppercase font-bold text-gray-400">Phone Number</p>
                           <p className="text-xs font-semibold text-gray-900 truncate">
                             {profileStudent.phone || "Not provided"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 p-2.5 rounded-xl bg-gray-50/70">
+                        <div className="w-8 h-8 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-500 shrink-0">
+                          <Phone size={14} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] uppercase font-bold text-gray-400">Parent Mobile (SMS)</p>
+                          <p className="text-xs font-semibold text-gray-900 truncate">
+                            {profileStudent.parentPhone || "Not provided"}
                           </p>
                         </div>
                       </div>
@@ -2923,6 +2973,7 @@ export default function StudentsPage() {
                           <th className="px-3.5 py-2.5">Email</th>
                           <th className="px-3.5 py-2.5">Roll No</th>
                           <th className="px-3.5 py-2.5">Phone</th>
+                          <th className="px-3.5 py-2.5">Parent Phone</th>
                           <th className="px-3.5 py-2.5">Batch</th>
                           <th className="px-3.5 py-2.5">Fees (Paid / Total)</th>
                           <th className="px-3.5 py-2.5">Status</th>
@@ -2939,6 +2990,7 @@ export default function StudentsPage() {
                             <td className="px-3.5 py-2 text-slate-600">{row.email || "—"}</td>
                             <td className="px-3.5 py-2 font-mono text-slate-700">{row.rollNumber || "—"}</td>
                             <td className="px-3.5 py-2 text-slate-600">{row.phone || "—"}</td>
+                            <td className="px-3.5 py-2 text-slate-600">{row.parentPhone || "—"}</td>
                             <td className="px-3.5 py-2 text-slate-600">{row.batch || "—"}</td>
                             <td className="px-3.5 py-2 text-slate-700">
                               ₹{row.completedFees.toLocaleString()} / ₹{row.totalFees.toLocaleString()}

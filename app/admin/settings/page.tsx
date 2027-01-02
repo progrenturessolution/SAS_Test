@@ -25,6 +25,8 @@ import {
   Lock,
   Shield,
   MapPin,
+  MessageSquare,
+  Send,
 } from "lucide-react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -88,6 +90,18 @@ export default function SettingsPage() {
   const [supportEmail, setSupportEmail] = useState("support@progrentures.com")
   const [supportPhone, setSupportPhone] = useState("+91 93094 70958")
 
+  // Per-organization Android SMS Gateway (TextBee) state
+  const [smsEnabled, setSmsEnabled] = useState(false)
+  const [smsApiKeyInput, setSmsApiKeyInput] = useState("")
+  const [smsHasApiKey, setSmsHasApiKey] = useState(false)
+  const [smsApiKeyMasked, setSmsApiKeyMasked] = useState("")
+  const [smsShowApiKey, setSmsShowApiKey] = useState(false)
+  const [smsDeviceId, setSmsDeviceId] = useState("")
+  const [smsSimSlot, setSmsSimSlot] = useState<string>("")
+  const [savingSms, setSavingSms] = useState(false)
+  const [testSmsPhone, setTestSmsPhone] = useState("")
+  const [sendingTestSms, setSendingTestSms] = useState(false)
+
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Fetch settings on mount
@@ -128,6 +142,18 @@ export default function SettingsPage() {
           const color = data.institute.themeColor || "#2D3A4A"
           setThemeColor(color)
           document.documentElement.style.setProperty("--primary", color)
+          if (data.institute.smsGateway) {
+            setSmsEnabled(Boolean(data.institute.smsGateway.enabled))
+            setSmsHasApiKey(Boolean(data.institute.smsGateway.hasApiKey))
+            setSmsApiKeyMasked(data.institute.smsGateway.apiKeyMasked || "")
+            setSmsDeviceId(data.institute.smsGateway.deviceId || "")
+            setSmsSimSlot(
+              data.institute.smsGateway.simSlotIndex === 0 ||
+                data.institute.smsGateway.simSlotIndex === 1
+                ? String(data.institute.smsGateway.simSlotIndex)
+                : ""
+            )
+          }
         } else if (data.settings) {
           setIsInstitute(false)
           if (data.settings.platformName) setPlatformName(data.settings.platformName)
@@ -142,6 +168,83 @@ export default function SettingsPage() {
   }, [])
 
   // Handle Password Update for Coaching Institute
+  const handleSaveSmsGateway = async (clearApiKey = false) => {
+    setSavingSms(true)
+    try {
+      const nextEnabled = clearApiKey
+        ? false
+        : smsApiKeyInput.trim()
+          ? true
+          : smsEnabled
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          smsGateway: {
+            enabled: nextEnabled,
+            ...(clearApiKey
+              ? { clearApiKey: true }
+              : smsApiKeyInput.trim()
+                ? { apiKey: smsApiKeyInput.trim() }
+                : {}),
+            deviceId: smsDeviceId.trim(),
+            simSlotIndex: smsSimSlot === "0" || smsSimSlot === "1" ? Number(smsSimSlot) : null,
+          },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to save SMS gateway settings.")
+
+      if (data.institute?.smsGateway) {
+        setSmsEnabled(Boolean(data.institute.smsGateway.enabled))
+        setSmsHasApiKey(Boolean(data.institute.smsGateway.hasApiKey))
+        setSmsApiKeyMasked(data.institute.smsGateway.apiKeyMasked || "")
+        setSmsDeviceId(data.institute.smsGateway.deviceId || "")
+        setSmsSimSlot(
+          data.institute.smsGateway.simSlotIndex === 0 ||
+            data.institute.smsGateway.simSlotIndex === 1
+            ? String(data.institute.smsGateway.simSlotIndex)
+            : ""
+        )
+      }
+      setSmsApiKeyInput("")
+      toast.success(clearApiKey ? "SMS Gateway API key removed." : "SMS Gateway settings saved!")
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save SMS gateway settings.")
+    } finally {
+      setSavingSms(false)
+    }
+  }
+
+  const handleSendTestSms = async () => {
+    if (!testSmsPhone.trim()) {
+      toast.error("Enter a mobile number to send a test SMS.")
+      return
+    }
+    setSendingTestSms(true)
+    try {
+      const res = await fetch("/api/admin/settings/test-sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          testPhone: testSmsPhone.trim(),
+          ...(smsApiKeyInput.trim() ? { apiKey: smsApiKeyInput.trim() } : {}),
+          deviceId: smsDeviceId.trim(),
+          simSlotIndex: smsSimSlot === "0" || smsSimSlot === "1" ? Number(smsSimSlot) : null,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to send test SMS.")
+      toast.success(data.message || "Test SMS sent successfully!")
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to send test SMS.")
+    } finally {
+      setSendingTestSms(false)
+    }
+  }
+
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newPassword || newPassword.trim().length < 6) {
@@ -1032,6 +1135,181 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+
+          {/* ── Per-Organization Android SMS Gateway (TextBee) Card ── */}
+          {!isDepartment && (
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+              <div className="px-6 py-4 bg-gray-50/70 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[#324158] flex items-center justify-center shrink-0">
+                    <MessageSquare size={16} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Parent Result SMS Gateway (Android SIM / TextBee)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Send exam marks &amp; absent SMS directly from your organization&apos;s own mobile number.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <span className="text-xs font-semibold text-[#324158]">
+                    {smsEnabled ? "Enabled" : "Disabled"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSmsEnabled((prev) => !prev)}
+                    className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                      smsEnabled ? "bg-[#324158]" : "bg-slate-200"
+                    }`}
+                  >
+                    <div
+                      className={`bg-white w-5 h-5 rounded-full shadow-sm transform transition-transform ${
+                        smsEnabled ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </label>
+              </div>
+
+              <div className="p-6 space-y-5">
+                <div className="rounded-xl bg-[#eaf0f8] border border-[#324158]/20 p-3.5 text-xs text-[#324158] flex flex-wrap items-center justify-between gap-3">
+                  <p className="leading-relaxed">
+                    Free setup: Create an account at TextBee, install the Android app on your coaching phone, link it, and paste your API Key below.
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href="https://app.textbee.dev"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#324158]/20 text-[11px] font-semibold text-[#324158] hover:bg-slate-50"
+                    >
+                      Get API Key <ExternalLink size={12} />
+                    </a>
+                    <a
+                      href="https://app.textbee.dev/link-device"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#324158]/20 text-[11px] font-semibold text-[#324158] hover:bg-slate-50"
+                    >
+                      Link Phone <ExternalLink size={12} />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-gray-700">TextBee API Key</label>
+                      {smsHasApiKey && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eaf0f8] text-[#324158] border border-[#324158]/20">
+                          Saved: {smsApiKeyMasked}
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={smsShowApiKey ? "text" : "password"}
+                        value={smsApiKeyInput}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setSmsApiKeyInput(val)
+                          if (val.trim() && !smsEnabled) {
+                            setSmsEnabled(true)
+                          }
+                        }}
+                        placeholder={smsHasApiKey ? "Enter new key to replace..." : "Paste your TextBee x-api-key"}
+                        className="w-full px-3.5 py-2.5 pr-9 bg-white border border-gray-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSmsShowApiKey((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Toggle API key visibility"
+                      >
+                        {smsShowApiKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700 block">
+                      Device ID <span className="font-normal text-slate-400">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={smsDeviceId}
+                      onChange={(e) => setSmsDeviceId(e.target.value)}
+                      placeholder="Leave blank to use default phone"
+                      className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-gray-700 block">SIM Slot</label>
+                    <select
+                      value={smsSimSlot}
+                      onChange={(e) => setSmsSimSlot(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158] cursor-pointer"
+                    >
+                      <option value="">Auto / Default SIM</option>
+                      <option value="0">SIM 1</option>
+                      <option value="1">SIM 2</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 max-w-md">
+                    <input
+                      type="tel"
+                      value={testSmsPhone}
+                      onChange={(e) => setTestSmsPhone(e.target.value)}
+                      placeholder="Test mobile no. (e.g. 9876543210)"
+                      className="flex-1 px-3.5 py-2 bg-slate-50 border border-gray-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#324158]/15 focus:border-[#324158]"
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingTestSms}
+                      onClick={() => void handleSendTestSms()}
+                      className="px-4 py-2 rounded-xl border border-[#324158]/20 bg-[#eaf0f8] hover:bg-[#dce6f5] text-[#324158] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {sendingTestSms ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                      <span>Send Test SMS</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {smsHasApiKey && (
+                      <button
+                        type="button"
+                        disabled={savingSms}
+                        onClick={() => {
+                          if (confirm("Remove saved TextBee API key from this organization?")) {
+                            void handleSaveSmsGateway(true)
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Remove Key
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingSms}
+                      onClick={() => void handleSaveSmsGateway(false)}
+                      className="px-5 py-2 rounded-xl bg-[#324158] hover:bg-[#26354B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {savingSms ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                      <span>Save SMS Gateway</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* ═══════════════════════════════════════════════════════════════════

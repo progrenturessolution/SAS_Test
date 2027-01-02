@@ -232,6 +232,8 @@ export function normalizeQuestionBeforeSave(
 interface QuestionBankQuestionEditorModalProps {
   question: BankQuestionRow | null
   mode: "add" | "edit" | "preview"
+  variant?: "bank" | "other"
+  topicSuggestions?: string[]
   saving?: boolean
   onClose: () => void
   onChange: React.Dispatch<React.SetStateAction<BankQuestionRow | null>>
@@ -241,15 +243,18 @@ interface QuestionBankQuestionEditorModalProps {
 export function QuestionBankQuestionEditorModal({
   question,
   mode,
+  variant = "bank",
+  topicSuggestions = [],
   saving = false,
   onClose,
   onChange,
   onSubmit,
 }: QuestionBankQuestionEditorModalProps) {
+  const isOther = variant === "other"
   const modalChaptersList = useMemo(() => {
-    if (!question) return []
+    if (!question || isOther) return []
     return CHAPTERS_DATABASE.filter((ch) => ch.subject === question.subject)
-  }, [question])
+  }, [question, isOther])
 
   if (!question) return null
 
@@ -351,11 +356,13 @@ export function QuestionBankQuestionEditorModal({
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-900">
-            {mode === "edit"
-              ? "Edit Bank Question"
-              : mode === "preview"
-                ? "Edit Extracted Preview Question"
-                : "Add Question to Bank"}
+            {isOther
+              ? "Edit Question"
+              : mode === "edit"
+                ? "Edit Bank Question"
+                : mode === "preview"
+                  ? "Edit Extracted Preview Question"
+                  : "Add Question to Bank"}
           </h3>
           <button
             type="button"
@@ -367,38 +374,148 @@ export function QuestionBankQuestionEditorModal({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
-          <div>
-            <label className="font-semibold text-slate-700 block mb-1.5">Applicable Exams</label>
-            <div className="flex flex-wrap gap-2">
-              {EXAM_TARGETS.map((ex) => {
-                const active = question.examTargets.includes(ex.id)
-                return (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    onClick={() => {
-                      onChange((prev) => {
-                        if (!prev) return prev
-                        const next = prev.examTargets.includes(ex.id)
-                          ? prev.examTargets.length > 1
-                            ? prev.examTargets.filter((x) => x !== ex.id)
-                            : prev.examTargets
-                          : [...prev.examTargets, ex.id]
-                        return { ...prev, examTargets: next }
-                      })
-                    }}
-                    className={`px-3 py-1 rounded-lg border font-semibold cursor-pointer ${
-                      active ? "bg-[#2D3A4A] text-white border-[#2D3A4A]" : "bg-slate-50 text-slate-600 border-slate-200"
-                    }`}
-                  >
-                    {ex.title}
-                  </button>
-                )
-              })}
+          {!isOther && (
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1.5">Applicable Exams</label>
+              <div className="flex flex-wrap gap-2">
+                {EXAM_TARGETS.map((ex) => {
+                  const active = question.examTargets.includes(ex.id)
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() => {
+                        onChange((prev) => {
+                          if (!prev) return prev
+                          const next = prev.examTargets.includes(ex.id)
+                            ? prev.examTargets.length > 1
+                              ? prev.examTargets.filter((x) => x !== ex.id)
+                              : prev.examTargets
+                            : [...prev.examTargets, ex.id]
+                          return { ...prev, examTargets: next }
+                        })
+                      }}
+                      className={`px-3 py-1 rounded-lg border font-semibold cursor-pointer ${
+                        active ? "bg-[#2D3A4A] text-white border-[#2D3A4A]" : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {ex.title}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {isOther ? (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Topic / Chapter</label>
+                <input
+                  type="text"
+                  list="other-exam-editor-topics"
+                  value={question.chapter || ""}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev ? { ...prev, chapter: e.target.value, topic: e.target.value } : prev
+                    )
+                  }
+                  placeholder="Enter topic or chapter"
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                />
+                {topicSuggestions.length > 0 && (
+                  <datalist id="other-exam-editor-topics">
+                    {topicSuggestions.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
+                )}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Format</label>
+                <select
+                  value={question.questionFormat}
+                  onChange={(e) =>
+                    onChange((prev) => (prev ? { ...prev, questionFormat: e.target.value } : prev))
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  {FORMAT_OPTIONS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Difficulty</label>
+                <select
+                  value={question.difficulty}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev ? { ...prev, difficulty: e.target.value as "easy" | "medium" | "hard" } : prev
+                    )
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Marks</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  step="any"
+                  value={question.marks}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev ? { ...prev, marks: Math.max(1, Number(e.target.value) || 1) } : prev
+                    )
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Negative Mark</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="any"
+                  value={question.negativeMark}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev ? { ...prev, negativeMark: Math.max(0, Number(e.target.value) || 0) } : prev
+                    )
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white tabular-nums"
+                />
+              </div>
+
+              {(question.isPYQ || question.pyqReference) && (
+                <div className="sm:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">Reference Tag</label>
+                  <input
+                    type="text"
+                    value={question.pyqReference || ""}
+                    onChange={(e) =>
+                      onChange((prev) => (prev ? { ...prev, pyqReference: e.target.value } : prev))
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Subject</label>
               <select
@@ -536,6 +653,7 @@ export function QuestionBankQuestionEditorModal({
               </div>
             )}
           </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -630,7 +748,9 @@ export function QuestionBankQuestionEditorModal({
           </div>
 
           {/* Options A-D Editor (Text + Option Images + Swap + Multi-Tick Correct) */}
-          {question.questionFormat !== "fib" && question.questionFormat !== "descriptive" && (() => {
+          {question.questionFormat !== "fib" &&
+            question.questionFormat !== "descriptive" &&
+            (!isOther || question.questionFormat !== "true_false") && (() => {
             const selectedModalIndices = getSelectedOptionIndices(question)
             const selectedModalLabels = selectedModalIndices
               .map((i) => OPTION_LETTERS[i] || String(i + 1))
@@ -891,7 +1011,13 @@ export function QuestionBankQuestionEditorModal({
             disabled={saving}
             className="px-5 py-2 rounded-xl bg-[#2D3A4A] hover:bg-[#1E293B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            {saving ? "Saving..." : mode === "preview" ? "Apply to Preview" : "Save Question"}
+            {saving
+              ? "Saving..."
+              : isOther
+                ? "Save Changes"
+                : mode === "preview"
+                  ? "Apply to Preview"
+                  : "Save Question"}
           </button>
         </div>
       </form>
