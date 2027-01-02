@@ -62,6 +62,7 @@ interface PrintableExamPaperProps {
   formatOrder?: string[]
   topicOrder?: string[]
   customSectionOrder?: string[]
+  customRowOrder?: string[]
 }
 
 export function PrintableExamPaper({
@@ -80,6 +81,7 @@ export function PrintableExamPaper({
   formatOrder,
   topicOrder,
   customSectionOrder,
+  customRowOrder,
 }: PrintableExamPaperProps) {
   const [printMode, setPrintMode] = useState<"student" | "teacher">(
     studentOnly ? "student" : defaultMode
@@ -358,6 +360,7 @@ export function PrintableExamPaper({
           formatOrder,
           topicOrder,
           customSectionOrder,
+          customRowOrder,
           normalizeFormat: (q) => getQuestionFormat(q),
           fallbackTopic: subject || examTarget || "General",
         })
@@ -425,6 +428,7 @@ export function PrintableExamPaper({
         formatOrder,
         topicOrder,
         customSectionOrder,
+        customRowOrder,
       })
       toast.success(`Downloaded editable Word file: ${filename}`)
     } catch (err: any) {

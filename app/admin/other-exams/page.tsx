@@ -910,6 +910,20 @@ function OtherExamsContent() {
     [customSections]
   )
 
+  const customRowOrder = useMemo(
+    () =>
+      customSections.flatMap((sec, secIdx) => {
+        const secName = sec.name.trim() || `Section ${String.fromCharCode(65 + (secIdx % 26))}`
+        return sec.rows
+          .filter((r) => r.topic.trim())
+          .map((r) => {
+            const shortLabel = resolveCustomFormatOption(r.formatOption).shortLabel
+            return `${secName}::${r.topic.trim()} — ${shortLabel}`
+          })
+      }),
+    [customSections]
+  )
+
   const hasCustomSectionQuestions = useMemo(
     () => generatedQuestions.some((q) => Boolean(q.sectionName?.trim())),
     [generatedQuestions]
@@ -1107,6 +1121,112 @@ function OtherExamsContent() {
         s.id === secId ? { ...s, rows: s.rows.filter((r) => r.id !== rowId) } : s
       )
     )
+  }
+
+  const moveCustomSectionRow = (secId: string, rowIndex: number, delta: -1 | 1) => {
+    setCustomSections((prev) =>
+      prev.map((s) => {
+        if (s.id !== secId) return s
+        const targetIdx = rowIndex + delta
+        if (targetIdx < 0 || targetIdx >= s.rows.length) return s
+        const nextRows = [...s.rows]
+        const [moved] = nextRows.splice(rowIndex, 1)
+        nextRows.splice(targetIdx, 0, moved)
+        return { ...s, rows: nextRows }
+      })
+    )
+  }
+
+  const movePaperSectionInStep4 = (secKey: string, delta: -1 | 1) => {
+    if (paperLayoutMode === "by_custom_section") {
+      setCustomSections((prev) => {
+        const idx = prev.findIndex((s) => (s.name.trim() || "") === secKey)
+        const targetIdx = idx + delta
+        if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev
+        const next = [...prev]
+        const [moved] = next.splice(idx, 1)
+        next.splice(targetIdx, 0, moved)
+        return next
+      })
+      return
+    }
+    if (paperLayoutMode === "by_format") {
+      setBlueprintFormats((prev) => {
+        const idx = prev.findIndex((f) => normalizeFormatInput(f.id) === secKey)
+        const targetIdx = idx + delta
+        if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev
+        const next = [...prev]
+        const [moved] = next.splice(idx, 1)
+        next.splice(targetIdx, 0, moved)
+        return next
+      })
+      return
+    }
+    setSelectedTopics((prev) => {
+      const idx = prev.findIndex((t) => t.toLowerCase() === secKey.toLowerCase())
+      const targetIdx = idx + delta
+      if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(idx, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const moveSubsectionInStep4 = (secKey: string, subKey: string, delta: -1 | 1) => {
+    if (paperLayoutMode === "by_custom_section") {
+      setCustomSections((prev) =>
+        prev.map((sec) => {
+          if ((sec.name.trim() || "") !== secKey) return sec
+          const idx = sec.rows.findIndex((r) => {
+            const label = `${r.topic.trim()} — ${resolveCustomFormatOption(r.formatOption).shortLabel}`
+            return label.toLowerCase() === subKey.toLowerCase()
+          })
+          const targetIdx = idx + delta
+          if (idx < 0 || targetIdx < 0 || targetIdx >= sec.rows.length) return sec
+          const nextRows = [...sec.rows]
+          const [moved] = nextRows.splice(idx, 1)
+          nextRows.splice(targetIdx, 0, moved)
+          return { ...sec, rows: nextRows }
+        })
+      )
+      return
+    }
+    if (paperLayoutMode === "by_format") {
+      setSelectedTopics((prev) => {
+        const idx = prev.findIndex((t) => t.toLowerCase() === subKey.toLowerCase())
+        const targetIdx = idx + delta
+        if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev
+        const next = [...prev]
+        const [moved] = next.splice(idx, 1)
+        next.splice(targetIdx, 0, moved)
+        return next
+      })
+      return
+    }
+    setBlueprintFormats((prev) => {
+      const idx = prev.findIndex((f) => normalizeFormatInput(f.id) === subKey)
+      const targetIdx = idx + delta
+      if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(idx, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const swapGeneratedQuestions = (idA: string, idB: string) => {
+    if (!idA || !idB || idA === idB) return
+    setGeneratedQuestions((prev) => {
+      const idxA = prev.findIndex((q) => q.id === idA)
+      const idxB = prev.findIndex((q) => q.id === idB)
+      if (idxA < 0 || idxB < 0) return prev
+      const next = [...prev]
+      const temp = next[idxA]
+      next[idxA] = next[idxB]
+      next[idxB] = temp
+      return next
+    })
   }
 
   const formatOrder = useMemo(
@@ -2185,10 +2305,11 @@ function OtherExamsContent() {
         formatOrder,
         topicOrder: selectedTopics,
         customSectionOrder,
+        customRowOrder,
         normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
         fallbackTopic: activeExamName || "General",
       }),
-    [filteredQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, activeExamName]
+    [filteredQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, customRowOrder, activeExamName]
   )
 
   const orderedQuestionNumberMap = useMemo(() => {
@@ -2197,13 +2318,14 @@ function OtherExamsContent() {
       formatOrder,
       topicOrder: selectedTopics,
       customSectionOrder,
+      customRowOrder,
       normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
       fallbackTopic: activeExamName || "General",
     })
     const map = new Map<string, number>()
     orderedAll.forEach((q, idx) => map.set(q.id, idx + 1))
     return map
-  }, [generatedQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, activeExamName])
+  }, [generatedQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, customRowOrder, activeExamName])
 
   // Step 7: Final Publish Exam
   const handlePublishExam = async () => {
@@ -2261,6 +2383,7 @@ function OtherExamsContent() {
         formatOrder,
         topicOrder: selectedTopics,
         customSectionOrder,
+        customRowOrder,
         normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
         fallbackTopic: activeExamName || "General",
       })
@@ -3152,7 +3275,8 @@ function OtherExamsContent() {
                       <div className="p-3 sm:p-4 space-y-2.5">
                         {sec.rows.length > 0 && (
                           <div className="hidden md:grid grid-cols-12 gap-2.5 px-2 text-[11px] font-bold text-slate-600">
-                            <span className="col-span-4">Topic</span>
+                            <span className="col-span-1 text-center">Order</span>
+                            <span className="col-span-3">Topic</span>
                             <span className="col-span-3">Question Type</span>
                             <span className="col-span-2 text-center">Questions</span>
                             <span className="col-span-1 text-center">Marks/Q</span>
@@ -3161,7 +3285,7 @@ function OtherExamsContent() {
                           </div>
                         )}
 
-                        {sec.rows.map((row) => {
+                        {sec.rows.map((row, rowIdx) => {
                           const rowSub =
                             Math.max(0, Math.round(Number(row.count) || 0)) *
                             Math.max(1, Number(row.marks) || 1)
@@ -3174,7 +3298,30 @@ function OtherExamsContent() {
                               key={row.id}
                               className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center p-2 rounded-lg bg-slate-50/70 border border-slate-200/80"
                             >
-                              <div className="md:col-span-4">
+                              <div className="md:col-span-1 flex items-center justify-start md:justify-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={rowIdx === 0}
+                                  onClick={() => moveCustomSectionRow(sec.id, rowIdx, -1)}
+                                  title="Move row up"
+                                  aria-label="Move row up"
+                                  className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={rowIdx === sec.rows.length - 1}
+                                  onClick={() => moveCustomSectionRow(sec.id, rowIdx, 1)}
+                                  title="Move row down"
+                                  aria-label="Move row down"
+                                  className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+
+                              <div className="md:col-span-3">
                                 {inTopicList ? (
                                   <select
                                     value={row.topic}
@@ -4113,13 +4260,39 @@ function OtherExamsContent() {
                               ? sec.title
                               : `Section ${secLetter} — ${sec.title}`}
                           </h3>
-                          <span className="text-[11px] font-semibold text-[#324158] tabular-nums">
-                            {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-semibold text-[#324158] tabular-nums">
+                              {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks
+                            </span>
+                            {orderedPaperSections.length > 1 && (
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={secIdx === 0}
+                                  onClick={() => movePaperSectionInStep4(sec.key, -1)}
+                                  title="Move section up"
+                                  aria-label={`Move ${sec.title} up`}
+                                  className="p-1 rounded-md border border-[#324158]/20 bg-white text-[#324158] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={secIdx === orderedPaperSections.length - 1}
+                                  onClick={() => movePaperSectionInStep4(sec.key, 1)}
+                                  title="Move section down"
+                                  aria-label={`Move ${sec.title} down`}
+                                  className="p-1 rounded-md border border-[#324158]/20 bg-white text-[#324158] hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
 
-                      {sec.subsections.map((sub) => {
+                      {sec.subsections.map((sub, subIdx) => {
                         const showSubHeader =
                           sec.subsections.length > 1 || (showSectionHeader && selectedTopics.length > 1)
                         return (
@@ -4129,14 +4302,40 @@ function OtherExamsContent() {
                                 <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
                                   {sub.title}
                                 </span>
-                                <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                                  {sub.count} Q
-                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                    {sub.count} Q
+                                  </span>
+                                  {sec.subsections.length > 1 && (
+                                    <div className="flex items-center gap-0.5">
+                                      <button
+                                        type="button"
+                                        disabled={subIdx === 0}
+                                        onClick={() => moveSubsectionInStep4(sec.key, sub.key, -1)}
+                                        title="Move group up"
+                                        aria-label={`Move ${sub.title} up`}
+                                        className="p-0.5 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                      >
+                                        <ArrowUp className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={subIdx === sec.subsections.length - 1}
+                                        onClick={() => moveSubsectionInStep4(sec.key, sub.key, 1)}
+                                        title="Move group down"
+                                        aria-label={`Move ${sub.title} down`}
+                                        className="p-0.5 rounded border border-slate-200 bg-white text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                      >
+                                        <ArrowDown className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             )}
 
                             <div className="space-y-4">
-                              {sub.questions.map((q) => {
+                              {sub.questions.map((q, qSubIdx) => {
                                 const displayQNum = orderedQuestionNumberMap.get(q.id) || 1
                                 const isSelected = selectedQuestionIds.has(q.id)
                                 const isExpanded = expandedSolutions.has(q.id)
@@ -4191,8 +4390,36 @@ function OtherExamsContent() {
                           </span>
                         </div>
 
-                        {/* Edit & Delete Action Buttons */}
-                        <div className="flex items-center gap-1.5">
+                        {/* Reorder, Edit & Delete Action Buttons */}
+                        <div className="flex items-center gap-1">
+                          {sub.questions.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={qSubIdx === 0}
+                                onClick={() =>
+                                  swapGeneratedQuestions(q.id, sub.questions[qSubIdx - 1]?.id)
+                                }
+                                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                title="Move Question Up"
+                                aria-label="Move Question Up"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={qSubIdx === sub.questions.length - 1}
+                                onClick={() =>
+                                  swapGeneratedQuestions(q.id, sub.questions[qSubIdx + 1]?.id)
+                                }
+                                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 hover:bg-slate-50 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                title="Move Question Down"
+                                aria-label="Move Question Down"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditQuestion(q)}
@@ -5305,6 +5532,7 @@ function OtherExamsContent() {
             formatOrder={formatOrder}
             topicOrder={selectedTopics}
             customSectionOrder={customSectionOrder}
+            customRowOrder={customRowOrder}
           />
         )}
       </div>

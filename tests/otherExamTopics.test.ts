@@ -257,11 +257,12 @@ test("planCustomSectionBatches and custom section grouping honor per-topic types
     {
       layoutMode: "by_custom_section",
       customSectionOrder: ["Section A", "Section B"],
+      customRowOrder: ["Section A::Bio — MCQ", "Section A::Math — Diagram", "Section B::Math — Numerical"],
       topicOrder: ["Math", "Bio"],
     }
   )
   assert.deepEqual(grouped.map((s) => s.title), ["Section A", "Section B"])
-  assert.deepEqual(grouped[0].subsections.map((s) => s.title), ["Math — Diagram", "Bio — MCQ"])
+  assert.deepEqual(grouped[0].subsections.map((s) => s.title), ["Bio — MCQ", "Math — Diagram"])
   assert.deepEqual(grouped[1].subsections.map((s) => s.title), ["Math — Numerical"])
 })
 

@@ -78,6 +78,7 @@ export interface ExportExamDocxOptions {
   formatOrder?: string[]
   topicOrder?: string[]
   customSectionOrder?: string[]
+  customRowOrder?: string[]
   imageResolver?: (src: string, maxWidthPx: number) => Promise<ResolvedDocxImage | null>
 }
 
@@ -1010,6 +1011,7 @@ export async function buildExamDocxBytes(options: ExportExamDocxOptions): Promis
     formatOrder,
     topicOrder,
     customSectionOrder,
+    customRowOrder,
     imageResolver = resolveBrowserImageForDocx,
   } = options
 
@@ -1038,6 +1040,7 @@ export async function buildExamDocxBytes(options: ExportExamDocxOptions): Promis
         formatOrder,
         topicOrder,
         customSectionOrder,
+        customRowOrder,
         normalizeFormat: (q) => getQuestionFormatKey(q),
         fallbackTopic: subject || examTarget || "General",
       })

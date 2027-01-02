@@ -736,6 +736,7 @@ export function groupQuestionsForPaper<
     formatOrder?: string[]
     topicOrder?: string[]
     customSectionOrder?: string[]
+    customRowOrder?: string[]
     normalizeFormat?: (q: T) => string
     fallbackTopic?: string
   }
@@ -748,6 +749,7 @@ export function groupQuestionsForPaper<
   const cleanCustomSections = Array.from(
     new Set((opts.customSectionOrder || []).map((s) => s.trim()).filter(Boolean))
   )
+  const cleanCustomRows = (opts.customRowOrder || []).map((r) => r.trim()).filter(Boolean)
   const fallbackTopic = opts.fallbackTopic || "General"
   const normFmt = (q: T) =>
     String(
@@ -792,14 +794,19 @@ export function groupQuestionsForPaper<
         list.push(q)
         subBuckets.set(subKey, list)
       }
-      const subsections: PaperSubsection<T>[] = Array.from(subBuckets.entries()).map(
-        ([subKey, qs]) => ({
+      const preferredSubKeys = cleanCustomRows
+        .filter((entry) => entry.toLowerCase().startsWith(`${secKey.toLowerCase()}::`))
+        .map((entry) => entry.slice(secKey.length + 2))
+      const orderedSubKeys = orderByList(Array.from(subBuckets.keys()), preferredSubKeys)
+      const subsections: PaperSubsection<T>[] = orderedSubKeys.map((subKey) => {
+        const qs = subBuckets.get(subKey) || []
+        return {
           key: subKey,
           title: subKey,
           count: qs.length,
           questions: qs,
-        })
-      )
+        }
+      })
       return {
         key: secKey,
         title: secKey,
