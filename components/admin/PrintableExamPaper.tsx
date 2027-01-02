@@ -38,6 +38,8 @@ export interface GeneratedCompetitiveQuestion {
   wordLimit?: number
   explanation: string
   chapter: string
+  sectionName?: string
+  customFormatLabel?: string
   pyqReference?: string
   constraints?: string[]
   languages?: string[]
@@ -59,6 +61,7 @@ interface PrintableExamPaperProps {
   paperLayoutMode?: PaperLayoutMode
   formatOrder?: string[]
   topicOrder?: string[]
+  customSectionOrder?: string[]
 }
 
 export function PrintableExamPaper({
@@ -76,6 +79,7 @@ export function PrintableExamPaper({
   paperLayoutMode,
   formatOrder,
   topicOrder,
+  customSectionOrder,
 }: PrintableExamPaperProps) {
   const [printMode, setPrintMode] = useState<"student" | "teacher">(
     studentOnly ? "student" : defaultMode
@@ -346,11 +350,14 @@ export function PrintableExamPaper({
   }
 
   const sectionGroups =
-    activeLayoutMode === "by_format" || activeLayoutMode === "by_topic"
+    activeLayoutMode === "by_format" ||
+    activeLayoutMode === "by_topic" ||
+    activeLayoutMode === "by_custom_section"
       ? groupQuestionsForPaper(questions, {
           layoutMode: activeLayoutMode,
           formatOrder,
           topicOrder,
+          customSectionOrder,
           normalizeFormat: (q) => getQuestionFormat(q),
           fallbackTopic: subject || examTarget || "General",
         })
@@ -410,11 +417,14 @@ export function PrintableExamPaper({
         printMode: effectivePrintMode,
         showAnswerKeyGrid,
         paperLayoutMode:
-          activeLayoutMode === "by_format" || activeLayoutMode === "by_topic"
+          activeLayoutMode === "by_format" ||
+          activeLayoutMode === "by_topic" ||
+          activeLayoutMode === "by_custom_section"
             ? activeLayoutMode
             : undefined,
         formatOrder,
         topicOrder,
+        customSectionOrder,
       })
       toast.success(`Downloaded editable Word file: ${filename}`)
     } catch (err: any) {
@@ -558,8 +568,21 @@ export function PrintableExamPaper({
               </label>
             )}
 
-            {(paperLayoutMode || (formatOrder && formatOrder.length > 0) || (topicOrder && topicOrder.length > 1)) && (
+            {(paperLayoutMode || (formatOrder && formatOrder.length > 0) || (topicOrder && topicOrder.length > 1) || (customSectionOrder && customSectionOrder.length > 0)) && (
               <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                {customSectionOrder && customSectionOrder.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveLayoutMode("by_custom_section")}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                      activeLayoutMode === "by_custom_section"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Custom Sections
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveLayoutMode("by_format")}
@@ -1000,7 +1023,9 @@ export function PrintableExamPaper({
                   <section key={sec.key} className="space-y-4">
                     <div className="print-avoid-break rounded-md border border-slate-900 bg-slate-100 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-950">
-                        Section {secLetter} — {sec.title}
+                        {/^(?:section|part)\b/i.test(sec.title.trim())
+                          ? sec.title
+                          : `Section ${secLetter} — ${sec.title}`}
                       </h3>
                       <span className="text-[11px] font-semibold text-slate-700 tabular-nums">
                         {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks

@@ -65,18 +65,24 @@ import { partitionDifficultyAcrossBatches } from "@/lib/ai/examBlueprint"
 import { normalizeFormatInput, normalizeStoredQuestion, toExamQuestionPayload } from "@/lib/ai/canonicalSchema"
 import { QuestionDeduplicator } from "@/lib/ai/deduplication"
 import {
+  CUSTOM_SECTION_FORMAT_OPTIONS,
   computeTopicFormatMatrix,
   distributeTopicCountsEvenly,
   getFormatSectionTitle,
   groupQuestionsForPaper,
   orderQuestionsForPaper,
+  pickNextDeficitCustomSectionCell,
   pickNextDeficitTopicFormat,
+  planCustomSectionBatches,
   planTopicFormatBatches,
+  resolveCustomFormatOption,
   resolveEffectiveTopicCounts,
   resolveQuestionTopicLabel,
   scaleDifficultyCountsToTotal,
   sliceDifficultyDeficit,
   sortQuestionsByTopics,
+  type CustomSectionFormatOption,
+  type CustomSectionPlan,
   type PaperLayoutMode,
 } from "@/lib/otherExamTopics"
 
@@ -348,6 +354,10 @@ export interface GeneratedQuestionItem {
   topic?: string
   subject?: string
   grade?: string
+  sectionId?: string
+  sectionName?: string
+  customFormatKey?: string
+  customFormatLabel?: string
   isPYQ?: boolean
   pyqYear?: number | null
   pyqReference?: string
@@ -429,6 +439,10 @@ function OtherExamsContent() {
   const pdfInputRef = useRef<HTMLInputElement>(null)
 
   const [blueprintFormats, setBlueprintFormats] = useState<BlueprintFormatRow[]>(DEFAULT_BLUEPRINT_FORMATS)
+  const [blueprintMode, setBlueprintMode] = useState<"standard" | "custom_sections">("standard")
+  const [customSections, setCustomSections] = useState<CustomSectionPlan[]>([
+    { id: "sec_1", name: "Section A", rows: [] },
+  ])
   const [paperLayoutMode, setPaperLayoutMode] = useState<PaperLayoutMode>("by_format")
   const [negativeMarkingEnabled, setNegativeMarkingEnabled] = useState(false)
   const [negativeMarkPenalty, setNegativeMarkPenalty] = useState(1)
@@ -885,18 +899,52 @@ function OtherExamsContent() {
     }
   }, [availableStages, selectedStage])
 
-  // Blueprint Calculations (Page 8 Summary)
+  // Blueprint Calculations (Page 8 Summary + Custom Section Mode)
+  const customSectionPlan = useMemo(
+    () => planCustomSectionBatches(customSections),
+    [customSections]
+  )
+
+  const customSectionOrder = useMemo(
+    () => customSections.map((s) => s.name.trim()).filter(Boolean),
+    [customSections]
+  )
+
+  const hasCustomSectionQuestions = useMemo(
+    () => generatedQuestions.some((q) => Boolean(q.sectionName?.trim())),
+    [generatedQuestions]
+  )
+
+  const customSectionTopicSummary = useMemo(() => {
+    const map = new Map<string, { total: number; parts: string[] }>()
+    for (const sec of customSections) {
+      for (const row of sec.rows) {
+        const t = row.topic.trim()
+        const c = Math.max(0, Math.round(Number(row.count) || 0))
+        if (!t || c <= 0) continue
+        const entry = map.get(t) || { total: 0, parts: [] }
+        const shortLabel = resolveCustomFormatOption(row.formatOption).shortLabel
+        entry.total += c
+        entry.parts.push(`${shortLabel} ${c}`)
+        map.set(t, entry)
+      }
+    }
+    return Array.from(map.entries()).map(([topic, data]) => ({ topic, ...data }))
+  }, [customSections])
+
   const totalQuestions = useMemo(() => {
+    if (blueprintMode === "custom_sections") return customSectionPlan.totalQuestions
     return blueprintFormats.reduce((acc, f) => acc + (f.checked ? Number(f.count) || 0 : 0), 0)
-  }, [blueprintFormats])
+  }, [blueprintMode, customSectionPlan.totalQuestions, blueprintFormats])
 
   const totalCalculatedMarks = useMemo(() => {
+    if (blueprintMode === "custom_sections") return customSectionPlan.totalMarks
     return blueprintFormats.reduce((acc, f) => {
       const c = f.checked ? Number(f.count) || 0 : 0
       const m = Number(f.marks) || 1
       return acc + (c * m)
     }, 0)
-  }, [blueprintFormats])
+  }, [blueprintMode, customSectionPlan.totalMarks, blueprintFormats])
 
   // Auto-calculate total marks from active selected questions so it stays exact and cannot drift
   useEffect(() => {
@@ -942,6 +990,125 @@ function OtherExamsContent() {
     })
   }
 
+  const makeRowId = () => `r_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+
+  const switchBlueprintMode = (mode: "standard" | "custom_sections") => {
+    setBlueprintMode(mode)
+    if (mode === "custom_sections") {
+      setPaperLayoutMode("by_custom_section")
+      setCustomSections((prev) => {
+        const hasAnyRow = prev.some((s) => s.rows.length > 0)
+        if (hasAnyRow) return prev
+        const firstSec = prev[0] || { id: "sec_1", name: "Section A", rows: [] }
+        return [
+          {
+            ...firstSec,
+            rows: [
+              {
+                id: makeRowId(),
+                topic: selectedTopics[0] || "",
+                formatOption: "mcq_single",
+                count: 5,
+                marks: 1,
+              },
+            ],
+          },
+          ...prev.slice(1),
+        ]
+      })
+    } else if (paperLayoutMode === "by_custom_section") {
+      setPaperLayoutMode("by_format")
+    }
+  }
+
+  const addCustomSection = () => {
+    setCustomSections((prev) => {
+      const letter = String.fromCharCode(65 + (prev.length % 26))
+      return [
+        ...prev,
+        {
+          id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: `Section ${letter}`,
+          rows: [
+            {
+              id: makeRowId(),
+              topic: selectedTopics[0] || "",
+              formatOption: "mcq_single",
+              count: 5,
+              marks: 1,
+            },
+          ],
+        },
+      ]
+    })
+  }
+
+  const removeCustomSection = (secId: string) => {
+    setCustomSections((prev) => prev.filter((s) => s.id !== secId))
+  }
+
+  const renameCustomSection = (secId: string, name: string) => {
+    setCustomSections((prev) => prev.map((s) => (s.id === secId ? { ...s, name } : s)))
+  }
+
+  const moveCustomSection = (index: number, delta: -1 | 1) => {
+    setCustomSections((prev) => {
+      const targetIdx = index + delta
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(index, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const addCustomSectionRow = (secId: string) => {
+    setCustomSections((prev) =>
+      prev.map((s) =>
+        s.id === secId
+          ? {
+              ...s,
+              rows: [
+                ...s.rows,
+                {
+                  id: makeRowId(),
+                  topic: selectedTopics[0] || "",
+                  formatOption: "mcq_single",
+                  count: 5,
+                  marks: 1,
+                },
+              ],
+            }
+          : s
+      )
+    )
+  }
+
+  const updateCustomSectionRow = (
+    secId: string,
+    rowId: string,
+    updates: Partial<{ topic: string; formatOption: CustomSectionFormatOption; count: number; marks: number }>
+  ) => {
+    setCustomSections((prev) =>
+      prev.map((s) =>
+        s.id === secId
+          ? {
+              ...s,
+              rows: s.rows.map((r) => (r.id === rowId ? { ...r, ...updates } : r)),
+            }
+          : s
+      )
+    )
+  }
+
+  const removeCustomSectionRow = (secId: string, rowId: string) => {
+    setCustomSections((prev) =>
+      prev.map((s) =>
+        s.id === secId ? { ...s, rows: s.rows.filter((r) => r.id !== rowId) } : s
+      )
+    )
+  }
+
   const formatOrder = useMemo(
     () => blueprintFormats.map((f) => normalizeFormatInput(f.id)),
     [blueprintFormats]
@@ -978,7 +1145,10 @@ function OtherExamsContent() {
   )
 
   const hasTopicCountMismatch =
-    selectedTopics.length > 0 && totalQuestions > 0 && totalTopicAllocated !== totalQuestions
+    blueprintMode === "standard" &&
+    selectedTopics.length > 0 &&
+    totalQuestions > 0 &&
+    totalTopicAllocated !== totalQuestions
 
   // Difficulty counts (exact Easy / Medium / Hard counts synced across Step 2 & Step 3)
   const effectiveDifficultyCounts = useMemo(
@@ -1268,12 +1438,30 @@ function OtherExamsContent() {
 
   // ─── AI QUESTION GENERATION (Parallel Concurrent Chunking) ───
   const handleGenerateQuestions = async () => {
+    const isCustomSectionMode = blueprintMode === "custom_sections"
+
+    if (isCustomSectionMode) {
+      const rowMissingTopic = customSections.some((s) =>
+        s.rows.some((r) => Number(r.count) > 0 && !r.topic.trim())
+      )
+      if (rowMissingTopic) {
+        const msg = "Please enter or select a topic name for every row with question count > 0."
+        setErrorMsg(msg)
+        toast.error(msg)
+        return
+      }
+    }
+
     if (totalQuestions === 0) {
-      setErrorMsg("Please specify at least one question format with count > 0 in the blueprint.")
+      setErrorMsg(
+        isCustomSectionMode
+          ? "Please add at least one section row with a topic and question count > 0."
+          : "Please specify at least one question format with count > 0 in the blueprint."
+      )
       return
     }
 
-    if (selectedTopics.length > 0 && totalTopicAllocated !== totalQuestions) {
+    if (!isCustomSectionMode && selectedTopics.length > 0 && totalTopicAllocated !== totalQuestions) {
       const msg = `Allocated topic questions (${totalTopicAllocated}) must equal Total Questions (${totalQuestions}). Adjust the topic counts or click "Split Evenly".`
       setErrorMsg(msg)
       toast.error(msg)
@@ -1327,10 +1515,14 @@ function OtherExamsContent() {
         id: string
         formatId: string
         formatLabel: string
+        formatOption?: CustomSectionFormatOption
         count: number
         marks: number
         targetTopic: string | null
         topicIndex: number
+        sectionId?: string
+        sectionName?: string
+        customInstructions?: string
         difficultyCounts?: { easy: number; medium: number; hard: number }
       }
 
@@ -1345,9 +1537,16 @@ function OtherExamsContent() {
         topic,
         count: effectiveTopicCounts[topic] || 0,
       }))
-      const plannedMatrix = computeTopicFormatMatrix(formatAllocations, topicTargets)
-      const planned = planTopicFormatBatches(formatAllocations, topicTargets)
-      const batches: BatchItem[] = planned.map((b) => ({ ...b }))
+      const plannedMatrix = isCustomSectionMode
+        ? []
+        : computeTopicFormatMatrix(formatAllocations, topicTargets)
+      const batches: BatchItem[] = isCustomSectionMode
+        ? customSectionPlan.batches.map((b) => ({ ...b }))
+        : planTopicFormatBatches(formatAllocations, topicTargets).map((b) => ({ ...b }))
+
+      if (isCustomSectionMode) {
+        setPaperLayoutMode("by_custom_section")
+      }
 
       const totalScheduled = batches.reduce((s, b) => s + b.count, 0)
       const globalDiffPlan =
@@ -1392,16 +1591,26 @@ function OtherExamsContent() {
         )
       }
 
-      const appendUniqueClamped = (incoming: any[], fallbackTopic: string | null): number => {
+      const appendUniqueClamped = (incoming: any[], batchMeta: BatchItem): number => {
         const remainingRoom = totalQuestions - allGenerated.length
         if (remainingRoom <= 0) return 0
         const uniqueNew: GeneratedQuestionItem[] = []
         for (const q of incoming) {
           if (uniqueNew.length >= remainingRoom) break
-          const candidate = {
+          const candidate: GeneratedQuestionItem = {
             ...q,
             type: q.type || "mcq",
-            chapter: fallbackTopic || q.chapter || activeExamName,
+            chapter: batchMeta.targetTopic || q.chapter || activeExamName,
+            ...(batchMeta.sectionId
+              ? {
+                  sectionId: batchMeta.sectionId,
+                  sectionName: batchMeta.sectionName,
+                  customFormatKey: batchMeta.formatOption,
+                  customFormatLabel: batchMeta.formatOption
+                    ? resolveCustomFormatOption(batchMeta.formatOption).shortLabel
+                    : undefined,
+                }
+              : {}),
           }
           if (!clientDedup.check(candidate as any).isDuplicate) {
             clientDedup.add(candidate as any)
@@ -1448,6 +1657,7 @@ function OtherExamsContent() {
             questionCount: batch.count,
             questionPattern: "mixed",
             batchIndex: seq,
+            customInstructions: batch.customInstructions || undefined,
             blueprintFormats: [
               {
                 id: batch.formatId,
@@ -1477,7 +1687,7 @@ function OtherExamsContent() {
 
         const data = await res.json()
         if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
-          appendUniqueClamped(data.questions, batch.targetTopic)
+          appendUniqueClamped(data.questions, batch)
           return
         }
         throw new Error("No questions in batch")
@@ -1519,6 +1729,28 @@ function OtherExamsContent() {
       // Automatic deficit top-up (up to 3 sequential passes with full dedup list) so papers finish cleanly at exact target
       for (let topUpPass = 0; topUpPass < 3 && allGenerated.length < totalQuestions; topUpPass++) {
         const deficit = totalQuestions - allGenerated.length
+        if (isCustomSectionMode) {
+          const customDef = pickNextDeficitCustomSectionCell(customSectionPlan.cells, allGenerated)
+          if (!customDef) break
+          const chunkLimit = customDef.formatId === "diagram" ? 2 : 5
+          const take = Math.min(deficit, Math.max(1, customDef.needed), chunkLimit)
+          if (take <= 0) break
+          try {
+            await runSingleBatch(
+              {
+                ...customDef,
+                id: `topup_csec_${topUpPass}_${customDef.sectionId}_${customDef.formatOption}`,
+                count: take,
+                difficultyCounts: sliceDifficultyDeficit(effectiveDifficultyCounts, allGenerated, take),
+              },
+              true
+            )
+          } catch (tErr: any) {
+            console.warn("[OtherExams] Custom section top-up pass failed:", tErr?.message)
+          }
+          continue
+        }
+
         const cellDef = pickNextDeficitCell(allGenerated)
         const chunkLimit = cellDef.formatId === "diagram" ? 2 : 5
         const take = Math.min(deficit, Math.max(1, cellDef.needed), chunkLimit)
@@ -1610,35 +1842,63 @@ function OtherExamsContent() {
     const plannedMatrix = computeTopicFormatMatrix(formatAllocations, topicTargets)
 
     try {
+      const isCustomSectionMode = blueprintMode === "custom_sections"
       for (let pass = 0; pass < 3 && working.length < totalQuestions; pass++) {
         const missingCount = totalQuestions - working.length
         if (missingCount <= 0) break
 
-        // Pick the exact (topic, format) cell with largest remaining deficit so formats stay balanced per topic
-        const byTopicFormat = new Map<string, number>()
-        const byFormat = new Map<string, number>()
-        const byTopic = new Map<string, number>()
-        for (const q of working) {
-          const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
-          const tLabel = resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General")
-          byFormat.set(norm, (byFormat.get(norm) || 0) + 1)
-          byTopic.set(tLabel, (byTopic.get(tLabel) || 0) + 1)
-          byTopicFormat.set(`${tLabel}::${norm}`, (byTopicFormat.get(`${tLabel}::${norm}`) || 0) + 1)
+        let canonicalFmt = "mcq_single"
+        let requestCount = Math.min(missingCount, 5)
+        let deficitTopic: string | null = null
+        let targetFmtLabel = "MCQ"
+        let targetMarks = 4
+        let customInstr: string | undefined
+        let metaSectionId: string | undefined
+        let metaSectionName: string | undefined
+        let metaFormatOption: CustomSectionFormatOption | undefined
+
+        if (isCustomSectionMode) {
+          const customDef = pickNextDeficitCustomSectionCell(customSectionPlan.cells, working)
+          if (!customDef) break
+          canonicalFmt = customDef.formatId
+          const chunkCap = canonicalFmt === "diagram" ? 2 : 5
+          requestCount = Math.min(missingCount, Math.max(1, customDef.needed), chunkCap)
+          deficitTopic = customDef.targetTopic
+          targetFmtLabel = customDef.formatLabel
+          targetMarks = customDef.marks
+          customInstr = customDef.customInstructions
+          metaSectionId = customDef.sectionId
+          metaSectionName = customDef.sectionName
+          metaFormatOption = customDef.formatOption
+        } else {
+          // Pick the exact (topic, format) cell with largest remaining deficit so formats stay balanced per topic
+          const byTopicFormat = new Map<string, number>()
+          const byFormat = new Map<string, number>()
+          const byTopic = new Map<string, number>()
+          for (const q of working) {
+            const norm = normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any)
+            const tLabel = resolveQuestionTopicLabel(q, selectedTopics, activeExamName || "General")
+            byFormat.set(norm, (byFormat.get(norm) || 0) + 1)
+            byTopic.set(tLabel, (byTopic.get(tLabel) || 0) + 1)
+            byTopicFormat.set(`${tLabel}::${norm}`, (byTopicFormat.get(`${tLabel}::${norm}`) || 0) + 1)
+          }
+          const cellDef = pickNextDeficitTopicFormat(
+            plannedMatrix,
+            formatAllocations,
+            topicTargets,
+            byTopicFormat,
+            byFormat,
+            byTopic,
+            missingCount
+          )
+          canonicalFmt = cellDef.formatId
+          const chunkCap = canonicalFmt === "diagram" ? 2 : 5
+          requestCount = Math.min(missingCount, Math.max(1, cellDef.needed), chunkCap)
+          deficitTopic = cellDef.targetTopic
+          const targetFmt = activeFormats.find((f) => normalizeFormatInput(f.id) === canonicalFmt) || activeFormats[0]
+          targetFmtLabel = targetFmt?.name || canonicalFmt
+          targetMarks = Number(targetFmt?.marks) || 4
         }
-        const cellDef = pickNextDeficitTopicFormat(
-          plannedMatrix,
-          formatAllocations,
-          topicTargets,
-          byTopicFormat,
-          byFormat,
-          byTopic,
-          missingCount
-        )
-        const canonicalFmt = cellDef.formatId
-        const chunkCap = canonicalFmt === "diagram" ? 2 : 5
-        const requestCount = Math.min(missingCount, Math.max(1, cellDef.needed), chunkCap)
-        const deficitTopic = cellDef.targetTopic
-        const targetFmt = activeFormats.find((f) => normalizeFormatInput(f.id) === canonicalFmt) || activeFormats[0]
 
         const existingTexts = working
           .map((q) => (q.questionText || "").trim().slice(0, 220))
@@ -1666,16 +1926,17 @@ function OtherExamsContent() {
             questionCount: requestCount,
             questionPattern: canonicalFmt,
             batchIndex: pass + working.length,
+            customInstructions: customInstr || undefined,
             blueprintFormats: [
               {
                 id: canonicalFmt,
-                label: targetFmt?.name || canonicalFmt,
+                label: targetFmtLabel,
                 count: requestCount,
-                marks: Number(targetFmt?.marks) || 4,
+                marks: targetMarks,
                 checked: true,
               },
             ],
-            marksPerQuestion: Number(targetFmt?.marks) || 4,
+            marksPerQuestion: targetMarks,
             negativeMarks: negativeMarkingEnabled ? negativeMarkPenalty : 0,
             focusPYQ: true,
             isEditSession: Boolean(editingExamId),
@@ -1702,6 +1963,16 @@ function OtherExamsContent() {
             ...q,
             type: q.type || "mcq",
             chapter: deficitTopic || q.chapter || activeExamName,
+            ...(metaSectionId
+              ? {
+                  sectionId: metaSectionId,
+                  sectionName: metaSectionName,
+                  customFormatKey: metaFormatOption,
+                  customFormatLabel: metaFormatOption
+                    ? resolveCustomFormatOption(metaFormatOption).shortLabel
+                    : undefined,
+                }
+              : {}),
           }
           if (!dedup.check(candidate as any).isDuplicate) {
             dedup.add(candidate as any)
@@ -1913,10 +2184,11 @@ function OtherExamsContent() {
         layoutMode: paperLayoutMode,
         formatOrder,
         topicOrder: selectedTopics,
+        customSectionOrder,
         normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
         fallbackTopic: activeExamName || "General",
       }),
-    [filteredQuestions, paperLayoutMode, formatOrder, selectedTopics, activeExamName]
+    [filteredQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, activeExamName]
   )
 
   const orderedQuestionNumberMap = useMemo(() => {
@@ -1924,13 +2196,14 @@ function OtherExamsContent() {
       layoutMode: paperLayoutMode,
       formatOrder,
       topicOrder: selectedTopics,
+      customSectionOrder,
       normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
       fallbackTopic: activeExamName || "General",
     })
     const map = new Map<string, number>()
     orderedAll.forEach((q, idx) => map.set(q.id, idx + 1))
     return map
-  }, [generatedQuestions, paperLayoutMode, formatOrder, selectedTopics, activeExamName])
+  }, [generatedQuestions, paperLayoutMode, formatOrder, selectedTopics, customSectionOrder, activeExamName])
 
   // Step 7: Final Publish Exam
   const handlePublishExam = async () => {
@@ -1978,6 +2251,8 @@ function OtherExamsContent() {
         return {
           ...payload,
           grade: q.grade || selectedStage,
+          ...(q.sectionName ? { sectionName: q.sectionName } : {}),
+          ...(q.customFormatLabel ? { customFormatLabel: q.customFormatLabel } : {}),
         } as any
       })
 
@@ -1985,6 +2260,7 @@ function OtherExamsContent() {
         layoutMode: paperLayoutMode,
         formatOrder,
         topicOrder: selectedTopics,
+        customSectionOrder,
         normalizeFormat: (q) => normalizeFormatInput(q.questionFormat || q.type || "mcq", q as any),
         fallbackTopic: activeExamName || "General",
       })
@@ -2770,8 +3046,286 @@ function OtherExamsContent() {
               </div>
             </div>
 
-            {/* Per-Topic Question Count Allocation & Order (matches PYQ section UI) */}
-            {selectedTopics.length > 0 && (
+            {/* Blueprint Mode Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => switchBlueprintMode("standard")}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    blueprintMode === "standard"
+                      ? "bg-[#1E293B] text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Standard Blueprint
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchBlueprintMode("custom_sections")}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    blueprintMode === "custom_sections"
+                      ? "bg-[#1E293B] text-white shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Custom Sections (Per Topic)
+                </button>
+              </div>
+              {blueprintMode === "custom_sections" && (
+                <span className="text-[11px] font-medium text-[#324158]">
+                  Assign exact question types (incl. Diagram &amp; Numerical) and counts per topic &amp; section.
+                </span>
+              )}
+            </div>
+
+            {/* Custom Section-Wise Per-Topic Builder */}
+            {blueprintMode === "custom_sections" && (
+              <div className="space-y-4">
+                {customSections.map((sec, secIdx) => {
+                  const secQTotal = sec.rows.reduce(
+                    (sum, r) => sum + (r.topic.trim() ? Math.max(0, Math.round(Number(r.count) || 0)) : 0),
+                    0
+                  )
+                  const secMarksTotal = sec.rows.reduce(
+                    (sum, r) =>
+                      sum +
+                      (r.topic.trim()
+                        ? Math.max(0, Math.round(Number(r.count) || 0)) * Math.max(1, Number(r.marks) || 1)
+                        : 0),
+                    0
+                  )
+                  return (
+                    <div
+                      key={sec.id}
+                      className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs"
+                    >
+                      <div className="px-4 py-2.5 bg-[#eaf0f8] border-b border-[#324158]/20 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                          <span className="w-6 h-6 rounded-full bg-[#324158] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                            {secIdx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={sec.name}
+                            onChange={(e) => renameCustomSection(sec.id, e.target.value)}
+                            placeholder={`Section ${String.fromCharCode(65 + (secIdx % 26))}`}
+                            className="h-8 px-2.5 rounded-lg border border-[#324158]/25 bg-white text-xs sm:text-sm font-bold text-[#324158] focus:outline-none focus:ring-2 focus:ring-[#324158]/20 w-48 sm:w-64"
+                          />
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-[#324158]/20 text-[11px] font-bold text-[#324158] tabular-nums shrink-0">
+                            {secQTotal} Q · {secMarksTotal} Marks
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={secIdx === 0}
+                            onClick={() => moveCustomSection(secIdx, -1)}
+                            title="Move section up"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={secIdx === customSections.length - 1}
+                            onClick={() => moveCustomSection(secIdx, 1)}
+                            title="Move section down"
+                            className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          {customSections.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeCustomSection(sec.id)}
+                              title="Delete section"
+                              className="p-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="p-3 sm:p-4 space-y-2.5">
+                        {sec.rows.length > 0 && (
+                          <div className="hidden md:grid grid-cols-12 gap-2.5 px-2 text-[11px] font-bold text-slate-600">
+                            <span className="col-span-4">Topic</span>
+                            <span className="col-span-3">Question Type</span>
+                            <span className="col-span-2 text-center">Questions</span>
+                            <span className="col-span-1 text-center">Marks/Q</span>
+                            <span className="col-span-1 text-right">Total</span>
+                            <span className="col-span-1 text-right">Del</span>
+                          </div>
+                        )}
+
+                        {sec.rows.map((row) => {
+                          const rowSub =
+                            Math.max(0, Math.round(Number(row.count) || 0)) *
+                            Math.max(1, Number(row.marks) || 1)
+                          const inTopicList =
+                            selectedTopics.length > 0 &&
+                            (!row.topic || selectedTopics.includes(row.topic))
+
+                          return (
+                            <div
+                              key={row.id}
+                              className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center p-2 rounded-lg bg-slate-50/70 border border-slate-200/80"
+                            >
+                              <div className="md:col-span-4">
+                                {inTopicList ? (
+                                  <select
+                                    value={row.topic}
+                                    onChange={(e) =>
+                                      updateCustomSectionRow(sec.id, row.id, { topic: e.target.value })
+                                    }
+                                    aria-label="Topic"
+                                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-[#324158]"
+                                  >
+                                    <option value="">Select topic...</option>
+                                    {selectedTopics.map((t) => (
+                                      <option key={t} value={t}>
+                                        {t}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={row.topic}
+                                    onChange={(e) =>
+                                      updateCustomSectionRow(sec.id, row.id, { topic: e.target.value })
+                                    }
+                                    placeholder="e.g. Math, Bio, Physics"
+                                    aria-label="Topic"
+                                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-[#324158]"
+                                  />
+                                )}
+                              </div>
+
+                              <div className="md:col-span-3">
+                                <select
+                                  value={row.formatOption}
+                                  onChange={(e) =>
+                                    updateCustomSectionRow(sec.id, row.id, {
+                                      formatOption: e.target.value as CustomSectionFormatOption,
+                                    })
+                                  }
+                                  aria-label="Question type"
+                                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#324158]"
+                                >
+                                  {CUSTOM_SECTION_FORMAT_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="md:col-span-2 flex items-center justify-between md:justify-center gap-1.5">
+                                <span className="md:hidden text-[11px] font-semibold text-slate-500">
+                                  Questions:
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={200}
+                                  value={row.count}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    updateCustomSectionRow(sec.id, row.id, {
+                                      count: Math.min(200, Math.max(0, parseInt(e.target.value) || 0)),
+                                    })
+                                  }
+                                  aria-label="Question count"
+                                  className="w-20 h-9 px-2 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900 tabular-nums focus:outline-none focus:border-[#324158]"
+                                />
+                              </div>
+
+                              <div className="md:col-span-1 flex items-center justify-between md:justify-center gap-1.5">
+                                <span className="md:hidden text-[11px] font-semibold text-slate-500">
+                                  Marks/Q:
+                                </span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={50}
+                                  value={row.marks}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    updateCustomSectionRow(sec.id, row.id, {
+                                      marks: Math.min(50, Math.max(1, parseInt(e.target.value) || 1)),
+                                    })
+                                  }
+                                  aria-label="Marks per question"
+                                  className="w-16 h-9 px-1.5 text-center rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-900 tabular-nums focus:outline-none focus:border-[#324158]"
+                                />
+                              </div>
+
+                              <div className="md:col-span-1 flex items-center justify-between md:justify-end text-xs font-bold text-slate-800 tabular-nums">
+                                <span className="md:hidden text-[11px] font-semibold text-slate-500">
+                                  Total Marks:
+                                </span>
+                                <span>{rowSub}</span>
+                              </div>
+
+                              <div className="md:col-span-1 flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => removeCustomSectionRow(sec.id, row.id)}
+                                  title="Remove row"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => addCustomSectionRow(sec.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#324158]/35 bg-[#eaf0f8]/50 hover:bg-[#eaf0f8] text-xs font-semibold text-[#324158] cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Topic / Type Row</span>
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={addCustomSection}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#324158]/30 bg-white hover:bg-[#eaf0f8] text-xs sm:text-sm font-semibold text-[#324158] cursor-pointer shadow-2xs transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add New Section</span>
+                  </button>
+
+                  {customSectionTopicSummary.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {customSectionTopicSummary.map((item) => (
+                        <span
+                          key={item.topic}
+                          className="px-2.5 py-1 rounded-lg bg-[#eaf0f8] border border-[#324158]/20 text-[11px] font-semibold text-[#324158]"
+                        >
+                          {item.topic}: {item.total} Q ({item.parts.join(", ")})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Per-Topic Question Count Allocation & Order (Standard Blueprint mode) */}
+            {blueprintMode === "standard" && selectedTopics.length > 0 && (
               <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h4 className="text-xs sm:text-sm font-bold text-slate-900">
@@ -2927,7 +3481,8 @@ function OtherExamsContent() {
               </div>
             )}
 
-            {/* Editable Question Formats Table (12 Formats from Page 8 of PDF) */}
+            {/* Editable Question Formats Table (Standard Blueprint mode) */}
+            {blueprintMode === "standard" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <span className="text-xs sm:text-sm font-semibold text-slate-900">
@@ -3071,6 +3626,7 @@ function OtherExamsContent() {
                 </table>
               </div>
             </div>
+            )}
 
             {hasTopicCountMismatch && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700">
@@ -3347,6 +3903,19 @@ function OtherExamsContent() {
 
                 {/* Paper / PDF Layout Order Switch */}
                 <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200">
+                  {(blueprintMode === "custom_sections" || hasCustomSectionQuestions) && (
+                    <button
+                      type="button"
+                      onClick={() => setPaperLayoutMode("by_custom_section")}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                        paperLayoutMode === "by_custom_section"
+                          ? "bg-[#324158] text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Custom Sections
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setPaperLayoutMode("by_format")}
@@ -3540,7 +4109,9 @@ function OtherExamsContent() {
                       {showSectionHeader && (
                         <div className="rounded-xl border border-[#324158]/25 bg-[#eaf0f8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wide text-[#324158]">
-                            Section {secLetter} — {sec.title}
+                            {/^(?:section|part)\b/i.test(sec.title.trim())
+                              ? sec.title
+                              : `Section ${secLetter} — ${sec.title}`}
                           </h3>
                           <span className="text-[11px] font-semibold text-[#324158] tabular-nums">
                             {sec.count} Question{sec.count === 1 ? "" : "s"} · {sec.marks} Marks
@@ -4733,6 +5304,7 @@ function OtherExamsContent() {
             paperLayoutMode={paperLayoutMode}
             formatOrder={formatOrder}
             topicOrder={selectedTopics}
+            customSectionOrder={customSectionOrder}
           />
         )}
       </div>

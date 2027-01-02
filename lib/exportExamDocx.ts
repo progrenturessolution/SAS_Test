@@ -59,6 +59,8 @@ export interface DocxExamQuestion {
   wordLimit?: number
   explanation?: string
   chapter?: string
+  sectionName?: string
+  customFormatLabel?: string
   pyqReference?: string
 }
 
@@ -75,6 +77,7 @@ export interface ExportExamDocxOptions {
   paperLayoutMode?: PaperLayoutMode
   formatOrder?: string[]
   topicOrder?: string[]
+  customSectionOrder?: string[]
   imageResolver?: (src: string, maxWidthPx: number) => Promise<ResolvedDocxImage | null>
 }
 
@@ -1006,6 +1009,7 @@ export async function buildExamDocxBytes(options: ExportExamDocxOptions): Promis
     paperLayoutMode,
     formatOrder,
     topicOrder,
+    customSectionOrder,
     imageResolver = resolveBrowserImageForDocx,
   } = options
 
@@ -1033,6 +1037,7 @@ export async function buildExamDocxBytes(options: ExportExamDocxOptions): Promis
         layoutMode: paperLayoutMode,
         formatOrder,
         topicOrder,
+        customSectionOrder,
         normalizeFormat: (q) => getQuestionFormatKey(q),
         fallbackTopic: subject || examTarget || "General",
       })
@@ -1767,7 +1772,9 @@ export async function buildExamDocxBytes(options: ExportExamDocxOptions): Promis
                       keepNext: true,
                       children: [
                         new TextRun({
-                          text: `SECTION ${secLetter} — ${sec.title.toUpperCase()}`,
+                          text: /^(?:section|part)\b/i.test(sec.title.trim())
+                            ? sec.title.toUpperCase()
+                            : `SECTION ${secLetter} — ${sec.title.toUpperCase()}`,
                           bold: true,
                           size: 21,
                           font: FONT_FAMILY,

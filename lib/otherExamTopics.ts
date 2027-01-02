@@ -492,7 +492,190 @@ export function resolveQuestionTopicLabel<T extends { chapter?: string; subject?
   return String(q.chapter || "").trim() || fallbackLabel
 }
 
-export type PaperLayoutMode = "by_format" | "by_topic"
+export type PaperLayoutMode = "by_format" | "by_topic" | "by_custom_section"
+
+export type CustomSectionFormatOption =
+  | "mcq_single"
+  | "mcq_multi"
+  | "assertion"
+  | "diagram"
+  | "numerical"
+  | "numerical_fib"
+  | "true_false"
+  | "fib"
+  | "descriptive"
+
+export const CUSTOM_SECTION_FORMAT_OPTIONS: Array<{
+  value: CustomSectionFormatOption
+  label: string
+  canonicalFormat: string
+  shortLabel: string
+  numericalHint?: string
+}> = [
+  { value: "mcq_single", label: "MCQ – Single Correct", canonicalFormat: "mcq_single", shortLabel: "MCQ" },
+  { value: "mcq_multi", label: "MCQ – Multiple Correct", canonicalFormat: "mcq_multi", shortLabel: "Multi MCQ" },
+  { value: "assertion", label: "Assertion & Reason", canonicalFormat: "assertion", shortLabel: "Assertion & Reason" },
+  { value: "diagram", label: "Diagram / Visual", canonicalFormat: "diagram", shortLabel: "Diagram" },
+  {
+    value: "numerical",
+    label: "Numerical (MCQ)",
+    canonicalFormat: "mcq_single",
+    shortLabel: "Numerical",
+    numericalHint:
+      "NUMERICAL FOCUS (CRITICAL): Every question in this batch MUST be a quantitative numerical calculation problem with given numeric data, formulas, units, and solved numerical options (do NOT generate pure theory or definition questions).",
+  },
+  {
+    value: "numerical_fib",
+    label: "Numerical (Blank Entry)",
+    canonicalFormat: "fib",
+    shortLabel: "Numerical (Blank)",
+    numericalHint:
+      "NUMERICAL BLANK FOCUS (CRITICAL): Every question in this batch MUST be a quantitative calculation problem whose ___ blank expects a single exact numeric answer (specify required units clearly in the question stem).",
+  },
+  { value: "true_false", label: "True / False", canonicalFormat: "true_false", shortLabel: "True / False" },
+  { value: "fib", label: "Fill in the Blanks", canonicalFormat: "fib", shortLabel: "Fill in the Blanks" },
+  { value: "descriptive", label: "Long Answer / Descriptive", canonicalFormat: "descriptive", shortLabel: "Descriptive" },
+]
+
+export interface CustomSectionRuleRow {
+  id: string
+  topic: string
+  formatOption: CustomSectionFormatOption
+  count: number
+  marks: number
+}
+
+export interface CustomSectionPlan {
+  id: string
+  name: string
+  rows: CustomSectionRuleRow[]
+}
+
+export interface PlannedCustomSectionBatch {
+  id: string
+  sectionId: string
+  sectionName: string
+  sectionIndex: number
+  targetTopic: string
+  topicIndex: number
+  formatOption: CustomSectionFormatOption
+  formatId: string
+  formatLabel: string
+  count: number
+  marks: number
+  customInstructions?: string
+}
+
+export function resolveCustomFormatOption(opt: CustomSectionFormatOption) {
+  return (
+    CUSTOM_SECTION_FORMAT_OPTIONS.find((item) => item.value === opt) ||
+    CUSTOM_SECTION_FORMAT_OPTIONS[0]
+  )
+}
+
+export function planCustomSectionBatches(
+  sections: CustomSectionPlan[]
+): {
+  batches: PlannedCustomSectionBatch[]
+  cells: PlannedCustomSectionBatch[]
+  totalQuestions: number
+  totalMarks: number
+} {
+  const batches: PlannedCustomSectionBatch[] = []
+  const cells: PlannedCustomSectionBatch[] = []
+  let totalQuestions = 0
+  let totalMarks = 0
+
+  sections.forEach((sec, secIdx) => {
+    const secName = sec.name.trim() || `Section ${String.fromCharCode(65 + (secIdx % 26))}`
+    sec.rows.forEach((row, rowIdx) => {
+      const topic = row.topic.trim()
+      const count = Math.max(0, Math.round(Number(row.count) || 0))
+      const marks = Math.max(1, Number(row.marks) || 4)
+      if (!topic || count <= 0) return
+
+      const meta = resolveCustomFormatOption(row.formatOption)
+      totalQuestions += count
+      totalMarks += count * marks
+
+      cells.push({
+        id: `cell_${sec.id}_${row.id}`,
+        sectionId: sec.id,
+        sectionName: secName,
+        sectionIndex: secIdx,
+        targetTopic: topic,
+        topicIndex: rowIdx,
+        formatOption: row.formatOption,
+        formatId: meta.canonicalFormat,
+        formatLabel: meta.label,
+        count,
+        marks,
+        customInstructions: meta.numericalHint,
+      })
+
+      const chunkSize = meta.canonicalFormat === "diagram" ? 2 : 5
+      let rem = count
+      let part = 0
+      while (rem > 0) {
+        const take = Math.min(rem, chunkSize)
+        batches.push({
+          id: `csec_${secIdx}_${rowIdx}_${part}`,
+          sectionId: sec.id,
+          sectionName: secName,
+          sectionIndex: secIdx,
+          targetTopic: topic,
+          topicIndex: rowIdx,
+          formatOption: row.formatOption,
+          formatId: meta.canonicalFormat,
+          formatLabel: meta.label,
+          count: take,
+          marks,
+          customInstructions: meta.numericalHint,
+        })
+        rem -= take
+        part += 1
+      }
+    })
+  })
+
+  return { batches, cells, totalQuestions, totalMarks }
+}
+
+export function pickNextDeficitCustomSectionCell<
+  T extends { sectionId?: string; chapter?: string; customFormatKey?: string; questionFormat?: string; type?: string }
+>(
+  plannedCells: PlannedCustomSectionBatch[],
+  currentQuestions: T[]
+): (PlannedCustomSectionBatch & { needed: number }) | null {
+  if (plannedCells.length === 0) return null
+  const haveCounts = new Map<string, number>()
+  for (const q of currentQuestions) {
+    const fmt = String(q.customFormatKey || q.questionFormat || q.type || "mcq_single")
+      .trim()
+      .toLowerCase()
+      .replace(/^mcq$/, "mcq_single")
+      .replace(/^truefalse$/, "true_false")
+      .replace(/^fillblanks$/, "fib")
+    const key = `${q.sectionId || ""}::${String(q.chapter || "").trim().toLowerCase()}::${fmt}`
+    haveCounts.set(key, (haveCounts.get(key) || 0) + 1)
+  }
+
+  let best: PlannedCustomSectionBatch | null = null
+  let bestDeficit = 0
+  for (const cell of plannedCells) {
+    const key = `${cell.sectionId}::${cell.targetTopic.trim().toLowerCase()}::${cell.formatOption}`
+    const have = haveCounts.get(key) || 0
+    const deficit = cell.count - have
+    if (deficit > bestDeficit) {
+      bestDeficit = deficit
+      best = cell
+    }
+  }
+  if (best && bestDeficit > 0) {
+    return { ...best, needed: bestDeficit }
+  }
+  return null
+}
 
 export const FORMAT_SECTION_TITLES: Record<string, string> = {
   mcq_single: "MCQ Section",
@@ -537,13 +720,22 @@ export interface PaperSectionGroup<T> {
  *   each containing format subsections ordered by `formatOrder`.
  */
 export function groupQuestionsForPaper<
-  T extends { chapter?: string; subject?: string; marks?: number; questionFormat?: string; type?: string }
+  T extends {
+    chapter?: string
+    subject?: string
+    marks?: number
+    questionFormat?: string
+    type?: string
+    sectionName?: string
+    customFormatLabel?: string
+  }
 >(
   questions: T[],
   opts: {
     layoutMode: PaperLayoutMode
     formatOrder?: string[]
     topicOrder?: string[]
+    customSectionOrder?: string[]
     normalizeFormat?: (q: T) => string
     fallbackTopic?: string
   }
@@ -552,6 +744,9 @@ export function groupQuestionsForPaper<
   const cleanTopics = (opts.topicOrder || []).map((t) => t.trim()).filter(Boolean)
   const cleanFormats = Array.from(
     new Set((opts.formatOrder || []).map((f) => String(f || "").trim().toLowerCase()).filter(Boolean))
+  )
+  const cleanCustomSections = Array.from(
+    new Set((opts.customSectionOrder || []).map((s) => s.trim()).filter(Boolean))
   )
   const fallbackTopic = opts.fallbackTopic || "General"
   const normFmt = (q: T) =>
@@ -572,6 +767,46 @@ export function groupQuestionsForPaper<
       const ra = rank.has(a.toLowerCase()) ? (rank.get(a.toLowerCase()) as number) : Number.MAX_SAFE_INTEGER
       const rb = rank.has(b.toLowerCase()) ? (rank.get(b.toLowerCase()) as number) : Number.MAX_SAFE_INTEGER
       return ra !== rb ? ra - rb : 0
+    })
+  }
+
+  if (opts.layoutMode === "by_custom_section") {
+    const secBuckets = new Map<string, T[]>()
+    for (const q of questions) {
+      const secKey = String(q.sectionName || "").trim() || fallbackTopic
+      const list = secBuckets.get(secKey) || []
+      list.push(q)
+      secBuckets.set(secKey, list)
+    }
+    const orderedSecs = orderByList(Array.from(secBuckets.keys()), cleanCustomSections)
+    return orderedSecs.map((secKey) => {
+      const secQs = secBuckets.get(secKey) || []
+      const subBuckets = new Map<string, T[]>()
+      for (const q of secQs) {
+        const tLabel = resolveQuestionTopicLabel(q, cleanTopics, fallbackTopic)
+        const fLabel =
+          q.customFormatLabel ||
+          getFormatSectionTitle(normFmt(q)).replace(/\s+Section$/i, "")
+        const subKey = `${tLabel} — ${fLabel}`
+        const list = subBuckets.get(subKey) || []
+        list.push(q)
+        subBuckets.set(subKey, list)
+      }
+      const subsections: PaperSubsection<T>[] = Array.from(subBuckets.entries()).map(
+        ([subKey, qs]) => ({
+          key: subKey,
+          title: subKey,
+          count: qs.length,
+          questions: qs,
+        })
+      )
+      return {
+        key: secKey,
+        title: secKey,
+        count: secQs.length,
+        marks: secQs.reduce((sum, q) => sum + (Number(q.marks) || 4), 0),
+        subsections,
+      }
     })
   }
 
@@ -627,7 +862,15 @@ export function groupQuestionsForPaper<
 }
 
 export function orderQuestionsForPaper<
-  T extends { chapter?: string; subject?: string; marks?: number; questionFormat?: string; type?: string }
+  T extends {
+    chapter?: string
+    subject?: string
+    marks?: number
+    questionFormat?: string
+    type?: string
+    sectionName?: string
+    customFormatLabel?: string
+  }
 >(
   questions: T[],
   opts: Parameters<typeof groupQuestionsForPaper<T>>[1]

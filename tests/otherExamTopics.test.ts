@@ -5,7 +5,9 @@ import {
   distributeTopicCountsEvenly,
   groupQuestionsForPaper,
   orderQuestionsForPaper,
+  pickNextDeficitCustomSectionCell,
   pickNextDeficitTopicFormat,
+  planCustomSectionBatches,
   planTopicFormatBatches,
   resolveEffectiveTopicCounts,
   scaleDifficultyCountsToTotal,
@@ -203,6 +205,64 @@ test("groupQuestionsForPaper orders sections by custom formatOrder with topic su
     byTopic[0].subsections.map((sub) => sub.title),
     ["Diagram-Based Section", "MCQ Section", "True / False Section"]
   )
+})
+
+test("planCustomSectionBatches and custom section grouping honor per-topic types, numerical focus, and section assignment", () => {
+  const plan = planCustomSectionBatches([
+    {
+      id: "sec_a",
+      name: "Section A",
+      rows: [
+        { id: "r1", topic: "Math", formatOption: "diagram", count: 10, marks: 2 },
+        { id: "r2", topic: "Bio", formatOption: "mcq_single", count: 5, marks: 1 },
+      ],
+    },
+    {
+      id: "sec_b",
+      name: "Section B",
+      rows: [
+        { id: "r3", topic: "Math", formatOption: "numerical", count: 5, marks: 3 },
+      ],
+    },
+  ])
+
+  assert.equal(plan.totalQuestions, 20)
+  assert.equal(plan.totalMarks, 40)
+  const mathDiagSum = plan.batches
+    .filter((b) => b.sectionId === "sec_a" && b.targetTopic === "Math" && b.formatId === "diagram")
+    .reduce((s, b) => s + b.count, 0)
+  const mathNumBatch = plan.batches.find(
+    (b) => b.sectionId === "sec_b" && b.targetTopic === "Math" && b.formatOption === "numerical"
+  )
+  assert.equal(mathDiagSum, 10)
+  assert.ok(mathNumBatch && mathNumBatch.formatId === "mcq_single" && mathNumBatch.customInstructions?.includes("NUMERICAL FOCUS"))
+
+  // Deficit picker targets exact missing (section, topic, formatOption)
+  const missing = pickNextDeficitCustomSectionCell(plan.cells, [
+    { sectionId: "sec_a", chapter: "Math", customFormatKey: "diagram" },
+    { sectionId: "sec_a", chapter: "Bio", customFormatKey: "mcq_single" },
+  ])
+  assert.equal(missing?.sectionId, "sec_a")
+  assert.equal(missing?.targetTopic, "Math")
+  assert.equal(missing?.formatOption, "diagram")
+  assert.equal(missing?.needed, 9)
+
+  // Grouping keeps Section A -> Section B order with topic-type subsections
+  const grouped = groupQuestionsForPaper(
+    [
+      { id: "1", sectionName: "Section B", chapter: "Math", customFormatLabel: "Numerical", questionFormat: "mcq_single", marks: 3 },
+      { id: "2", sectionName: "Section A", chapter: "Math", customFormatLabel: "Diagram", questionFormat: "diagram", marks: 2 },
+      { id: "3", sectionName: "Section A", chapter: "Bio", customFormatLabel: "MCQ", questionFormat: "mcq_single", marks: 1 },
+    ],
+    {
+      layoutMode: "by_custom_section",
+      customSectionOrder: ["Section A", "Section B"],
+      topicOrder: ["Math", "Bio"],
+    }
+  )
+  assert.deepEqual(grouped.map((s) => s.title), ["Section A", "Section B"])
+  assert.deepEqual(grouped[0].subsections.map((s) => s.title), ["Math — Diagram", "Bio — MCQ"])
+  assert.deepEqual(grouped[1].subsections.map((s) => s.title), ["Math — Numerical"])
 })
 
 test("sortQuestionsByTopics orders questions strictly by user topic sequence", () => {
