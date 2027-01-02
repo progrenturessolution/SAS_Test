@@ -620,6 +620,20 @@ export function PrintableExamPaper({
         id="printable-exam-paper"
         className="w-full max-w-4xl bg-white text-slate-900 shadow-2xl rounded-none sm:rounded-xl p-6 sm:p-10 md:p-12 mb-10 border border-slate-200 print:border-none print:shadow-none print:p-0 print:m-0 print:max-w-none print:w-full"
       >
+        <table className="w-full table-fixed border-collapse">
+          <thead className="hidden print:table-header-group">
+            <tr>
+              <td className="h-[10mm] p-0 border-0" />
+            </tr>
+          </thead>
+          <tfoot className="hidden print:table-footer-group">
+            <tr>
+              <td className="h-[12mm] p-0 border-0" />
+            </tr>
+          </tfoot>
+          <tbody>
+            <tr>
+              <td className="p-0 border-0 align-top print:px-[12mm]">
         {/* ─── Exam Header ─── */}
         <header className="border-b-2 border-slate-900 pb-4 mb-6">
           <div className="text-center space-y-1">
@@ -1076,6 +1090,10 @@ export function PrintableExamPaper({
           <span className="font-medium text-slate-700">*** END OF QUESTION PAPER ***</span>
           <span>{customInstitute}</span>
         </footer>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>,
     document.body

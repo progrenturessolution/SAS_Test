@@ -216,6 +216,20 @@ export function PrintableResultsReport({
         id="printable-results-document"
         className="w-full max-w-5xl bg-white text-slate-900 shadow-2xl rounded-none sm:rounded-xl p-6 sm:p-10 mb-10 border border-slate-200 print:border-none print:shadow-none print:p-0 print:m-0 print:max-w-none print:w-full"
       >
+        <table className="w-full table-fixed border-collapse">
+          <thead className="hidden print:table-header-group">
+            <tr>
+              <td className="h-[10mm] p-0 border-0" />
+            </tr>
+          </thead>
+          <tfoot className="hidden print:table-footer-group">
+            <tr>
+              <td className="h-[12mm] p-0 border-0" />
+            </tr>
+          </tfoot>
+          <tbody>
+            <tr>
+              <td className="p-0 border-0 align-top print:px-[12mm]">
         {/* Organization Letterhead Header */}
         <header
           className="pb-4 mb-5 border-b-2"
@@ -483,6 +497,10 @@ export function PrintableResultsReport({
             </p>
           </div>
         </footer>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>,
     document.body
