@@ -76,7 +76,11 @@ import {
   emitSupportQueryUpdated,
   setSupportSocketServer,
 } from "../lib/supportSocketServer"
-import { classifyCaptureShortcut, wipeClipboardOnCapture } from "../lib/antiScreenshot"
+import {
+  classifyCaptureShortcut,
+  shouldCountProctoringStrike,
+  wipeClipboardOnCapture,
+} from "../lib/antiScreenshot"
 import { assembleFullCode, codingOutputsMatch, executeCodingTests } from "../lib/codingRunner"
 import { CHAPTERS_DATABASE, getChapters } from "../lib/curriculumData"
 import {
@@ -561,6 +565,51 @@ test("questionEvaluation grades mcq_single, mcq_multi, assertion, true_false, fi
 
   // Diagram formatting display helper
   assert.equal(formatOptionDisplay(["Velocity", "Displacement"], multiQ.options), "A. Velocity, B. Displacement")
+
+  // Critical negative marking fallback & section override checks
+  const zeroNegQ = {
+    type: "mcq",
+    questionText: "Sample Q",
+    options: ["1", "2", "3", "4"],
+    correctAnswer: "1",
+    marks: 4,
+    negativeMark: 0,
+  }
+  const enabledFallback = evaluateObjectiveAnswer(zeroNegQ, "B", {
+    negativeMarking: true,
+    negativeValue: 1,
+  })
+  assert.equal(enabledFallback.negativeApplied, 1)
+  assert.equal(enabledFallback.earnedMarks, -1)
+
+  const staleNegQ = { ...zeroNegQ, negativeMark: 1 }
+  const disabledOverride = evaluateObjectiveAnswer(staleNegQ, "B", {
+    negativeMarking: false,
+    negativeValue: 0,
+  })
+  assert.equal(disabledOverride.negativeApplied, 0)
+  assert.equal(disabledOverride.earnedMarks, 0)
+
+  const customPenaltyRes = evaluateObjectiveAnswer({ ...zeroNegQ, negativeMark: 0.25 }, "B", {
+    negativeMarking: true,
+    negativeValue: 0.25,
+  })
+  assert.equal(customPenaltyRes.negativeApplied, 0.25)
+  assert.equal(customPenaltyRes.earnedMarks, -0.25)
+  assert.equal(
+    evaluateObjectiveAnswer({ ...zeroNegQ, negativeMark: 1.5 }, "A", {
+      negativeMarking: true,
+      negativeValue: 1.5,
+    }).earnedMarks,
+    4
+  )
+  assert.equal(
+    evaluateObjectiveAnswer({ ...zeroNegQ, negativeMark: 1 }, "", {
+      negativeMarking: true,
+      negativeValue: 1,
+    }).negativeApplied,
+    0
+  )
 })
 
 // ─── 9. Full Multi-Format Round-Trip & Secondary Academic Verifier ───────────
@@ -1577,6 +1626,55 @@ test("antiScreenshot classifies OS capture, print, save, and devtools shortcuts 
   assert.equal(wiped, true)
   assert.ok(written.toLowerCase().includes("disabled"))
   assert.equal(await wipeClipboardOnCapture(null), false)
+
+  // Strike dedup: 1 Win+Shift+S followed by window.blur/tab-switch 150ms (or 4s) later counts as ONLY 1 warning
+  assert.equal(
+    shouldCountProctoringStrike({
+      type: "screenshot-attempt",
+      nowMs: 10_000,
+      lastPunitiveAtMs: 0,
+      lastScreenshotAtMs: 0,
+    }),
+    true
+  )
+  assert.equal(
+    shouldCountProctoringStrike({
+      type: "tab-switch",
+      nowMs: 10_150,
+      lastPunitiveAtMs: 10_000,
+      lastScreenshotAtMs: 10_000,
+    }),
+    false
+  )
+  assert.equal(
+    shouldCountProctoringStrike({
+      type: "tab-switch",
+      nowMs: 14_000,
+      lastPunitiveAtMs: 10_000,
+      lastScreenshotAtMs: 10_000,
+    }),
+    false
+  )
+  // Cross-type burst (tab-switch + no-face within global cooldown) counts as ONLY 1 warning
+  assert.equal(
+    shouldCountProctoringStrike({
+      type: "no-face",
+      nowMs: 21_500,
+      lastPunitiveAtMs: 20_000,
+      lastScreenshotAtMs: 0,
+    }),
+    false
+  )
+  // Separate real action after cooldown counts as next warning (1 -> 2 -> 3)
+  assert.equal(
+    shouldCountProctoringStrike({
+      type: "screenshot-attempt",
+      nowMs: 14_000,
+      lastPunitiveAtMs: 10_000,
+      lastScreenshotAtMs: 10_000,
+    }),
+    true
+  )
 })
 
 // ─── 15. Class 11 & 12 Entrance Curriculum Index Integrity ────────────────────

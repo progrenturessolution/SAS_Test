@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from "react"
-import { formatWarningAutoSubmitReason } from "@/lib/antiScreenshot"
+import { formatWarningAutoSubmitReason, shouldCountProctoringStrike } from "@/lib/antiScreenshot"
 
 export interface ProctoringEvent {
   type: "tab-switch" | "face-not-detected" | "fullscreen-exit" | "multiple-faces" | "no-face" | "screenshot-attempt"
@@ -59,6 +59,8 @@ export function useProctoring({
   const warningsRef = useRef(initialWarnings)
   const autoSubmittedRef = useRef(false)
   const lastEventAtByTypeRef = useRef<Record<string, number>>({})
+  const lastPunitiveAtRef = useRef<number>(0)
+  const lastScreenshotAtRef = useRef<number>(0)
   const tabHiddenOrBlurredRef = useRef(false)
   const gracePeriodEndRef = useRef<number>(Date.now() + 2000)
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -102,7 +104,7 @@ export function useProctoring({
     if (autoSubmitTimerRef.current) clearTimeout(autoSubmitTimerRef.current)
     autoSubmitTimerRef.current = setTimeout(() => {
       onAutoSubmitRef.current(reason)
-    }, 1200)
+    }, 1800)
   }, [])
 
   // Log event to DB and update local state
@@ -126,16 +128,33 @@ export function useProctoring({
       // Ignore transient startup / resume-from-lock violations during grace window, except explicit screenshot attempts
       if (type !== "screenshot-attempt" && now < gracePeriodEndRef.current) return
 
-      // Smart per-type cooldown so rapid duplicate OS events don't double-strike,
-      // while separate tab switches or screenshots are always caught reliably.
+      // Smart per-type cooldown so rapid duplicate OS events don't flood event history
       const cooldownMs =
-        type === "screenshot-attempt" ? 1200 : type === "tab-switch" ? 2000 : 8000
+        type === "screenshot-attempt" ? 2500 : type === "tab-switch" ? 2500 : 8000
       const lastForType = lastEventAtByTypeRef.current[type] || 0
       if (now - lastForType < cooldownMs) return
       lastEventAtByTypeRef.current[type] = now
 
+      // Cross-type strike deduplication so 1 action (e.g. Win+Shift+S causing both screenshot-attempt
+      // and window.blur/tab-switch 150ms later) NEVER double-increments warnings (2nd action != 3rd strike).
+      const countsAsStrike = shouldCountProctoringStrike({
+        type,
+        nowMs: now,
+        lastPunitiveAtMs: lastPunitiveAtRef.current,
+        lastScreenshotAtMs: lastScreenshotAtRef.current,
+        nonPunitive,
+      })
+
+      if (type === "screenshot-attempt") {
+        lastScreenshotAtRef.current = now
+      }
+      if (countsAsStrike) {
+        lastPunitiveAtRef.current = now
+      }
+
+      const effectiveNonPunitive = nonPunitive || !countsAsStrike
       const event: ProctoringEvent = { type, timestamp: new Date(), details }
-      const nextWarnings = nonPunitive ? warningsRef.current : warningsRef.current + 1
+      const nextWarnings = effectiveNonPunitive ? warningsRef.current : warningsRef.current + 1
       warningsRef.current = nextWarnings
 
       setState((prev) => ({
@@ -144,10 +163,13 @@ export function useProctoring({
         events: [...prev.events, event],
       }))
 
-      onWarningRef.current(type, nextWarnings, { nonPunitive })
+      // Only trigger warning modal/toast when a real strike occurred (or explicit non-punitive mobile pause)
+      if (!effectiveNonPunitive || nonPunitive) {
+        onWarningRef.current(type, nextWarnings, { nonPunitive })
+      }
 
       const clientReason =
-        !nonPunitive && nextWarnings >= safeMaxWarnings
+        !effectiveNonPunitive && nextWarnings >= safeMaxWarnings
           ? formatWarningAutoSubmitReason(type, nextWarnings, safeMaxWarnings, details)
           : ""
 
@@ -160,7 +182,7 @@ export function useProctoring({
           const res = await fetch(`/api/attempts/${attemptId}/proctor`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ event, warnings: nextWarnings, incrementWarning: !nonPunitive }),
+            body: JSON.stringify({ event, warnings: nextWarnings, incrementWarning: !effectiveNonPunitive }),
           })
           if (res.ok) {
             const data = await res.json().catch(() => null)
@@ -169,7 +191,7 @@ export function useProctoring({
               warningsRef.current = serverWarnings
               setState((prev) => ({ ...prev, warnings: Math.max(prev.warnings, serverWarnings) }))
             }
-            if (!nonPunitive && data?.shouldAutoSubmit && !autoSubmittedRef.current) {
+            if (!effectiveNonPunitive && data?.shouldAutoSubmit && !autoSubmittedRef.current) {
               const reason =
                 (typeof data.autoSubmitReason === "string" && data.autoSubmitReason.trim()) ||
                 formatWarningAutoSubmitReason(type, serverWarnings || nextWarnings, safeMaxWarnings, details)

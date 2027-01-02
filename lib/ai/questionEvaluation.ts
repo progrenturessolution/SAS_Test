@@ -88,10 +88,19 @@ export function evaluateObjectiveAnswer(
 ): ObjectiveEvalResult {
   const canonical = normalizeStoredQuestion(rawQuestion)
   const maxMarks = Math.max(0, Number(rawQuestion.marks ?? canonical.marks ?? 1))
-  const negEnabled = Boolean(sectionDefaults?.negativeMarking) || Number(rawQuestion.negativeMark || 0) > 0
-  const negAmount =
-    rawQuestion.negativeMark !== undefined && Number(rawQuestion.negativeMark) >= 0
+  const hasExplicitSectionFlag =
+    sectionDefaults !== undefined && sectionDefaults.negativeMarking !== undefined
+  const negEnabled = hasExplicitSectionFlag
+    ? Boolean(sectionDefaults.negativeMarking)
+    : Number(rawQuestion.negativeMark || 0) > 0
+  const rawNegNum =
+    rawQuestion.negativeMark !== undefined && rawQuestion.negativeMark !== null
       ? Number(rawQuestion.negativeMark)
+      : NaN
+  const negAmount = !negEnabled
+    ? 0
+    : Number.isFinite(rawNegNum) && rawNegNum > 0
+      ? rawNegNum
       : Number(sectionDefaults?.negativeValue ?? 0)
 
   const format = canonical.questionFormat

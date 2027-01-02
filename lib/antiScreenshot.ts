@@ -96,6 +96,38 @@ export function formatWarningAutoSubmitReason(
     : `Auto-submitted: Warning limit reached (${safeWarnings}/${safeMax}) — ${label}`
 }
 
+export function shouldCountProctoringStrike(params: {
+  type: string
+  nowMs: number
+  lastPunitiveAtMs: number
+  lastScreenshotAtMs: number
+  nonPunitive?: boolean
+  globalCooldownMs?: number
+  postScreenshotFocusSuppressMs?: number
+}): boolean {
+  if (params.nonPunitive) return false
+  const globalCooldown = params.globalCooldownMs ?? 3500
+  const postScreenshotSuppress = params.postScreenshotFocusSuppressMs ?? 5000
+
+  // Suppress window blur / tab-switch / fullscreen-exit strikes triggered by OS screenshot overlays
+  // immediately following a screenshot shortcut (prevents 1 Win+Shift+S from counting as 2 warnings).
+  if (
+    (params.type === "tab-switch" || params.type === "fullscreen-exit") &&
+    params.lastScreenshotAtMs > 0 &&
+    params.nowMs - params.lastScreenshotAtMs < postScreenshotSuppress
+  ) {
+    return false
+  }
+
+  // Global cross-type cooldown so simultaneous events (e.g. screenshot + blur, tab-switch + no-face)
+  // never double-increment the warning counter for a single student action.
+  if (params.lastPunitiveAtMs > 0 && params.nowMs - params.lastPunitiveAtMs < globalCooldown) {
+    return false
+  }
+
+  return true
+}
+
 export async function wipeClipboardOnCapture(
   clipboard?: { writeText?: (text: string) => Promise<void> } | null
 ): Promise<boolean> {

@@ -456,6 +456,16 @@ body.exam-capture-protected img {
   -webkit-user-drag: none;
 }
 
+/* Synchronous zero-latency blackout overlay for OS screenshot shortcuts / focus loss */
+body.exam-shield-blackout::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background: #0f172a;
+  pointer-events: none;
+}
+
 /* ─── Coaching Portal Custom Theme Scoping ─── */
 .coaching-portal {
   --primary: var(--brand-theme, #324158);

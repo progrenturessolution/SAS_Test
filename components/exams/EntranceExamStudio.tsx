@@ -658,28 +658,54 @@ export function EntranceExamStudio({
     return meta?.defaultNegativeMarks && meta.defaultNegativeMarks > 0 ? meta.defaultNegativeMarks : 1
   })
 
+  const syncNegativeMarkingInstruction = (enabled: boolean, penalty: number) => {
+    setInstructions((prev) => {
+      const base =
+        prev && prev.length > 0
+          ? prev
+          : [
+              "Read all questions carefully before answering.",
+              "Do not switch tabs or exit the exam screen during the test.",
+              "Ensure you have completed all required questions before finishing the exam.",
+            ]
+      if (enabled) {
+        const negText = `Negative marking: -${penalty} marks will be deducted for each incorrect response.`
+        const hasNeg = base.some((i) => i.toLowerCase().includes("negative marking"))
+        if (!hasNeg) return [...base, negText]
+        return base.map((i) => (i.toLowerCase().includes("negative marking") ? negText : i))
+      }
+      return base.filter((i) => !i.toLowerCase().includes("negative marking"))
+    })
+  }
+
   const handleToggleNegativeMarking = (enabled: boolean) => {
+    const cleanPenalty = Math.max(0, Number(negativeMarkPenalty) || 1)
     setNegativeMarkingEnabled(enabled)
     setEvalSettings((prev) => ({ ...prev, enableNegativeMarking: enabled }))
+    syncNegativeMarkingInstruction(enabled, cleanPenalty)
     if (generatedQuestions.length > 0) {
       setGeneratedQuestions((prev) =>
         prev.map((q) => {
           const isDesc = q.type === "descriptive" || q.questionFormat === "descriptive"
-          return isDesc ? q : { ...q, negativeMark: enabled ? negativeMarkPenalty : 0 }
+          return isDesc ? q : { ...q, negativeMark: enabled ? cleanPenalty : 0 }
         })
       )
     }
   }
 
   const handleNegativePenaltyChange = (penalty: number) => {
-    setNegativeMarkPenalty(penalty)
-    if (negativeMarkingEnabled && generatedQuestions.length > 0) {
-      setGeneratedQuestions((prev) =>
-        prev.map((q) => {
-          const isDesc = q.type === "descriptive" || q.questionFormat === "descriptive"
-          return isDesc ? q : { ...q, negativeMark: penalty }
-        })
-      )
+    const cleanPenalty = Number.isFinite(penalty) && penalty >= 0 ? Math.min(10, Math.round(penalty * 100) / 100) : 0
+    setNegativeMarkPenalty(cleanPenalty)
+    if (negativeMarkingEnabled) {
+      syncNegativeMarkingInstruction(true, cleanPenalty)
+      if (generatedQuestions.length > 0) {
+        setGeneratedQuestions((prev) =>
+          prev.map((q) => {
+            const isDesc = q.type === "descriptive" || q.questionFormat === "descriptive"
+            return isDesc ? q : { ...q, negativeMark: cleanPenalty }
+          })
+        )
+      }
     }
   }
 
@@ -5854,8 +5880,14 @@ export function EntranceExamStudio({
                             </label>
                             {negativeMarkingEnabled && (
                               <select
-                                value={[0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) ? negativeMarkPenalty : 1}
-                                onChange={(e) => handleNegativePenaltyChange(parseFloat(e.target.value))}
+                                value={[0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) ? negativeMarkPenalty : "custom"}
+                                onChange={(e) => {
+                                  if (e.target.value === "custom") {
+                                    handleNegativePenaltyChange(1.5)
+                                  } else {
+                                    handleNegativePenaltyChange(parseFloat(e.target.value))
+                                  }
+                                }}
                                 className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 cursor-pointer"
                               >
                                 <option value={0.25}>-0.25</option>
@@ -5863,6 +5895,7 @@ export function EntranceExamStudio({
                                 <option value={0.5}>-0.50</option>
                                 <option value={1}>-1.00</option>
                                 <option value={2}>-2.00</option>
+                                <option value="custom">Custom...</option>
                               </select>
                             )}
                           </div>
@@ -7376,6 +7409,65 @@ export function EntranceExamStudio({
                       />
                     </div>
 
+                    {/* Negative Marking (Same as Other Exams) */}
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800">Negative Marking</span>
+                        <input
+                          type="checkbox"
+                          checked={negativeMarkingEnabled}
+                          onChange={(e) => handleToggleNegativeMarking(e.target.checked)}
+                          aria-label="Enable Negative Marking"
+                          className="w-4 h-4 rounded text-[#26354B] focus:ring-[#26354B] cursor-pointer"
+                        />
+                      </div>
+                      {negativeMarkingEnabled ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs text-slate-600 font-medium">Penalty:</span>
+                          <select
+                            value={[0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) ? negativeMarkPenalty : "custom"}
+                            onChange={(e) => {
+                              if (e.target.value === "custom") {
+                                handleNegativePenaltyChange(1.5)
+                              } else {
+                                handleNegativePenaltyChange(parseFloat(e.target.value))
+                              }
+                            }}
+                            className="h-9 flex-1 min-w-[150px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-slate-800 cursor-pointer"
+                          >
+                            <option value={0.25}>-0.25 (1/4th penalty)</option>
+                            <option value={0.33}>-0.33 (1/3rd penalty)</option>
+                            <option value={0.5}>-0.50 (1/2 penalty)</option>
+                            <option value={1}>-1.00 (Standard)</option>
+                            <option value={2}>-2.00</option>
+                            <option value="custom">Custom penalty...</option>
+                          </select>
+                          {![0.25, 0.33, 0.5, 1, 2].includes(negativeMarkPenalty) && (
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs font-bold text-slate-700">-</span>
+                              <input
+                                type="number"
+                                step="0.05"
+                                min="0.05"
+                                max="10"
+                                value={negativeMarkPenalty}
+                                onChange={(e) =>
+                                  handleNegativePenaltyChange(Math.max(0, parseFloat(e.target.value) || 0))
+                                }
+                                aria-label="Custom negative mark penalty"
+                                className="w-16 h-9 px-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-slate-800 tabular-nums"
+                              />
+                              <span className="text-[11px] text-slate-500">marks</span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="h-9 flex items-center px-2.5 rounded-lg border border-dashed border-slate-200 bg-white/70 text-[11px] font-medium text-slate-500">
+                          Disabled — no penalty
+                        </div>
+                      )}
+                    </div>
+
                     {/* About Exam Section */}
                     <ExamAboutField value={examAbout} onChange={setExamAbout} showHelperText={false} />
 
@@ -7484,12 +7576,23 @@ export function EntranceExamStudio({
                       </span>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4 py-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4 py-1.5 border-b border-slate-100/80">
                       <span className="text-xs font-normal text-slate-500 w-auto sm:w-36 shrink-0">
                         Difficulty Level
                       </span>
                       <span className="text-xs font-medium text-slate-800 text-left sm:text-right break-words">
                         {difficultyOverview}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4 py-1.5">
+                      <span className="text-xs font-normal text-slate-500 w-auto sm:w-36 shrink-0">
+                        Negative Marking
+                      </span>
+                      <span className="text-xs font-medium text-slate-800 text-left sm:text-right break-words">
+                        {negativeMarkingEnabled
+                          ? `-${negativeMarkPenalty} mark${negativeMarkPenalty === 1 ? "" : "s"} / wrong answer`
+                          : "Disabled (No penalty)"}
                       </span>
                     </div>
                   </div>

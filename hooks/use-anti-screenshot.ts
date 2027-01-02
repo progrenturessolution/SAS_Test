@@ -34,9 +34,10 @@ export function useAntiScreenshot({
   const triggerExplicitShield = useCallback(
     (kind: "screenshot-key" | "print" | "devtools", details: string, toastMessage: string) => {
       const now = Date.now()
+      document.body.classList.add("exam-shield-blackout")
       setShieldReason(kind)
       setCooldownSeconds((prev) => Math.max(prev, 2))
-      if (now - lastCaptureEventAtRef.current > 1200) {
+      if (now - lastCaptureEventAtRef.current > 2500) {
         lastCaptureEventAtRef.current = now
         setCaptureAttempts((prev) => prev + 1)
         onBlockedRef.current?.(toastMessage)
@@ -48,6 +49,7 @@ export function useAntiScreenshot({
 
   const dismissShield = useCallback(() => {
     if (cooldownSeconds > 0) return
+    document.body.classList.remove("exam-shield-blackout")
     setShieldReason(null)
   }, [cooldownSeconds])
 
@@ -63,22 +65,45 @@ export function useAntiScreenshot({
   // Toggle body class for print-blocking CSS and iOS/Android touch-callout lockdown
   useEffect(() => {
     if (!enabled) {
-      document.body.classList.remove("exam-capture-protected")
+      document.body.classList.remove("exam-capture-protected", "exam-shield-blackout")
       setShieldReason(null)
       setCooldownSeconds(0)
       return
     }
     document.body.classList.add("exam-capture-protected")
     return () => {
-      document.body.classList.remove("exam-capture-protected")
+      document.body.classList.remove("exam-capture-protected", "exam-shield-blackout")
     }
   }, [enabled])
 
-  // Keyboard capture/print/devtools shortcuts & PrintScreen clipboard wipe
+  // Keyboard capture/print/devtools shortcuts, instant Meta/OS blackout flash, PrintScreen wipe, and copy/contextmenu block
   useEffect(() => {
     if (!enabled) return
+    let metaFlashTimer: ReturnType<typeof setTimeout> | null = null
+
+    const isEditableTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false
+      return Boolean(
+        target.closest("input, textarea, [contenteditable='true'], .monaco-editor")
+      )
+    }
 
     const handleKey = (e: KeyboardEvent, phase: "keydown" | "keyup") => {
+      // Pre-emptively black out the screen synchronously when Windows/Command key is pressed
+      // so Snipping Tool (Win+Shift+S) or macOS capture captures a black frame instead of questions.
+      if (phase === "keydown" && (e.key === "Meta" || e.key === "OS")) {
+        document.body.classList.add("exam-shield-blackout")
+        if (metaFlashTimer) clearTimeout(metaFlashTimer)
+        metaFlashTimer = setTimeout(() => {
+          if (!shieldReasonRef.current) {
+            document.body.classList.remove("exam-shield-blackout")
+          }
+        }, 1400)
+      } else if (phase === "keyup" && (e.key === "Meta" || e.key === "OS") && !shieldReasonRef.current) {
+        if (metaFlashTimer) clearTimeout(metaFlashTimer)
+        document.body.classList.remove("exam-shield-blackout")
+      }
+
       const kind = classifyCaptureShortcut(e)
       if (!kind) return
 
@@ -86,6 +111,7 @@ export function useAntiScreenshot({
       e.stopPropagation()
 
       if (kind === "screenshot-key") {
+        document.body.classList.add("exam-shield-blackout")
         void wipeClipboardOnCapture(typeof navigator !== "undefined" ? navigator.clipboard : null)
         triggerExplicitShield(
           "screenshot-key",
@@ -132,6 +158,7 @@ export function useAntiScreenshot({
       }
       if (suppressFocusRef.current) return
       if (document.hidden || !document.hasFocus()) {
+        document.body.classList.add("exam-shield-blackout")
         setShieldReason((prev) => prev || "focus-loss")
       }
     }
@@ -147,9 +174,15 @@ export function useAntiScreenshot({
           (document.hasFocus() || isCompact) &&
           shieldReasonRef.current === "focus-loss"
         ) {
+          document.body.classList.remove("exam-shield-blackout")
           setShieldReason(null)
         }
       }, 250)
+    }
+
+    const handleBlockClipboardOrContext = (e: Event) => {
+      if (isEditableTarget(e.target)) return
+      e.preventDefault()
     }
 
     const handleVisibilityChange = () => {
@@ -163,15 +196,25 @@ export function useAntiScreenshot({
     window.addEventListener("blur", handleVisibilityOrBlur)
     window.addEventListener("focus", handleFocusReturn)
     document.addEventListener("visibilitychange", handleVisibilityChange)
+    document.addEventListener("contextmenu", handleBlockClipboardOrContext)
+    document.addEventListener("copy", handleBlockClipboardOrContext)
+    document.addEventListener("cut", handleBlockClipboardOrContext)
+    document.addEventListener("dragstart", handleBlockClipboardOrContext)
 
     return () => {
+      if (metaFlashTimer) clearTimeout(metaFlashTimer)
       if (focusReturnTimerRef.current) clearTimeout(focusReturnTimerRef.current)
+      document.body.classList.remove("exam-shield-blackout")
       window.removeEventListener("keydown", onKeyDown, true)
       window.removeEventListener("keyup", onKeyUp, true)
       window.removeEventListener("beforeprint", handleBeforePrint)
       window.removeEventListener("blur", handleVisibilityOrBlur)
       window.removeEventListener("focus", handleFocusReturn)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
+      document.removeEventListener("contextmenu", handleBlockClipboardOrContext)
+      document.removeEventListener("copy", handleBlockClipboardOrContext)
+      document.removeEventListener("cut", handleBlockClipboardOrContext)
+      document.removeEventListener("dragstart", handleBlockClipboardOrContext)
     }
   }, [enabled, triggerExplicitShield])
 
