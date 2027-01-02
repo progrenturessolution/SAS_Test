@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import connectDB from "@/lib/mongodb"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
-import { sanitizeExamForTake, TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
+import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
+import { getOrLoadSummaryExam, getOrLoadTakeExam, invalidateExamCache } from "@/lib/serverExamCache"
 import Exam from "@/models/Exam"
 import Department from "@/models/Department"
 import GlobalSettings from "@/models/GlobalSettings"
@@ -38,73 +39,75 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     if (isSummary) {
       // Summary mode for exam login / result lookup pages: aggregate question counts without transferring questions/SVGs
-      const aggregated = await Exam.aggregate([
-        { $match: { _id: new mongoose.Types.ObjectId(id) } },
-        {
-          $project: {
-            title: 1,
-            examType: 1,
-            subject: 1,
-            class: 1,
-            description: 1,
-            instructions: 1,
-            duration: 1,
-            minDuration: 1,
-            totalMarks: 1,
-            passMarks: 1,
-            status: 1,
-            proctoring: 1,
-            createdBy: 1,
-            instituteId: 1,
-            "settings.minDuration": 1,
-            "settings.randomize": 1,
-            "settings.showResults": 1,
-            "settings.resultsPublished": 1,
-            "settings.allowReview": 1,
-            "settings.negativeMarking": 1,
-            "settings.timingMode": 1,
-            "settings.timingGroups": 1,
-            "settings.allowCalculator": 1,
-            "settings.enableCalculator": 1,
-            "settings.startDate": 1,
-            "settings.startTime": 1,
-            "settings.endDate": 1,
-            "settings.endTime": 1,
-            "settings.proctoring": 1,
-            sections: {
-              $map: {
-                input: { $ifNull: ["$sections", []] },
-                as: "sec",
-                in: {
-                  name: "$$sec.name",
-                  title: "$$sec.title",
-                  subject: "$$sec.subject",
-                  duration: "$$sec.duration",
-                  type: "$$sec.type",
-                  questionCount: { $size: { $ifNull: ["$$sec.questions", []] } },
+      exam = await getOrLoadSummaryExam(id, async () => {
+        const aggregated = await Exam.aggregate([
+          { $match: { _id: new mongoose.Types.ObjectId(id) } },
+          {
+            $project: {
+              title: 1,
+              examType: 1,
+              subject: 1,
+              class: 1,
+              description: 1,
+              instructions: 1,
+              duration: 1,
+              minDuration: 1,
+              totalMarks: 1,
+              passMarks: 1,
+              status: 1,
+              proctoring: 1,
+              createdBy: 1,
+              instituteId: 1,
+              "settings.minDuration": 1,
+              "settings.randomize": 1,
+              "settings.showResults": 1,
+              "settings.resultsPublished": 1,
+              "settings.allowReview": 1,
+              "settings.negativeMarking": 1,
+              "settings.timingMode": 1,
+              "settings.timingGroups": 1,
+              "settings.allowCalculator": 1,
+              "settings.enableCalculator": 1,
+              "settings.startDate": 1,
+              "settings.startTime": 1,
+              "settings.endDate": 1,
+              "settings.endTime": 1,
+              "settings.proctoring": 1,
+              sections: {
+                $map: {
+                  input: { $ifNull: ["$sections", []] },
+                  as: "sec",
+                  in: {
+                    name: "$$sec.name",
+                    title: "$$sec.title",
+                    subject: "$$sec.subject",
+                    duration: "$$sec.duration",
+                    type: "$$sec.type",
+                    questionCount: { $size: { $ifNull: ["$$sec.questions", []] } },
+                  },
                 },
               },
             },
           },
-        },
-      ])
-      exam = aggregated[0] || null
-      if (exam) {
-        exam.totalQuestions = Array.isArray(exam.sections)
-          ? exam.sections.reduce((sum: number, s: any) => sum + (s.questionCount || 0), 0)
-          : 0
-      }
+        ])
+        const row = aggregated[0] || null
+        if (row) {
+          row.totalQuestions = Array.isArray(row.sections)
+            ? row.sections.reduce((sum: number, s: any) => sum + (s.questionCount || 0), 0)
+            : 0
+        }
+        return row
+      })
     } else if (isTakeMode) {
       // Take mode omits answer keys, explanations, rubrics, and generator setup to shrink payload & protect answers
-      exam = await Exam.findById(id)
-        .select(TAKE_EXAM_SELECT_EXCLUSION)
-        .lean()
+      exam = await getOrLoadTakeExam(id, () =>
+        Exam.findById(id).select(TAKE_EXAM_SELECT_EXCLUSION).lean()
+      )
     } else {
       exam = await Exam.findById(id).lean()
     }
 
     if (!exam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
-    if (isTakeMode) exam = sanitizeExamForTake(exam)
 
     if (!isSummary && !isTakeMode && exam.settings?.competitiveGenerator) {
       const session = await getSession(req)
@@ -371,6 +374,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       { returnDocument: "after", runValidators: true }
     )
     if (!exam) return NextResponse.json({ error: "Exam not found" }, { status: 404 })
+    invalidateExamCache(id)
     return NextResponse.json({ exam })
   } catch (error) {
     console.error("Update exam error:", error)
@@ -426,6 +430,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: "You can only delete exams created by your institute." }, { status: 403 })
     }
     await Exam.findByIdAndDelete(id)
+    invalidateExamCache(id)
     return NextResponse.json({ message: "Exam deleted" })
   } catch (error) {
     console.error("Delete exam error:", error)

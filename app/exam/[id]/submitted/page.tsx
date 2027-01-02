@@ -34,8 +34,8 @@ function SubmittedPageContent({ examId }: { examId: string }) {
     async function loadDetails() {
       try {
         const [attemptRes, examRes] = await Promise.all([
-          attemptId ? fetch(`/api/attempts/${attemptId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
-          fetch(`/api/exams/${examId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          attemptId ? fetch(`/api/attempts/${attemptId}?light=1`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+          fetch(`/api/exams/${examId}?summary=1&capacity=0`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ])
 
         if (!active) return

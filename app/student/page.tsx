@@ -18,6 +18,7 @@ import {
   Lock,
 } from "lucide-react"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
+import { fetchStudentOverviewShared } from "@/lib/clientStudentOverview"
 import { formatCountdown, formatScheduleDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 import { toast } from "sonner"
 
@@ -105,15 +106,12 @@ export default function StudentDashboardPage() {
   const [launchingId, setLaunchingId] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch("/api/student/overview", { credentials: "include" })
-      .then((res) => {
-        if (res.status === 401) {
+    fetchStudentOverviewShared()
+      .then(({ status, data: json }) => {
+        if (status === 401) {
           router.push("/student/login")
-          return null
+          return
         }
-        return res.json()
-      })
-      .then((json) => {
         if (json && !json.error) setData(json)
         setLoading(false)
       })

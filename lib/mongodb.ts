@@ -190,8 +190,8 @@ async function connectWithRetry(attempt = 0): Promise<typeof import("mongoose")>
   const opts: ConnectOptions = {
     bufferCommands: false,
     autoIndex: process.env.NODE_ENV !== "production",
-    maxPoolSize: 10,
-    minPoolSize: 1,
+    maxPoolSize: 50,
+    minPoolSize: 5,
     maxIdleTimeMS: 120000,
     serverSelectionTimeoutMS: 8000,
     socketTimeoutMS: 25000,

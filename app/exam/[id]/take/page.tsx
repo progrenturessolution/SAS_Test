@@ -578,7 +578,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     }
   }, [attemptId])
 
-  const scheduleDbSync = useCallback((delayMs = 200) => {
+  const scheduleDbSync = useCallback((delayMs = 1000) => {
     if (syncTimerRef.current) {
       clearTimeout(syncTimerRef.current)
     }
@@ -1059,6 +1059,9 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     )
   }, [addToast])
 
+  const suppressTransientFocusEvents =
+    (faceDetectionEnabled && camStatus === "loading") || showSubmitConfirm
+
   const { state: procState, requestFullscreen, logEvent } = useProctoring({
     attemptId,
     maxWarnings: exam?.settings?.proctoring?.maxWarnings ?? exam?.proctoring?.maxWarnings ?? 3,
@@ -1069,6 +1072,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     onWarning: handleWarning,
     initialWarnings: initialWarnings,
     isActive: isStarted && !examSubmitted,
+    suppressTabBlur: suppressTransientFocusEvents,
   })
 
   const {
@@ -1078,10 +1082,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     dismissShield,
   } = useAntiScreenshot({
     enabled: isStarted && !examSubmitted && !procState.autoSubmitted,
-    suppressFocusShield:
-      (faceDetectionEnabled && camStatus === "loading") ||
-      showSubmitConfirm ||
-      (!procState.isFullscreen && fullscreenEnabled),
+    suppressFocusShield: suppressTransientFocusEvents,
     onActionBlocked: (message) => addToast(message, "danger"),
     onCaptureAttempt: (_kind, details) => {
       void logEvent("screenshot-attempt", details)
@@ -1371,7 +1372,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
   const getAnswer = (qId: string) => answersRef.current.find((a) => a.questionId === qId) || answers.find((a) => a.questionId === qId)
   const isReview = (qId: string) => getAnswer(qId)?.isMarkedForReview ?? false
 
-  const commitAnswerList = (updatedAnswers: Answer[], syncToDb: boolean, syncDelayMs = 180) => {
+  const commitAnswerList = (updatedAnswers: Answer[], syncToDb: boolean, syncDelayMs = 1000) => {
     answersRef.current = updatedAnswers
     setAnswers(updatedAnswers)
     saveExamState(updatedAnswers, timeLeftRef.current)
@@ -1386,7 +1387,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     value: string | string[],
     sectionType: string,
     saveToDb: boolean = false,
-    options?: { preserveReviewIfMarked?: boolean }
+    options?: { preserveReviewIfMarked?: boolean; syncDelayMs?: number }
   ) => {
     let activePoolInfo: { key: string; label: string; wasComplete: boolean } | null = null
     if (isPooledTimingMode(exam?.settings) && activeSectionIdRef.current) {
@@ -1413,7 +1414,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
       { questionId: qId, sectionType, answer: value },
       options
     )
-    commitAnswerList(updatedAnswers, saveToDb || clearedReview, 180)
+    commitAnswerList(updatedAnswers, saveToDb || clearedReview, options?.syncDelayMs ?? 1000)
     if (activePoolInfo && !activePoolInfo.wasComplete) {
       const updatedIds = buildAnsweredQuestionIdSet(updatedAnswers)
       const nowComplete = isTimingStageCompleted(
@@ -1456,7 +1457,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
         ? prev.map((item, i) => (i === idx ? { ...item, isMarkedForReview: !item.isMarkedForReview } : item))
         : [...prev, { questionId: qId, sectionType, answer: "", isMarkedForReview: true }]
 
-    commitAnswerList(updatedAnswers, true, 180)
+    commitAnswerList(updatedAnswers, true, 1000)
   }
 
   const getStatus = (secIdx: number, qIdx: number, q: Question): QuestionStatus => {
@@ -1936,9 +1937,9 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
     const existingEntry = answersRef.current.find((a) => a.questionId === question._id)
     if (existingEntry) {
       saveExamState(answersRef.current, timeLeftRef.current)
-      scheduleDbSync(150)
+      scheduleDbSync(600)
     } else {
-      setAnswer(question._id, "", question.type, true)
+      setAnswer(question._id, "", question.type, true, { syncDelayMs: 600 })
     }
     advanceOrReviewAfterQuestionAction()
   }
@@ -2924,7 +2925,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                       rows={6}
                       placeholder="Write your answer here..."
                       value={(getAnswer(question._id)?.answer as string) || ""}
-                      onChange={(e) => setAnswer(question._id, e.target.value, question.type, true)}
+                      onChange={(e) => setAnswer(question._id, e.target.value, question.type, true, { syncDelayMs: 2000 })}
                       className="w-full border-2 border-gray-200 rounded-2xl p-4 text-base sm:text-sm text-[#324158] focus:outline-none focus:border-[#2D3A4A] resize-none transition-colors"
                     />
                     {question.wordLimit && (
@@ -2955,7 +2956,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                                 const updated = [...(blankInputs[question._id] || question.blanks!.map(() => ""))];
                                 updated[bi] = e.target.value;
                                 setBlankInputs((prev) => ({ ...prev, [question._id]: updated }));
-                                setAnswer(question._id, updated, question.type, true);
+                                setAnswer(question._id, updated, question.type, true, { syncDelayMs: 2000 });
                               }}
                               className="w-full sm:flex-1 border-2 border-gray-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:border-[#F59E0B] transition-colors bg-white"
                             />
@@ -2969,7 +2970,7 @@ export default function ExamTakePage({ params }: { params: Promise<{ id: string 
                           type="text"
                           placeholder="Type the missing word or phrase..."
                           value={(getAnswer(question._id)?.answer as string) || ""}
-                          onChange={(e) => setAnswer(question._id, e.target.value, question.type, true)}
+                          onChange={(e) => setAnswer(question._id, e.target.value, question.type, true, { syncDelayMs: 2000 })}
                           className="w-full sm:flex-1 border-2 border-gray-200 rounded-xl px-4 py-2.5 text-base sm:text-sm focus:outline-none focus:border-[#F59E0B] transition-colors bg-white"
                         />
                       </div>

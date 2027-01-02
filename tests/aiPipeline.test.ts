@@ -78,6 +78,7 @@ import {
 } from "../lib/supportSocketServer"
 import {
   classifyCaptureShortcut,
+  isMultiTouchCaptureGesture,
   shouldCountProctoringStrike,
   wipeClipboardOnCapture,
 } from "../lib/antiScreenshot"
@@ -1675,6 +1676,12 @@ test("antiScreenshot classifies OS capture, print, save, and devtools shortcuts 
     }),
     true
   )
+  // Mobile multi-touch screenshot gesture: 1-2 fingers allowed (tap/scroll/pinch), 3+ blocked
+  assert.equal(isMultiTouchCaptureGesture(0), false)
+  assert.equal(isMultiTouchCaptureGesture(1), false)
+  assert.equal(isMultiTouchCaptureGesture(2), false)
+  assert.equal(isMultiTouchCaptureGesture(3), true)
+  assert.equal(isMultiTouchCaptureGesture(4), true)
 })
 
 // ─── 15. Class 11 & 12 Entrance Curriculum Index Integrity ────────────────────

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import Image from "next/image"
 import { useEffect, useState } from "react"
+import { clearStudentOverviewCache, fetchStudentOverviewShared } from "@/lib/clientStudentOverview"
 import {
   LayoutDashboard,
   Sparkles,
@@ -55,10 +56,9 @@ export default function StudentSidebar({
   }, [pathname])
 
   useEffect(() => {
-    const refreshBadges = () => {
-      fetch("/api/student/overview", { credentials: "include" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
+    const refreshBadges = (force = false) => {
+      fetchStudentOverviewShared({ force })
+        .then(({ data }) => {
           if (!data) return
           if (data.student) {
             setQuotaBadge({
@@ -75,6 +75,7 @@ export default function StudentSidebar({
         .catch(() => {})
     }
 
+    const handleQuotaEvent = () => refreshBadges(true)
     const handleUpcomingEvent = (evt: Event) => {
       const detail = (evt as CustomEvent<number>).detail
       if (typeof detail === "number" && !Number.isNaN(detail)) {
@@ -82,16 +83,17 @@ export default function StudentSidebar({
       }
     }
 
-    refreshBadges()
-    window.addEventListener("student-quota-updated", refreshBadges)
+    refreshBadges(false)
+    window.addEventListener("student-quota-updated", handleQuotaEvent)
     window.addEventListener("student-upcoming-updated", handleUpcomingEvent)
     return () => {
-      window.removeEventListener("student-quota-updated", refreshBadges)
+      window.removeEventListener("student-quota-updated", handleQuotaEvent)
       window.removeEventListener("student-upcoming-updated", handleUpcomingEvent)
     }
   }, [])
 
   const handleLogout = async () => {
+    clearStudentOverviewCache()
     await fetch("/api/student/auth/logout", { method: "POST" }).catch(() => {})
     router.push("/student/login")
     router.refresh()

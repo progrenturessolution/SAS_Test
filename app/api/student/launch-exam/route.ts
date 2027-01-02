@@ -4,6 +4,7 @@ import { resolveVerifiedCoachingStudent } from "@/lib/studentAuth"
 import Exam from "@/models/Exam"
 import Attempt from "@/models/Attempt"
 import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
+import { getOrLoadTakeExam } from "@/lib/serverExamCache"
 import { getExamEndDateTime, getExamStartDateTime } from "@/lib/examSchedule"
 import { getExamSeatCapacity, resolveExamInstitute } from "@/lib/examCapacity"
 
@@ -71,7 +72,9 @@ export async function POST(req: Request) {
     }
 
     const loadSanitizedTakeExam = async () => {
-      const fullExam = (await Exam.findById(examId).select(TAKE_EXAM_SELECT_EXCLUSION).lean()) as any
+      const fullExam = await getOrLoadTakeExam(examId, () =>
+        Exam.findById(examId).select(TAKE_EXAM_SELECT_EXCLUSION).lean()
+      )
       if (!fullExam) return null
       try {
         const inst: any = await resolveExamInstitute(fullExam)

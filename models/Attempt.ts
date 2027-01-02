@@ -147,6 +147,7 @@ AttemptSchema.index({ examId: 1, studentEmail: 1, status: 1 })
 AttemptSchema.index({ examId: 1, candidateType: 1, status: 1 })
 AttemptSchema.index({ studentEmail: 1, rollNumber: 1, status: 1 })
 AttemptSchema.index({ examId: 1, submittedAt: -1 })
+AttemptSchema.index({ studentEmail: 1, submittedAt: -1 })
 
 const existingAttempt = mongoose.models.Attempt as mongoose.Model<IAttempt> | undefined
 if (

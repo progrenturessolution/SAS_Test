@@ -32,6 +32,7 @@ interface UseProctoringOptions {
   onWarning: (type: string, count: number, meta?: { nonPunitive?: boolean }) => void
   initialWarnings?: number
   isActive?: boolean
+  suppressTabBlur?: boolean
 }
 
 export function useProctoring({
@@ -44,6 +45,7 @@ export function useProctoring({
   onWarning,
   initialWarnings = 0,
   isActive = true,
+  suppressTabBlur = false,
 }: UseProctoringOptions) {
   const safeMaxWarnings = Math.min(50, Math.max(1, Math.round(Number(maxWarnings) || 3)))
   const [state, setState] = useState<ProctoringState>({
@@ -63,6 +65,9 @@ export function useProctoring({
   const lastScreenshotAtRef = useRef<number>(0)
   const tabHiddenOrBlurredRef = useRef(false)
   const gracePeriodEndRef = useRef<number>(Date.now() + 2000)
+  const faceGraceEndRef = useRef<number>(0)
+  const suppressTabBlurRef = useRef(suppressTabBlur)
+  suppressTabBlurRef.current = suppressTabBlur
   const autoSubmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const onAutoSubmitRef = useRef(onAutoSubmit)
   onAutoSubmitRef.current = onAutoSubmit
@@ -118,15 +123,14 @@ export function useProctoring({
 
       const now = Date.now()
       const isMobile = isCompactMobileBrowser()
-      // On mobile phones, incoming calls, screen lock/sleep, OS banners, and brief post-unlock camera settle
-      // must NEVER increment auto-submit strike counts or force exam auto-submission.
-      const nonPunitive = Boolean(
-        options?.nonPunitive ||
-          (isMobile && (type === "tab-switch" || type === "fullscreen-exit" || type === "no-face"))
-      )
+      // Only fullscreen-exit is non-punitive on mobile browsers (iOS Safari lacks true fullscreen).
+      // Tab switches, leaving the exam screen, app switching, and screenshot attempts MUST count on mobile too.
+      const nonPunitive = Boolean(options?.nonPunitive || (isMobile && type === "fullscreen-exit"))
 
-      // Ignore transient startup / resume-from-lock violations during grace window, except explicit screenshot attempts
+      // Ignore transient startup events during grace window (never blocks explicit screenshot attempts or tab switches after return)
       if (type !== "screenshot-attempt" && now < gracePeriodEndRef.current) return
+      // Give the camera a brief recovery window after returning from an app switch before counting no-face
+      if (type === "no-face" && now < faceGraceEndRef.current) return
 
       // Smart per-type cooldown so rapid duplicate OS events don't flood event history
       const cooldownMs =
@@ -183,6 +187,7 @@ export function useProctoring({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ event, warnings: nextWarnings, incrementWarning: !effectiveNonPunitive }),
+            keepalive: true,
           })
           if (res.ok) {
             const data = await res.json().catch(() => null)
@@ -206,46 +211,58 @@ export function useProctoring({
     [attemptId, safeMaxWarnings, triggerAutoSubmit]
   )
 
-  // Tab switch / visibility change & Desktop Window Blur
+  // Tab switch / app switch / screen leave & window blur (enforced on both Desktop and Mobile)
   useEffect(() => {
     if (!enableTabSwitch || !isActive) return
 
-    const isMobile = isCompactMobileBrowser()
     let blurTimer: ReturnType<typeof setTimeout> | null = null
 
     const handleVisibility = () => {
       if (document.hidden) {
-        if (tabHiddenOrBlurredRef.current) return
+        if (suppressTabBlurRef.current || tabHiddenOrBlurredRef.current) return
         tabHiddenOrBlurredRef.current = true
-        if (isCompactMobileBrowser()) {
-          void logEvent(
-            "tab-switch",
-            "Mobile call, notification, or screen lock paused exam view",
-            { nonPunitive: true }
-          )
-        } else {
-          void logEvent("tab-switch", "Window hidden (switched tab or minimized)")
-        }
+        void logEvent(
+          "tab-switch",
+          isCompactMobileBrowser()
+            ? "Left exam screen or switched app/tab on mobile"
+            : "Window hidden (switched tab or minimized)"
+        )
       } else {
         tabHiddenOrBlurredRef.current = false
-        // Grant a brief recovery grace window on mobile after phone call / screen unlock
-        if (isCompactMobileBrowser()) {
-          gracePeriodEndRef.current = Math.max(gracePeriodEndRef.current, Date.now() + 8000)
-        }
+        // Grant a recovery window only for camera face re-alignment (never disables tab-switch warnings)
+        faceGraceEndRef.current = Math.max(faceGraceEndRef.current, Date.now() + 8000)
+      }
+    }
+
+    const handlePageHide = () => {
+      if (suppressTabBlurRef.current || tabHiddenOrBlurredRef.current) return
+      tabHiddenOrBlurredRef.current = true
+      void logEvent("tab-switch", "Left exam page or switched app")
+    }
+
+    const handlePageShow = () => {
+      if (!document.hidden) {
+        tabHiddenOrBlurredRef.current = false
+        faceGraceEndRef.current = Math.max(faceGraceEndRef.current, Date.now() + 8000)
       }
     }
 
     const handleBlur = () => {
-      // On mobile phones, incoming call banners, notification shades, permission dialogs,
-      // and lock previews constantly fire blur without changing tabs — never penalize blur on mobile.
-      if (isCompactMobileBrowser()) return
+      if (suppressTabBlurRef.current) return
       if (blurTimer) clearTimeout(blurTimer)
+      const blurDelayMs = isCompactMobileBrowser() ? 450 : 150
       blurTimer = setTimeout(() => {
+        if (suppressTabBlurRef.current) return
         if (!document.hidden && !document.hasFocus() && !tabHiddenOrBlurredRef.current) {
           tabHiddenOrBlurredRef.current = true
-          void logEvent("tab-switch", "Window lost focus (clicked outside or Alt+Tab)")
+          void logEvent(
+            "tab-switch",
+            isCompactMobileBrowser()
+              ? "App lost focus (split-screen, floating window, or overlay)"
+              : "Window lost focus (clicked outside or Alt+Tab)"
+          )
         }
-      }, 150)
+      }, blurDelayMs)
     }
 
     const handleFocus = () => {
@@ -259,18 +276,18 @@ export function useProctoring({
     }
 
     document.addEventListener("visibilitychange", handleVisibility)
-    if (!isMobile) {
-      window.addEventListener("blur", handleBlur)
-      window.addEventListener("focus", handleFocus)
-    }
+    window.addEventListener("pagehide", handlePageHide)
+    window.addEventListener("pageshow", handlePageShow)
+    window.addEventListener("blur", handleBlur)
+    window.addEventListener("focus", handleFocus)
 
     return () => {
       if (blurTimer) clearTimeout(blurTimer)
       document.removeEventListener("visibilitychange", handleVisibility)
-      if (!isMobile) {
-        window.removeEventListener("blur", handleBlur)
-        window.removeEventListener("focus", handleFocus)
-      }
+      window.removeEventListener("pagehide", handlePageHide)
+      window.removeEventListener("pageshow", handlePageShow)
+      window.removeEventListener("blur", handleBlur)
+      window.removeEventListener("focus", handleFocus)
     }
   }, [enableTabSwitch, logEvent, isActive])
 

@@ -128,6 +128,10 @@ export function shouldCountProctoringStrike(params: {
   return true
 }
 
+export function isMultiTouchCaptureGesture(touchCount: number): boolean {
+  return Number.isFinite(touchCount) && touchCount >= 3
+}
+
 export async function wipeClipboardOnCapture(
   clipboard?: { writeText?: (text: string) => Promise<void> } | null
 ): Promise<boolean> {

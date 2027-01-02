@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { classifyCaptureShortcut, wipeClipboardOnCapture } from "@/lib/antiScreenshot"
+import {
+  classifyCaptureShortcut,
+  isMultiTouchCaptureGesture,
+  wipeClipboardOnCapture,
+} from "@/lib/antiScreenshot"
 
 export type PrivacyShieldReason = "screenshot-key" | "print" | "devtools" | "focus-loss" | null
 
@@ -190,11 +194,40 @@ export function useAntiScreenshot({
       else handleFocusReturn()
     }
 
+    const handlePageHide = () => {
+      if (suppressFocusRef.current) return
+      document.body.classList.add("exam-shield-blackout")
+      setShieldReason((prev) => prev || "focus-loss")
+    }
+
+    const handlePageShow = () => {
+      handleFocusReturn()
+    }
+
+    // Detect Android 3-finger swipe / palm multi-touch screenshot gestures synchronously
+    // before the OS compositor captures the frame. Two-finger pinch/scroll stays allowed.
+    const handleMultiTouchCapture = (e: TouchEvent) => {
+      if (!isMultiTouchCaptureGesture(e.touches?.length || 0)) return
+      e.preventDefault()
+      e.stopPropagation()
+      document.body.classList.add("exam-shield-blackout")
+      void wipeClipboardOnCapture(typeof navigator !== "undefined" ? navigator.clipboard : null)
+      triggerExplicitShield(
+        "screenshot-key",
+        `Multi-touch screenshot gesture blocked (${e.touches.length} fingers)`,
+        "Screenshots are disabled during the exam"
+      )
+    }
+
     window.addEventListener("keydown", onKeyDown, true)
     window.addEventListener("keyup", onKeyUp, true)
     window.addEventListener("beforeprint", handleBeforePrint)
     window.addEventListener("blur", handleVisibilityOrBlur)
     window.addEventListener("focus", handleFocusReturn)
+    window.addEventListener("pagehide", handlePageHide)
+    window.addEventListener("pageshow", handlePageShow)
+    window.addEventListener("touchstart", handleMultiTouchCapture, { capture: true, passive: false })
+    window.addEventListener("touchmove", handleMultiTouchCapture, { capture: true, passive: false })
     document.addEventListener("visibilitychange", handleVisibilityChange)
     document.addEventListener("contextmenu", handleBlockClipboardOrContext)
     document.addEventListener("copy", handleBlockClipboardOrContext)
@@ -210,6 +243,10 @@ export function useAntiScreenshot({
       window.removeEventListener("beforeprint", handleBeforePrint)
       window.removeEventListener("blur", handleVisibilityOrBlur)
       window.removeEventListener("focus", handleFocusReturn)
+      window.removeEventListener("pagehide", handlePageHide)
+      window.removeEventListener("pageshow", handlePageShow)
+      window.removeEventListener("touchstart", handleMultiTouchCapture, true)
+      window.removeEventListener("touchmove", handleMultiTouchCapture, true)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
       document.removeEventListener("contextmenu", handleBlockClipboardOrContext)
       document.removeEventListener("copy", handleBlockClipboardOrContext)

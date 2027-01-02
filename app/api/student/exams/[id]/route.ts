@@ -5,6 +5,7 @@ import Exam from "@/models/Exam"
 import User from "@/models/User"
 import { resolveExamMarksMetadata } from "@/lib/examEditHelper"
 import { checkOrganizationExamQuota, getStudentPracticeQuotaTotals } from "@/lib/examQuota"
+import { invalidateExamCache } from "@/lib/serverExamCache"
 
 const isValidObjectId = (id: string) => mongoose.isValidObjectId(id) && /^[0-9a-fA-F]{24}$/.test(id)
 
@@ -222,6 +223,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       { returnDocument: "after", runValidators: true }
     ).lean()) as any
 
+    invalidateExamCache(id)
     reservedStudentSlot = false
 
     const syncedQuota = await getStudentPracticeQuotaTotals(student._id)

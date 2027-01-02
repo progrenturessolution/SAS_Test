@@ -19,6 +19,7 @@ import {
   normalizeOrganizationType,
 } from "@/lib/tenantScope"
 import { checkOrganizationExamQuota } from "@/lib/examQuota"
+import { invalidateAllExamCaches } from "@/lib/serverExamCache"
 
 // GET /api/exams
 export async function GET(req: Request) {
@@ -319,6 +320,7 @@ export async function DELETE(req: Request) {
 
     const query = buildScopedExamQuery(session)
     const result = await Exam.deleteMany(query)
+    invalidateAllExamCaches()
 
     return NextResponse.json({
       deletedCount: result.deletedCount || 0,

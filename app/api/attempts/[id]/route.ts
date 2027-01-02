@@ -323,13 +323,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     update.lastSavedAt = new Date()
 
-    const attempt = await Attempt.findByIdAndUpdate(
-      id,
-      { $set: update },
-      { returnDocument: "after", lean: true }
+    const result = await Attempt.updateOne(
+      { _id: id, status: "in-progress" },
+      { $set: update }
     )
-    if (!attempt) return NextResponse.json({ error: "Not found" }, { status: 404 })
-    return NextResponse.json({ attempt })
+    if (result.matchedCount === 0) {
+      return NextResponse.json({ attempt: { _id: id, status: existing.status }, alreadySubmitted: true })
+    }
+    return NextResponse.json({
+      ok: true,
+      attempt: {
+        _id: id,
+        status: "in-progress",
+        lastSavedAt: update.lastSavedAt,
+      },
+    })
   } catch (error) {
     console.error("[v0] Save attempt error:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

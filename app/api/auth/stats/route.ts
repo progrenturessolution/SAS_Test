@@ -17,7 +17,7 @@ export async function GET(req: Request) {
       studentEmail: email,
       rollNumber: roll,
       status: { $in: ["submitted", "auto-submitted", "graded"] }
-    }).lean()
+    }).select("percentage").lean()
 
     const totalExams = attempts.length
     const avgScore = totalExams > 0 

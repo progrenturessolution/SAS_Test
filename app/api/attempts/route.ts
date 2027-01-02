@@ -8,6 +8,7 @@ import Department from "@/models/Department"
 import User from "@/models/User"
 import { getPublicExamCapacity, resolveExamInstitute } from "@/lib/examCapacity"
 import { TAKE_EXAM_SELECT_EXCLUSION } from "@/lib/examLaunchCache"
+import { getOrLoadTakeExam } from "@/lib/serverExamCache"
 import { getExamStartDateTime, getExamEndDateTime } from "@/lib/examSchedule"
 
 // POST /api/attempts - start an exam attempt
@@ -182,7 +183,9 @@ export async function POST(req: Request) {
 
     const loadSanitizedTakeExam = async () => {
       if (!shouldIncludeExam) return null
-      const fullExam = (await Exam.findById(examId).select(TAKE_EXAM_SELECT_EXCLUSION).lean()) as any
+      const fullExam = await getOrLoadTakeExam(examId, () =>
+        Exam.findById(examId).select(TAKE_EXAM_SELECT_EXCLUSION).lean()
+      )
       if (!fullExam) return null
       if (!skipInstitute) {
         try {

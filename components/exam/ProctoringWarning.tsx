@@ -22,7 +22,7 @@ export function ProctoringWarning({
   if (!warningType && !autoSubmitted) return null
 
   const messages: Record<string, string> = {
-    "tab-switch": "⚠️ WARNING: You switched tabs or minimized the browser. This is not allowed during the exam.",
+    "tab-switch": "⚠️ WARNING: You switched tabs, left the exam screen, or minimized the browser. This is not allowed during the exam.",
     "fullscreen-exit": "⚠️ WARNING: You exited fullscreen mode. Please return to fullscreen immediately.",
     "face-not-detected": "⚠️ WARNING: No face detected. Please look at the camera.",
     "multiple-faces": "⚠️ WARNING: Multiple faces detected! This is considered cheating.",
