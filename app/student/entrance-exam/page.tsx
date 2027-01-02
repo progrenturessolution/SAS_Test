@@ -1,6 +1,7 @@
 "use client"
 
 import { Suspense, useCallback, useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
@@ -10,9 +11,21 @@ import {
   CheckCircle2,
   ArrowLeft,
 } from "lucide-react"
-import { EntranceExamStudio } from "@/components/exams/EntranceExamStudio"
 import { launchStudentExam } from "@/lib/studentExamLauncher"
 import { toast } from "sonner"
+
+const EntranceExamStudio = dynamic(
+  () => import("@/components/exams/EntranceExamStudio").then((m) => m.EntranceExamStudio),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-2.5 text-sm text-slate-500 px-4 text-center">
+        <Loader2 className="w-6 h-6 animate-spin text-[#324158]" />
+        <span>Loading Entrance Exam Studio...</span>
+      </div>
+    ),
+  }
+)
 
 function StudentEntranceExamContent() {
   const router = useRouter()
@@ -43,8 +56,11 @@ function StudentEntranceExamContent() {
       .catch(() => {})
   }, [router])
 
+  const handleQuotaLoaded = useCallback((loadedQuota: any) => {
+    if (loadedQuota) setQuota((prev) => ({ ...prev, ...loadedQuota }))
+  }, [])
+
   useEffect(() => {
-    loadQuota()
     window.addEventListener("student-quota-updated", loadQuota)
     return () => window.removeEventListener("student-quota-updated", loadQuota)
   }, [loadQuota])
@@ -98,6 +114,7 @@ function StudentEntranceExamContent() {
       <EntranceExamStudio
         key={editParam || "create"}
         mode="student"
+        onStudentQuotaLoaded={handleQuotaLoaded}
         onStudentExamCreated={(exam, updatedQuota) => {
           if (updatedQuota) setQuota((prev) => ({ ...prev, ...updatedQuota }))
           if (typeof window !== "undefined") {

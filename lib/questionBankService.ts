@@ -108,6 +108,11 @@ function toSelectedQuestionPayload(
   }
 }
 
+const AVAILABILITY_CACHE_TTL_MS = 30_000
+const ALL_EXAM_SHIFTS_CACHE_TTL_MS = 60_000
+const availabilityCache = new Map<string, { value: Record<string, unknown>; expiresAt: number }>()
+let cachedExamShiftCounts: { value: Record<string, number>; expiresAt: number } | null = null
+
 export async function executeQuestionBankRequest(
   body: QuestionBankPickRequest,
   scope: { instituteId?: string; studentId?: string }
@@ -168,6 +173,19 @@ export async function executeQuestionBankRequest(
     : []
 
   if (body.action === "availability") {
+    const cacheKey = [
+      normExam,
+      [...subjects].sort().join(","),
+      [...chapterList].sort().join(","),
+      [...pyqYears].sort().join(","),
+      bankFilterMode,
+    ].join("|")
+    const now = Date.now()
+    const cachedAvail = availabilityCache.get(cacheKey)
+    if (cachedAvail && cachedAvail.expiresAt > now) {
+      return cachedAvail.value
+    }
+
     const availFilter = {
       ...baseFilter,
       ...(chapterList.length > 0 ? { chapter: { $in: chapterList } } : {}),
@@ -179,6 +197,7 @@ export async function executeQuestionBankRequest(
       ...chapterBankGuard,
       ...(chapterList.length > 0 ? { chapter: { $in: chapterList } } : {}),
     }
+    const shouldFetchAllExamShifts = !cachedExamShiftCounts || cachedExamShiftCounts.expiresAt <= now
     const [agg, yearAgg, chapterAgg, shiftAgg, allExamShiftAgg] = await Promise.all([
       QuestionBankItem.aggregate<{ _id: string; count: number }>([
         { $match: availFilter },
@@ -230,27 +249,29 @@ export async function executeQuestionBankRequest(
           },
         },
       ]),
-      QuestionBankItem.aggregate<{
-        _id: { exam: string; year: number | null; ref: string }
-        sourceFile?: string
-      }>([
-        {
-          $match: {
-            isActive: true,
-            isPYQ: true,
-            pyqYear: { $ne: null },
-            pyqReference: { $nin: ["", null] },
-            ...nonHfBankGuard,
-          },
-        },
-        { $unwind: "$examTargets" },
-        {
-          $group: {
-            _id: { exam: "$examTargets", year: "$pyqYear", ref: "$pyqReference" },
-            sourceFile: { $first: "$sourceFile" },
-          },
-        },
-      ]),
+      shouldFetchAllExamShifts
+        ? QuestionBankItem.aggregate<{
+            _id: { exam: string; year: number | null; ref: string }
+            sourceFile?: string
+          }>([
+            {
+              $match: {
+                isActive: true,
+                isPYQ: true,
+                pyqYear: { $ne: null },
+                pyqReference: { $nin: ["", null] },
+                ...nonHfBankGuard,
+              },
+            },
+            { $unwind: "$examTargets" },
+            {
+              $group: {
+                _id: { exam: "$examTargets", year: "$pyqYear", ref: "$pyqReference" },
+                sourceFile: { $first: "$sourceFile" },
+              },
+            },
+          ])
+        : Promise.resolve(null),
     ])
 
     const bySubject = Object.fromEntries(agg.map((r) => [r._id, r.count]))
@@ -316,21 +337,27 @@ export async function executeQuestionBankRequest(
 
     const yearDetails = Array.from(yearMap.values()).sort((a, b) => b.year - a.year)
 
-    const examShiftKeySets = new Map<string, Set<string>>()
-    for (const row of allExamShiftAgg) {
-      const ex = normalizeExamTargetValue(String(row._id?.exam || ""))
-      const yr = Number(row._id?.year || 0)
-      const rawRef = String(row._id?.ref || "").trim()
-      if (!ex || !yr || !rawRef) continue
-      if (!doesShiftReferenceBelongToExam(ex, rawRef, row.sourceFile)) continue
-      if (!examShiftKeySets.has(ex)) examShiftKeySets.set(ex, new Set())
-      examShiftKeySets.get(ex)!.add(`${yr}::${rawRef.toLowerCase()}`)
+    let examShiftCounts: Record<string, number>
+    if (allExamShiftAgg !== null) {
+      const examShiftKeySets = new Map<string, Set<string>>()
+      for (const row of allExamShiftAgg) {
+        const ex = normalizeExamTargetValue(String(row._id?.exam || ""))
+        const yr = Number(row._id?.year || 0)
+        const rawRef = String(row._id?.ref || "").trim()
+        if (!ex || !yr || !rawRef) continue
+        if (!doesShiftReferenceBelongToExam(ex, rawRef, row.sourceFile)) continue
+        if (!examShiftKeySets.has(ex)) examShiftKeySets.set(ex, new Set())
+        examShiftKeySets.get(ex)!.add(`${yr}::${rawRef.toLowerCase()}`)
+      }
+      examShiftCounts = Object.fromEntries(
+        Array.from(examShiftKeySets.entries()).map(([ex, set]) => [ex, set.size])
+      )
+      cachedExamShiftCounts = { value: examShiftCounts, expiresAt: now + ALL_EXAM_SHIFTS_CACHE_TTL_MS }
+    } else {
+      examShiftCounts = cachedExamShiftCounts?.value || {}
     }
-    const examShiftCounts = Object.fromEntries(
-      Array.from(examShiftKeySets.entries()).map(([ex, set]) => [ex, set.size])
-    )
 
-    return {
+    const resultPayload = {
       success: true,
       action: "availability",
       totalAvailable,
@@ -341,6 +368,12 @@ export async function executeQuestionBankRequest(
       examShiftCounts,
       practiceAvailable,
     }
+    if (availabilityCache.size >= 100) {
+      const oldestKey = availabilityCache.keys().next().value
+      if (oldestKey) availabilityCache.delete(oldestKey)
+    }
+    availabilityCache.set(cacheKey, { value: resultPayload, expiresAt: now + AVAILABILITY_CACHE_TTL_MS })
+    return resultPayload
   }
 
   // Zero-AI Full Paper / Year Loader (Exclusively Super Admin Uploaded Papers)

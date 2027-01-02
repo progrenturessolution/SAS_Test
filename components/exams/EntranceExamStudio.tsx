@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo, useRef, useEffect, useCallback, memo, KeyboardEvent, Suspense } from "react"
+import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import {
@@ -64,8 +65,11 @@ import {
   CHAPTERS_DATABASE,
 } from "@/lib/curriculumData"
 import { MathRenderer } from "@/components/exam/MathRenderer"
-import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
+const PrintableExamPaper = dynamic(
+  () => import("@/components/admin/PrintableExamPaper").then((m) => m.PrintableExamPaper),
+  { ssr: false }
+)
 import { ExamAboutField } from "@/components/exam/ExamAboutField"
 import { FlowStepper } from "@/components/ui/FlowStepper"
 import { PYQ_YEAR_OPTIONS, normalizePyqYears } from "@/lib/pyqYears"
@@ -527,11 +531,13 @@ const initialSynchronizedSetup = getSynchronizedConfigs("MHT_CET", ["Physics", "
 export interface EntranceExamStudioProps {
   mode?: "admin" | "student"
   onStudentExamCreated?: (exam: any, quota: any) => void
+  onStudentQuotaLoaded?: (quota: any) => void
 }
 
 export function EntranceExamStudio({
   mode = "admin",
   onStudentExamCreated,
+  onStudentQuotaLoaded,
 }: EntranceExamStudioProps) {
   const isStudent = mode === "student"
   const router = useRouter()
@@ -709,11 +715,18 @@ export function EntranceExamStudio({
   const [maxExams, setMaxExams] = useState(20)
   const [examCount, setExamCount] = useState(0)
 
-  const refreshQuotaState = useCallback(() => {
+  const refreshQuotaState = useCallback((emitUpdateEvent = false) => {
     if (isStudent) {
       fetch("/api/student/exams", { credentials: "include" })
-        .then((res) => res.json())
+        .then((res) => {
+          if (res.status === 401) {
+            router.push("/student/login")
+            return null
+          }
+          return res.json()
+        })
         .then((data) => {
+          if (!data) return
           setHasCompetitiveAccess(data.canUseEntranceGenerator !== false)
           setAllowedCompetitiveSubjects([])
           if (data.quota) {
@@ -724,8 +737,9 @@ export function EntranceExamStudio({
             setMaxExams(maxAllowed)
             setExamCount(used)
             setIsExamQuotaReached(rem <= 0 || orgFull)
+            onStudentQuotaLoaded?.(data.quota)
           }
-          if (typeof window !== "undefined") {
+          if (emitUpdateEvent && typeof window !== "undefined") {
             window.dispatchEvent(new Event("student-quota-updated"))
           }
         })
@@ -755,10 +769,10 @@ export function EntranceExamStudio({
         setAllowedCompetitiveSubjects([])
         setIsExamQuotaReached(false)
       })
-  }, [isStudent])
+  }, [isStudent, router, onStudentQuotaLoaded])
 
   useEffect(() => {
-    refreshQuotaState()
+    refreshQuotaState(false)
   }, [refreshQuotaState])
 
   // Load existing exam for editing if ?edit=<id> is present
@@ -3739,7 +3753,7 @@ export function EntranceExamStudio({
       allGenerated = allGenerated.slice(0, countToGenerate)
       showQuestions(allGenerated, { syncMetadata: true })
       if (editingExamId) {
-        refreshQuotaState()
+        refreshQuotaState(true)
       }
       if (effectiveMode === "bank") {
         const aiAdded = Math.max(0, allGenerated.length - loadedFromBankCount)
@@ -3984,7 +3998,7 @@ export function EntranceExamStudio({
       )
 
       if (addedCount > 0) {
-        if (editingExamId) refreshQuotaState()
+        if (editingExamId) refreshQuotaState(true)
         toast.success(`Generated ${addedCount} remaining question(s)! Total: ${currentQuestions.length}/${targetTotalQuestions}`)
       } else {
         toast.error("Could not generate remaining questions. Please try again.")

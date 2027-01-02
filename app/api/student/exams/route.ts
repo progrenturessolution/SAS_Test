@@ -58,16 +58,18 @@ export async function GET(req: Request) {
     ])
 
     const examIds = (practiceExams as any[]).map((e) => e._id)
-    const attempts =
+    const [attempts, orgQuota] = await Promise.all([
       examIds.length > 0
-        ? await Attempt.find({
+        ? Attempt.find({
             examId: { $in: examIds },
             studentEmail: student.email,
           })
             .select("examId status score totalMarks percentage passed submittedAt")
             .sort({ startedAt: -1 })
             .lean()
-        : []
+        : Promise.resolve([]),
+      checkOrganizationExamQuota({ instituteId: institute._id }),
+    ])
 
     const attemptMap = new Map<string, any>()
     for (const a of attempts as any[]) {
@@ -76,8 +78,6 @@ export async function GET(req: Request) {
         attemptMap.set(id, a)
       }
     }
-
-    const orgQuota = await checkOrganizationExamQuota({ instituteId: institute._id })
 
     return NextResponse.json({
       exams: (practiceExams as any[]).map((ex) => {

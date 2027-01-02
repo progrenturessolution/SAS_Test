@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo, useRef, useEffect, KeyboardEvent, Suspense } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { getInstituteAccessCached } from "@/lib/clientAccessCache"
@@ -44,7 +45,10 @@ import {
 } from "lucide-react"
 import { MathRenderer } from "@/components/exam/MathRenderer"
 import { QuestionDiagram } from "@/components/exam/QuestionDiagram"
-import { PrintableExamPaper } from "@/components/admin/PrintableExamPaper"
+const PrintableExamPaper = dynamic(
+  () => import("@/components/admin/PrintableExamPaper").then((m) => m.PrintableExamPaper),
+  { ssr: false }
+)
 import {
   QuestionBankQuestionEditorModal,
   normalizeQuestionBeforeSave,

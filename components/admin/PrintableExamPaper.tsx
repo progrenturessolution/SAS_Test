@@ -16,7 +16,6 @@ import {
   groupQuestionsForPaper,
   type PaperLayoutMode,
 } from "@/lib/otherExamTopics"
-import { downloadExamDocx } from "@/lib/exportExamDocx"
 
 export interface GeneratedCompetitiveQuestion {
   id: string
@@ -409,6 +408,7 @@ export function PrintableExamPaper({
           ? examTitle.replaceAll(subject, effectiveSubject)
           : examTitle
         : `${examTarget.replace(/_/g, " ")} ${effectiveSubject} Mock Examination`
+      const { downloadExamDocx } = await import("@/lib/exportExamDocx")
       const filename = await downloadExamDocx({
         questions,
         examTitle: resolvedTitle,
